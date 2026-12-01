@@ -49,6 +49,9 @@ internal static class Cli
 
                 case "--dump-panel":
                     return DumpPanel(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
+
+                case "--weather":
+                    return ShowWeather(args.Length > 1 ? args[1] : null);
             }
 
             using var audio = new AudioService(listen: false);
@@ -95,7 +98,7 @@ internal static class Cli
                 }
 
                 default:
-                    Console.WriteLine("usage: TaskbarKit [--swap | --status | --list | --volume | --quit]");
+                    Console.WriteLine("usage: TaskbarKit [--swap | --status | --list | --volume | --weather [place] | --quit]");
                     return 2;
             }
         }
@@ -177,38 +180,104 @@ internal static class Cli
     }
 
     /// <summary>
-    /// Draws the taskbar panel onto a taskbar-coloured strip and saves it, at
-    /// real size and enlarged, so its look can be checked without the screen.
+    /// Prints one weather reading, for the place given or else the configured
+    /// one. For checking a location before it goes into the settings.
+    /// </summary>
+    private static int ShowWeather(string? place)
+    {
+        var config = ConfigStore.TryLoad(out _) ?? new AppConfig();
+        string location = place ?? config.Weather.Location;
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            Console.WriteLine("no weather location set");
+            return 1;
+        }
+
+        var reading = WeatherService.FetchOnceAsync(location, config.Weather.Units, CancellationToken.None).GetAwaiter().GetResult();
+        if (reading == null)
+        {
+            Console.WriteLine($"couldn't find \"{location}\"");
+            return 1;
+        }
+
+        Console.WriteLine($"place: {reading.Place}");
+        Console.WriteLine($"now: {reading.Temperature:0.#}  low: {reading.Low:0.#}  high: {reading.High:0.#}");
+        Console.WriteLine($"conditions: {reading.Kind} (code {reading.Code}, {(reading.IsDay ? "day" : "night")})");
+
+        var content = PanelContent.Create(DateTime.Now, reading);
+        Console.WriteLine($"panel: {content.Time} {content.Meridiem} | {content.Day} / {content.Date} | {content.Weather}");
+        return 0;
+    }
+
+    /// <summary>
+    /// Draws the taskbar panel with sample readings onto taskbar-coloured
+    /// strips, and every weather icon, each at real size and enlarged, so the
+    /// look can be checked without the screen.
     /// </summary>
     private static int DumpPanel(string directory)
     {
         const float scale = 1.25f;
         const int zoom = 3;
-        var config = ConfigStore.TryLoad(out _) ?? new AppConfig();
-        int width = (int)MathF.Round(config.Panel.Width * scale);
+        const int iconZoom = 5;
+        const int gap = 10;
         int height = (int)MathF.Round(32 * scale);
+        int iconSize = (int)MathF.Round(20 * scale);
         Color taskbar = Color.FromArgb(28, 28, 28);
 
-        using var panel = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(panel))
-        {
-            g.Clear(taskbar);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            TaskbarPanel.DrawPlaceholder(g, width, height, scale, lightTaskbar: false);
-        }
+        PanelContent[] samples =
+        [
+            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Clear, false, "52°", "41°", "58°", 0.65f)),
+            new("9:05", "AM", "Wednesday", "Sep 23", new WeatherView(WeatherKind.PartlyCloudy, true, "71°", "58°", "84°", 0.5f)),
+            new("12:30", "PM", "Friday", "Jan 8", new WeatherView(WeatherKind.Snow, true, "−4°", "−11°", "3°", 0f)),
+            new("3:17", "PM", "Tuesday", "Dec 1", new WeatherView(WeatherKind.Thunder, true, "104°", "88°", "104°", 1f)),
+            new("3:17", "PM", "Tuesday", "Dec 1", null),
+        ];
+
+        var panels = samples.Select(sample => PanelRenderer.Render(sample, height, scale, lightTaskbar: false)).ToArray();
+        var kinds = Enum.GetValues<WeatherKind>();
+
+        int panelsHeight = panels.Length * (height + gap);
+        int zoomedHeight = panels[0].Height * zoom + gap;
+        int iconsTop = gap + panelsHeight + zoomedHeight;
+        int sheetWidth = Math.Max(panels.Max(panel => panel.Width) * zoom, kinds.Length * (iconSize * iconZoom + gap)) + gap * 2;
+        int sheetHeight = iconsTop + 2 * (iconSize + gap) + 2 * (iconSize * iconZoom + gap);
 
         Directory.CreateDirectory(directory);
-        using var sheet = new Bitmap(width * zoom, height + 8 + height * zoom);
+        using var sheet = new Bitmap(sheetWidth, sheetHeight);
         using (var g = Graphics.FromImage(sheet))
         {
             g.Clear(taskbar);
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.DrawImage(panel, new Rectangle(0, 0, width, height));
-            g.DrawImage(panel, new Rectangle(0, height + 8, width * zoom, height * zoom));
+
+            int y = gap;
+            foreach (var panel in panels)
+            {
+                g.DrawImage(panel, new Rectangle(gap, y, panel.Width, panel.Height));
+                y += height + gap;
+            }
+
+            g.DrawImage(panels[0], new Rectangle(gap, y, panels[0].Width * zoom, panels[0].Height * zoom));
+
+            // Day icons above night icons: real size first, then enlarged.
+            for (int row = 0; row < 4; row++)
+            {
+                bool isDay = row % 2 == 0;
+                int drawn = row < 2 ? iconSize : iconSize * iconZoom;
+                int top = row < 2
+                    ? iconsTop + row * (iconSize + gap)
+                    : iconsTop + 2 * (iconSize + gap) + (row - 2) * (iconSize * iconZoom + gap);
+
+                for (int i = 0; i < kinds.Length; i++)
+                {
+                    using var icon = WeatherIcons.Render(kinds[i], isDay, iconSize, Color.White);
+                    g.DrawImage(icon, new Rectangle(gap + i * (iconSize * iconZoom + gap), top, drawn, drawn));
+                }
+            }
         }
+
+        foreach (var panel in panels)
+            panel.Dispose();
 
         string file = Path.Combine(directory, "panel-preview.png");
         sheet.Save(file, ImageFormat.Png);

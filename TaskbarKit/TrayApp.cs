@@ -80,6 +80,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TaskbarLayout _layout;
     private readonly MouseHook _hook;
     private readonly TaskbarPanel _panel;
+    private readonly WeatherService _weather;
     private readonly OsdForm _osd;
     private readonly FileSystemWatcher _watcher;
     private readonly System.Windows.Forms.Timer _audioDebounce;
@@ -166,6 +167,8 @@ internal sealed class TrayApp : ApplicationContext
         _hook.Start();
 
         _panel = new TaskbarPanel();
+        _weather = new WeatherService();
+        _weather.Changed += () => _panel.Weather = _weather.Current;
         ApplyPanelSettings();
         _panel.Start();
 
@@ -180,6 +183,7 @@ internal sealed class TrayApp : ApplicationContext
 
         SystemEvents.UserPreferenceChanged += OnSystemAppearanceChanged;
         SystemEvents.DisplaySettingsChanged += OnSystemAppearanceChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         string? hotkeyProblem = ApplyHotkeys();
         RefreshTray();
@@ -540,7 +544,7 @@ internal sealed class TrayApp : ApplicationContext
         };
         _menu.Items.Add(middle);
 
-        var panel = new ToolStripMenuItem("Show panel on taskbar") { Checked = _config.Panel.Enabled };
+        var panel = new ToolStripMenuItem("Show clock and weather on taskbar") { Checked = _config.Panel.Enabled };
         panel.Click += (_, _) =>
         {
             _config.Panel.Enabled = !_config.Panel.Enabled;
@@ -548,6 +552,9 @@ internal sealed class TrayApp : ApplicationContext
             SaveConfig();
         };
         _menu.Items.Add(panel);
+
+        if (_config.Panel.Enabled)
+            _menu.Items.Add(new ToolStripMenuItem(_weather.Status) { Enabled = false });
 
         var autostart = new ToolStripMenuItem("Start with Windows") { Checked = IsAutostartEnabled() };
         autostart.Click += (_, _) => SetAutostart(!IsAutostartEnabled());
@@ -671,9 +678,13 @@ internal sealed class TrayApp : ApplicationContext
 
     private void ApplyPanelSettings()
     {
-        _panel.WidthDips = Math.Clamp(_config.Panel.Width, 60, 1600);
+        double scale = _config.Panel.Scale;
+        _panel.Scale = double.IsFinite(scale) ? (float)Math.Clamp(scale, 0.5, 3.0) : 1f;
         _panel.LightTaskbar = IsLightTaskbar();
         _panel.Enabled = _config.Panel.Enabled;
+
+        // No panel, no reason to ask for the weather.
+        _weather.Configure(_config.Panel.Enabled ? _config.Weather : null);
     }
 
     private void SaveConfig()
@@ -751,6 +762,14 @@ internal sealed class TrayApp : ApplicationContext
         Restart(_audioDebounce);
     }
 
+    // After a night asleep the reading is hours old, and the next scheduled
+    // update could be most of a quarter of an hour away.
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+            _weather.RefreshNow();
+    }
+
     private static void Restart(System.Windows.Forms.Timer timer)
     {
         timer.Stop();
@@ -763,9 +782,11 @@ internal sealed class TrayApp : ApplicationContext
         {
             SystemEvents.UserPreferenceChanged -= OnSystemAppearanceChanged;
             SystemEvents.DisplaySettingsChanged -= OnSystemAppearanceChanged;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
 
             _watcher.Dispose();
             _hook.Dispose();
+            _weather.Dispose();
             _panel.Dispose();
             _layout.Dispose();
             foreach (var hotkey in _hotkeys)

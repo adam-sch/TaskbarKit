@@ -1,11 +1,9 @@
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Drawing.Text;
-
 namespace TaskbarKit;
 
 /// <summary>
-/// A display-only panel drawn over the taskbar, just left of the tray.
+/// A display-only panel drawn over the taskbar, just left of the tray. It
+/// shows the clock and the weather; what they look like is PanelRenderer's
+/// business, this class owns the window.
 ///
 /// It is a separate window owned by the taskbar. Windows keeps an owned window
 /// above its owner, so the panel follows the taskbar in front of and behind
@@ -33,19 +31,26 @@ internal sealed class TaskbarPanel : IDisposable
     {
     }
 
+    /// <summary>Where the panel hangs: its right edge, the taskbar's height, and a point to test for cover.</summary>
+    private readonly record struct Anchor(int Right, int Top, int Height, int BarLeft, float DpiScale, Native.POINT Probe);
+
     private Thread? _thread;
     private uint _threadId;
     private volatile bool _enabled;
     private volatile bool _lightTaskbar;
-    private volatile int _widthDips = 260;
+    private volatile float _scale = 1f;
+    private volatile WeatherSnapshot? _weather;
 
     // The fields below are only touched on the panel thread.
     private PanelWindow? _window;
     private nint _taskbar;
+    private Bitmap? _frame;
+    private PanelContent? _shown;
+    private (int Height, float Scale, bool Light) _frameKey;
+    private long _lastMinute = -1;
     private Native.RECT _bounds;
     private bool _visible;
     private bool _stale = true;
-    private int _lastSecond = -1;
     private bool _loggedPushFailure;
 
     public bool Enabled
@@ -72,13 +77,27 @@ internal sealed class TaskbarPanel : IDisposable
         }
     }
 
-    /// <summary>Panel width in device-independent pixels (96 per inch).</summary>
-    public int WidthDips
+    /// <summary>The user's size setting, on top of the display's own scaling.</summary>
+    public float Scale
     {
-        get => _widthDips;
+        get => _scale;
         set
         {
-            _widthDips = value;
+            if (_scale != value)
+            {
+                _scale = value;
+                RequestRefresh();
+            }
+        }
+    }
+
+    /// <summary>The reading to show, or null for a panel with the clock only.</summary>
+    public WeatherSnapshot? Weather
+    {
+        get => _weather;
+        set
+        {
+            _weather = value;
             RequestRefresh();
         }
     }
@@ -134,6 +153,8 @@ internal sealed class TaskbarPanel : IDisposable
 
         Native.KillTimer(0, timer);
         DestroyWindow();
+        _frame?.Dispose();
+        _frame = null;
     }
 
     private void Tick()
@@ -154,26 +175,37 @@ internal sealed class TaskbarPanel : IDisposable
             return;
 
         nint handle = _window!.Handle;
-        bool show = TryGetBounds(taskbar, out var bounds, out float scale) && IsTaskbarShowingAt(taskbar, bounds);
 
-        if (!show)
+        // Nothing is drawn while the taskbar is covered, so hours under a
+        // full-screen game cost a few window lookups per tick and no more.
+        if (!TryGetAnchor(taskbar, out var anchor) || !IsTaskbarShowingAt(taskbar, anchor.Probe))
         {
-            if (_visible)
-            {
-                Native.ShowWindow(handle, Native.SW_HIDE);
-                _visible = false;
-            }
-
+            Hide(handle);
             return;
         }
 
-        int second = DateTime.Now.Second;
-        if (_stale || !_visible || second != _lastSecond || !SameRect(bounds, _bounds))
+        bool redrawn = UpdateFrame(anchor);
+
+        // The panel is as wide as what it shows and ends at the anchor, so a
+        // longer day name or a third temperature digit grows it leftwards.
+        var bounds = new Native.RECT
         {
-            Render(handle, bounds, scale);
+            Left = anchor.Right - _frame!.Width,
+            Top = anchor.Top,
+            Right = anchor.Right,
+            Bottom = anchor.Top + anchor.Height,
+        };
+
+        if (bounds.Left <= anchor.BarLeft)
+        {
+            Hide(handle);
+            return;
+        }
+
+        if (redrawn || !_visible || !SameRect(bounds, _bounds))
+        {
+            Push(handle, _frame, bounds.Left, bounds.Top);
             _bounds = bounds;
-            _lastSecond = second;
-            _stale = false;
         }
 
         if (!_visible)
@@ -181,6 +213,44 @@ internal sealed class TaskbarPanel : IDisposable
             Native.ShowWindow(handle, Native.SW_SHOWNOACTIVATE);
             _visible = true;
         }
+    }
+
+    private void Hide(nint handle)
+    {
+        if (_visible)
+        {
+            Native.ShowWindow(handle, Native.SW_HIDE);
+            _visible = false;
+        }
+    }
+
+    /// <summary>
+    /// Makes sure the picture matches the present minute, weather and size.
+    /// Returns true when it had to be drawn again.
+    /// </summary>
+    private bool UpdateFrame(Anchor anchor)
+    {
+        DateTime now = DateTime.Now;
+        long minute = now.Ticks / TimeSpan.TicksPerMinute;
+        (int Height, float Scale, bool Light) key = (anchor.Height, anchor.DpiScale * _scale, _lightTaskbar);
+
+        // The common tick: same minute, nothing reported as changed.
+        if (_frame != null && !_stale && minute == _lastMinute && key == _frameKey)
+            return false;
+
+        _stale = false;
+        _lastMinute = minute;
+
+        var content = PanelContent.Create(now, _weather);
+        if (_frame != null && key == _frameKey && content.Equals(_shown))
+            return false;
+
+        var frame = PanelRenderer.Render(content, key.Height, key.Scale, key.Light);
+        _frame?.Dispose();
+        _frame = frame;
+        _frameKey = key;
+        _shown = content;
+        return true;
     }
 
     private bool CreateWindow(nint taskbar)
@@ -224,10 +294,9 @@ internal sealed class TaskbarPanel : IDisposable
     }
 
     /// <summary>Where the panel goes: full taskbar height, ending a small gap before the tray.</summary>
-    private bool TryGetBounds(nint taskbar, out Native.RECT bounds, out float scale)
+    private static bool TryGetAnchor(nint taskbar, out Anchor anchor)
     {
-        bounds = default;
-        scale = 1f;
+        anchor = default;
 
         if (!Native.GetWindowRect(taskbar, out var bar))
             return false;
@@ -242,22 +311,23 @@ internal sealed class TaskbarPanel : IDisposable
         if (tray == 0 || !Native.GetWindowRect(tray, out var trayRect) || trayRect.Left <= bar.Left)
             return false;
 
-        scale = Native.GetDpiForWindow(taskbar) / 96f;
-        int width = (int)MathF.Round(_widthDips * scale);
-        int right = trayRect.Left - (int)MathF.Round(GapDips * scale);
-        bounds = new Native.RECT { Left = right - width, Top = bar.Top, Right = right, Bottom = bar.Bottom };
-        return bounds.Left > bar.Left;
+        float dpiScale = Native.GetDpiForWindow(taskbar) / 96f;
+        int right = trayRect.Left - (int)MathF.Round(GapDips * dpiScale);
+
+        // A point that is inside the panel whatever its width turns out to be.
+        var probe = new Native.POINT { X = right - (int)MathF.Round(12f * dpiScale), Y = (bar.Top + bar.Bottom) / 2 };
+        anchor = new Anchor(right, bar.Top, bar.Bottom - bar.Top, bar.Left, dpiScale, probe);
+        return probe.X > bar.Left;
     }
 
     /// <summary>
-    /// The panel never takes mouse input, so a hit test at its centre reports
-    /// whatever is underneath it. If that is not the taskbar, something else is
-    /// covering the taskbar there, such as a full-screen game, and the panel
-    /// has no business being visible.
+    /// The panel never takes mouse input, so a hit test at a point inside it
+    /// reports whatever is underneath. If that is not the taskbar, something
+    /// else is covering the taskbar there, such as a full-screen game, and the
+    /// panel has no business being visible.
     /// </summary>
-    private static bool IsTaskbarShowingAt(nint taskbar, Native.RECT bounds)
+    private static bool IsTaskbarShowingAt(nint taskbar, Native.POINT probe)
     {
-        var probe = new Native.POINT { X = (bounds.Left + bounds.Right) / 2, Y = (bounds.Top + bounds.Bottom) / 2 };
         nint window = Native.WindowFromPoint(probe);
         if (window == 0)
             return false;
@@ -269,64 +339,6 @@ internal sealed class TaskbarPanel : IDisposable
     private static bool SameRect(Native.RECT a, Native.RECT b)
     {
         return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
-    }
-
-    private void Render(nint handle, Native.RECT bounds, float scale)
-    {
-        int width = bounds.Right - bounds.Left;
-        int height = bounds.Bottom - bounds.Top;
-        if (width <= 0 || height <= 0)
-            return;
-
-        using var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.Clear(Color.Transparent);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            DrawPlaceholder(g, width, height, scale, _lightTaskbar);
-        }
-
-        Push(handle, bitmap, bounds.Left, bounds.Top);
-    }
-
-    // Prototype content: an outline that shows the panel's exact extent and a
-    // clock with seconds that proves it is alive and repainting.
-    internal static void DrawPlaceholder(Graphics g, int width, int height, float scale, bool lightTaskbar)
-    {
-        Color ink = lightTaskbar ? Color.Black : Color.White;
-
-        float inset = 5f * scale;
-        var box = new RectangleF(0.5f, inset, width - 1f, height - 2f * inset);
-        using (var outline = RoundedRect(box, 6f * scale))
-        using (var fill = new SolidBrush(Color.FromArgb(26, ink)))
-        using (var edge = new Pen(Color.FromArgb(110, ink), 1f))
-        {
-            g.FillPath(fill, outline);
-            g.DrawPath(edge, outline);
-        }
-
-        using var font = new Font(Glyphs.TextFontName, 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var brush = new SolidBrush(ink);
-        using var format = new StringFormat(StringFormatFlags.NoWrap)
-        {
-            Alignment = StringAlignment.Center,
-            LineAlignment = StringAlignment.Center,
-        };
-        g.DrawString($"TaskbarKit panel   {DateTime.Now:h:mm:ss tt}", font, brush, new RectangleF(0, 0, width, height), format);
-    }
-
-    private static GraphicsPath RoundedRect(RectangleF r, float radius)
-    {
-        float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
-        var path = new GraphicsPath();
-        path.AddArc(r.X, r.Y, d, d, 180f, 90f);
-        path.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
-        path.CloseFigure();
-        return path;
     }
 
     /// <summary>Hands the bitmap, with its per-pixel transparency, to the window and positions it.</summary>

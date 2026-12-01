@@ -1,5 +1,6 @@
 {
-  "panel": { "enabled": true, "width": 260 },
+  "panel": { "enabled": true, "scale": 1.0 },
+  "weather": { "location": "", "units": "fahrenheit" },
   "swapDevices": [
     { "name": "HEADPHONES", "icon": "headphones" },
     { "name": "DESK SPEAKERS", "icon": "speakers" }

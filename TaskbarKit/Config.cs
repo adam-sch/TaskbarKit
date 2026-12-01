@@ -28,16 +28,29 @@ internal sealed class WheelConfig
 
 internal sealed class PanelConfig
 {
-    /// <summary>Show the panel on the taskbar, just left of the tray.</summary>
+    /// <summary>Show the clock and weather on the taskbar, just left of the tray.</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>Panel width in pixels at 100% display scaling.</summary>
-    public int Width { get; set; } = 260;
+    /// <summary>Size of everything in the panel. 1 is the designed size, 1.2 is a fifth larger.</summary>
+    public double Scale { get; set; } = 1.0;
+}
+
+internal sealed class WeatherConfig
+{
+    /// <summary>
+    /// Where the weather is for: a city ("Chicago" or "Chicago, IL"), a postal
+    /// code, or coordinates ("41.88, -87.63"). Leave empty for no weather.
+    /// </summary>
+    public string Location { get; set; } = "";
+
+    /// <summary>"fahrenheit" or "celsius".</summary>
+    public string Units { get; set; } = "fahrenheit";
 }
 
 internal sealed class AppConfig
 {
     public PanelConfig Panel { get; set; } = new();
+    public WeatherConfig Weather { get; set; } = new();
 
     public List<DeviceRef> SwapDevices { get; set; } = new();
     public bool SwitchCommunicationsDevice { get; set; } = true;
@@ -106,6 +119,7 @@ internal static class ConfigStore
             config.MixerHotkeys ??= new();
             config.Wheel ??= new();
             config.Panel ??= new();
+            config.Weather ??= new();
             return config;
         }
         catch (Exception ex)
