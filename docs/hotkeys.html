@@ -1,0 +1,306 @@
+<title>TaskbarKit Hotkeys</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+  /* Layout: a packed sheet. One block per action, each listing every way to
+     trigger it, tiled in as many columns as the width allows so no cell is
+     ever empty. Two footnote tables sit side by side underneath. */
+  :root {
+    --bg: #f2f4f8;
+    --surface: #ffffff;
+    --ink: #161b25;
+    --ink-2: #4d5768;
+    --ink-3: #7f8a9b;
+    --line: #dde2ea;
+    --key: #ffffff;
+    --key-edge: #bcc5d2;
+    --swap: #0c8a7a;
+    --volume: #2b6be0;
+    --mute: #d04a34;
+    --mixer: #7450d4;
+    --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+    --font-key: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11141a;
+      --surface: #181c24;
+      --ink: #e9edf3;
+      --ink-2: #a9b3c2;
+      --ink-3: #7a8596;
+      --line: #293039;
+      --key: #222834;
+      --key-edge: #434c5b;
+      --swap: #3ec9b4;
+      --volume: #74a4ff;
+      --mute: #ff8b74;
+      --mixer: #ab8dff;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #11141a;
+    --surface: #181c24;
+    --ink: #e9edf3;
+    --ink-2: #a9b3c2;
+    --ink-3: #7a8596;
+    --line: #293039;
+    --key: #222834;
+    --key-edge: #434c5b;
+    --swap: #3ec9b4;
+    --volume: #74a4ff;
+    --mute: #ff8b74;
+    --mixer: #ab8dff;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .page {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding-block: 16px 24px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  h1, h2, p, ul { margin: 0; }
+  h1 {
+    font: 600 19px/1.2 var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  .intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 20px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 14px;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* Keys and mouse actions. A key has depth; a mouse action is a flat pill. */
+  kbd {
+    display: inline-block;
+    font: 500 12px/1.3 var(--font-key);
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--key);
+    border: 1px solid var(--key-edge);
+    border-bottom-width: 2px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  kbd.mouse {
+    font: 500 12px/1.3 var(--font-body);
+    padding: 2px 8px;
+    border-radius: 999px;
+    border-bottom-width: 1px;
+    background: transparent;
+  }
+  .combo { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; }
+  .combo .sep { font-size: 11.5px; color: var(--ink-3); }
+  .combo .menu { font-weight: 500; }
+  .note { font-size: 11.5px; color: var(--ink-3); }
+
+  /* Action blocks. The 1px gap over a line-coloured ground draws the rules. */
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "swap   mute mixer"
+      "volume mute mixer";
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .block { background: var(--surface); min-width: 0; }
+  .block[data-action="swap"] { grid-area: swap; --hue: var(--swap); }
+  .block[data-action="volume"] { grid-area: volume; --hue: var(--volume); }
+  .block[data-action="mute"] { grid-area: mute; --hue: var(--mute); }
+  .block[data-action="mixer"] { grid-area: mixer; --hue: var(--mixer); }
+
+  .block h2 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px 5px;
+    font: 600 14px/1.2 var(--font-display);
+  }
+  .block h2::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--hue);
+  }
+  .block ul { list-style: none; padding: 0; }
+  .block li {
+    display: grid;
+    grid-template-columns: 6.6em minmax(0, 1fr);
+    align-items: center;
+    gap: 2px 6px;
+    padding: 4px 10px;
+    border-top: 1px solid var(--line);
+  }
+  .where { font-size: 11.5px; color: var(--ink-2); }
+  .how { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+
+  /* Footnotes */
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+  }
+  .section { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .section h2 {
+    font: 600 11px/1.3 var(--font-body);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  td {
+    text-align: left;
+    vertical-align: middle;
+    padding: 3px 12px 3px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  td:last-child { padding-right: 0; }
+  td.was { color: var(--ink-2); }
+  td .combo { flex-wrap: nowrap; }
+  code { font: 500 12px/1.4 var(--font-key); white-space: nowrap; }
+  .value { font: 500 12px/1.4 var(--font-key); color: var(--ink-2); }
+  .foot { font-size: 11.5px; color: var(--ink-3); padding-top: 4px; }
+
+  @media (max-width: 700px) {
+    .actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas:
+        "swap volume"
+        "mute mixer";
+    }
+    .notes { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 460px) {
+    .actions {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "swap" "volume" "mute" "mixer";
+    }
+  }
+</style>
+
+<main class="page">
+  <header class="intro">
+    <h1>TaskbarKit hotkeys</h1>
+    <div class="legend">
+      <span><kbd>Key</kbd> key</span>
+      <span><kbd class="mouse">Action</kbd> mouse</span>
+      <span>Ctrl / Shift: either one, left or right</span>
+      <span>Volume: 2% per notch</span>
+      <span>Mixer: same action closes it</span>
+    </div>
+  </header>
+
+  <section class="actions" aria-label="Hotkeys by action">
+    <div class="block" data-action="swap">
+      <h2>Swap output</h2>
+      <ul>
+        <li><span class="where">anywhere</span><span class="how"><span class="combo"><kbd>Ctrl</kbd><span class="sep">/</span><kbd>Shift</kbd><span class="sep">+</span><kbd>F13</kbd></span></span></li>
+        <li><span class="where">tray icon</span><span class="how"><span class="combo"><kbd class="mouse">Left-click</kbd></span></span></li>
+      </ul>
+    </div>
+
+    <div class="block" data-action="volume">
+      <h2>Volume</h2>
+      <ul>
+        <li><span class="where">anywhere</span><span class="how"><span class="combo"><kbd>Left Ctrl</kbd><span class="sep">+</span><kbd class="mouse">Scroll</kbd></span></span></li>
+        <li><span class="where">taskbar</span><span class="how"><span class="combo"><kbd class="mouse">Scroll</kbd></span></span></li>
+      </ul>
+    </div>
+
+    <div class="block" data-action="mute">
+      <h2>Mute</h2>
+      <ul>
+        <li><span class="where">anywhere</span><span class="how"><span class="combo"><kbd>F13</kbd></span><span class="note">another program</span></span></li>
+        <li><span class="where">anywhere</span><span class="how"><span class="combo"><kbd>Left Ctrl</kbd><span class="sep">+</span><kbd class="mouse">Middle-click</kbd></span></span></li>
+        <li><span class="where">empty taskbar</span><span class="how"><span class="combo"><kbd class="mouse">Middle-click</kbd></span></span></li>
+        <li><span class="where">tray icon</span><span class="how"><span class="combo"><kbd class="mouse">Middle-click</kbd></span></span></li>
+      </ul>
+    </div>
+
+    <div class="block" data-action="mixer">
+      <h2>Volume mixer</h2>
+      <ul>
+        <li><span class="where">anywhere</span><span class="how"><span class="combo"><kbd>Ctrl</kbd><span class="sep">/</span><kbd>Shift</kbd><span class="sep">+</span><kbd>Backspace</kbd></span></span></li>
+        <li><span class="where">taskbar</span><span class="how"><span class="combo"><kbd>Ctrl</kbd><span class="sep">/</span><kbd>Shift</kbd><span class="sep">+</span><kbd class="mouse">Middle-click</kbd></span></span></li>
+        <li><span class="where">tray icon</span><span class="how"><span class="combo"><kbd class="mouse">Right-click</kbd><span class="sep">→</span><span class="menu">Volume mixer</span></span></span></li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="notes">
+    <section class="section">
+      <h2>These used to do something else</h2>
+      <div class="scroll">
+        <table>
+          <tbody>
+            <tr>
+              <td><span class="combo"><kbd>Ctrl</kbd><span class="sep">+</span><kbd>Backspace</kbd></span></td>
+              <td class="was">Delete the previous word</td>
+            </tr>
+            <tr>
+              <td><span class="combo"><kbd>Shift</kbd><span class="sep">+</span><kbd>Backspace</kbd></span></td>
+              <td class="was">Backspace with Shift held</td>
+            </tr>
+            <tr>
+              <td><span class="combo"><kbd>Left Ctrl</kbd><span class="sep">+</span><kbd class="mouse">Scroll</kbd></span></td>
+              <td class="was">Zoom. Right Ctrl + scroll still zooms.</td>
+            </tr>
+            <tr>
+              <td><span class="combo"><kbd>Left Ctrl</kbd><span class="sep">+</span><kbd class="mouse">Middle-click</kbd></span></td>
+              <td class="was">Went to the app under the cursor</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="foot">Settings are in <code>config.json</code> next to <code>TaskbarKit.exe</code> and apply when the file is saved. As of 1 December 2026.</p>
+    </section>
+
+    <section class="section">
+      <h2>Current settings</h2>
+      <div class="scroll">
+        <table>
+          <tbody>
+            <tr><td><code>swapHotkeys</code></td><td class="value">Ctrl+F13, Shift+F13, Ctrl+Shift+F13</td></tr>
+            <tr><td><code>mixerHotkeys</code></td><td class="value">Ctrl+Backspace, Shift+Backspace, Ctrl+Shift+Backspace</td></tr>
+            <tr><td><code>mixerClickModifiers</code></td><td class="value">Ctrl|Shift</td></tr>
+            <tr><td><code>anywhereKey</code></td><td class="value">LCtrl</td></tr>
+            <tr><td><code>middleClickMute</code></td><td class="value">true</td></tr>
+            <tr><td><code>wheel</code></td><td class="value">enabled, 2%</td></tr>
+            <tr><td><code>mixer</code></td><td class="value">classic</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>

@@ -1,0 +1,161 @@
+using System.Windows.Automation;
+
+namespace TaskbarKit;
+
+/// <summary>
+/// Knows which parts of the taskbar are covered by buttons and icons, so a
+/// click can be told apart from a click on empty space.
+///
+/// The Windows 11 taskbar is a single window, so the only way to find its
+/// buttons from outside Explorer is UI Automation. Those calls cross into
+/// Explorer and take tens of milliseconds, which is far too slow for a mouse
+/// hook, so a worker thread keeps a recent snapshot that the hook reads.
+/// </summary>
+internal sealed class TaskbarLayout : IDisposable
+{
+    private sealed record Snapshot(Native.RECT[] Occupied, long TakenAt);
+
+    private const long MaxSnapshotAgeMs = 15000;
+
+    private readonly AutoResetEvent _scanRequested = new(false);
+    private readonly Thread _thread;
+    private volatile bool _stopping;
+    private nint[] _taskbars = [];
+    private Snapshot? _snapshot;
+
+    public TaskbarLayout()
+    {
+        _thread = new Thread(Run) { IsBackground = true, Name = "TaskbarKit.Layout" };
+        _thread.SetApartmentState(ApartmentState.MTA);
+        _thread.Start();
+    }
+
+    /// <summary>Asks for a fresh snapshot. Returns immediately.</summary>
+    public void RequestScan(nint[] taskbars)
+    {
+        Volatile.Write(ref _taskbars, taskbars);
+        _scanRequested.Set();
+    }
+
+    /// <summary>
+    /// True only when a recent snapshot shows nothing at that point. With no
+    /// usable snapshot the answer is false, so the click is left alone.
+    /// </summary>
+    public bool IsEmptyAt(Native.POINT pt)
+    {
+        var snapshot = Volatile.Read(ref _snapshot);
+        return snapshot != null
+            && Environment.TickCount64 - snapshot.TakenAt <= MaxSnapshotAgeMs
+            && IsEmpty(snapshot.Occupied, pt);
+    }
+
+    public static bool IsEmpty(Native.RECT[] occupied, Native.POINT pt)
+    {
+        foreach (ref readonly var r in occupied.AsSpan())
+        {
+            if (pt.X >= r.Left && pt.X < r.Right && pt.Y >= r.Top && pt.Y < r.Bottom)
+                return false;
+        }
+
+        return true;
+    }
+
+    public static nint[] FindTaskbars()
+    {
+        var found = new List<nint>();
+        foreach (string className in (string[])["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
+        {
+            nint window = 0;
+            while ((window = Native.FindWindowExW(0, window, className, null)) != 0)
+                found.Add(window);
+        }
+
+        return found.ToArray();
+    }
+
+    /// <summary>Reads the rectangles of everything on the given taskbars. Null if nothing could be read.</summary>
+    public static Native.RECT[]? Scan(nint[] taskbars)
+    {
+        var occupied = new List<Native.RECT>();
+        bool readAny = false;
+
+        var request = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+        request.Add(AutomationElement.BoundingRectangleProperty);
+        // Buttons, icons and their labels, but not the panes that contain them:
+        // the containers cover empty space too, and one of them reports its
+        // size in different units from everything else.
+        var isTaskbarContent = new AndCondition(
+            new PropertyCondition(AutomationElement.FrameworkIdProperty, "XAML"),
+            new NotCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Pane)));
+
+        foreach (nint taskbar in taskbars)
+        {
+            if (!Native.GetWindowRect(taskbar, out var bar))
+                continue;
+
+            // The taskbar element itself must be fetched outside the cache
+            // request: inside it, elements come back without a live reference
+            // and cannot be searched from.
+            AutomationElement root = AutomationElement.FromHandle(taskbar);
+            AutomationElementCollection elements;
+            using (request.Activate())
+                elements = root.FindAll(TreeScope.Descendants, isTaskbarContent);
+
+            int barWidth = bar.Right - bar.Left;
+            int barHeight = bar.Bottom - bar.Top;
+
+            foreach (AutomationElement element in elements)
+            {
+                System.Windows.Rect rect = element.Cached.BoundingRectangle;
+                if (rect.IsEmpty || rect.Width < 1 || rect.Height < 1)
+                    continue;
+
+                readAny = true;
+
+                // The frame that holds everything spans the whole bar; it is the
+                // background, not a button.
+                if (rect.Width >= barWidth * 0.9 && rect.Height >= barHeight * 0.9)
+                    continue;
+
+                occupied.Add(new Native.RECT
+                {
+                    Left = (int)Math.Floor(rect.Left),
+                    Top = (int)Math.Floor(rect.Top),
+                    Right = (int)Math.Ceiling(rect.Right),
+                    Bottom = (int)Math.Ceiling(rect.Bottom),
+                });
+            }
+        }
+
+        return readAny ? occupied.ToArray() : null;
+    }
+
+    private void Run()
+    {
+        while (true)
+        {
+            _scanRequested.WaitOne();
+            if (_stopping)
+                return;
+
+            try
+            {
+                var occupied = Scan(Volatile.Read(ref _taskbars));
+                if (occupied != null)
+                    Volatile.Write(ref _snapshot, new Snapshot(occupied, Environment.TickCount64));
+            }
+            catch (Exception ex)
+            {
+                // Explorer restarting mid-scan lands here; the next scan recovers.
+                Log.Error("Taskbar scan", ex);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _stopping = true;
+        _scanRequested.Set();
+        _thread.Join(1000);
+    }
+}

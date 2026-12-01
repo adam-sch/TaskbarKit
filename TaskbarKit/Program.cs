@@ -1,0 +1,250 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
+namespace TaskbarKit;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Length > 0)
+            return Cli.Run(args);
+
+        using var instance = new Mutex(initiallyOwned: true, @"Local\TaskbarKit.Instance", out bool isFirst);
+        if (!isFirst)
+            return 0;
+
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Error("UI thread", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Unhandled", e.ExceptionObject as Exception);
+
+        ApplicationConfiguration.Initialize();
+        Application.SetColorMode(SystemColorMode.System);
+
+        using var app = new TrayApp();
+        Application.Run(app);
+        return 0;
+    }
+}
+
+/// <summary>One-shot commands, so the swap can also be driven from a script or a macro key.</summary>
+internal static class Cli
+{
+    public static int Run(string[] args)
+    {
+        try
+        {
+            switch (args[0].ToLowerInvariant())
+            {
+                case "--quit":
+                    return QuitRunningInstance();
+
+                case "--dump-icons":
+                    return DumpIcons(args.Length > 1 ? args[1] : AppContext.BaseDirectory, args.Length > 2 ? int.Parse(args[2]) : 20);
+
+                case "--taskbar-scan":
+                    return ScanTaskbar(args);
+
+                case "--dump-panel":
+                    return DumpPanel(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
+            }
+
+            using var audio = new AudioService(listen: false);
+            var config = ConfigStore.TryLoad(out string? configError) ?? new AppConfig();
+
+            switch (args[0].ToLowerInvariant())
+            {
+                case "--list":
+                    foreach (var device in audio.GetActiveOutputs())
+                        Console.WriteLine($"{device.Name}\t{device.Id}");
+                    return 0;
+
+                case "--status":
+                {
+                    var active = audio.GetActiveOutputs();
+                    Console.WriteLine($"default: {audio.GetDefaultOutput()?.Name ?? "(none)"}");
+                    Console.WriteLine($"communications: {audio.GetDefaultOutput(ERole.eCommunications)?.Name ?? "(none)"}");
+                    Console.WriteLine($"volume: {FormatVolume(audio.GetVolume())} muted: {audio.GetMute()}");
+                    for (int i = 0; i < Math.Min(2, config.SwapDevices.Count); i++)
+                    {
+                        var reference = config.SwapDevices[i];
+                        var resolved = Switcher.Resolve(reference, active);
+                        Console.WriteLine($"swap device {i + 1}: \"{reference.Name}\" -> {resolved?.Name ?? "NOT CONNECTED"}");
+                    }
+                    Console.WriteLine($"swap hotkeys: {string.Join(", ", config.SwapHotkeys)}");
+                    Console.WriteLine($"mixer hotkeys: {string.Join(", ", config.MixerHotkeys)}");
+                    Console.WriteLine($"mixer click modifiers: {config.MixerClickModifiers}");
+                    Console.WriteLine($"mixer: {config.Mixer}");
+                    Console.WriteLine($"anywhere key: {config.AnywhereKey} (vk 0x{Hotkey.HoldKeyFromName(config.AnywhereKey):X2})");
+                    if (configError != null)
+                        Console.WriteLine($"config error: {configError}");
+                    return 0;
+                }
+
+                case "--volume":
+                    Console.WriteLine(FormatVolume(audio.GetVolume()));
+                    return 0;
+
+                case "--swap":
+                {
+                    var result = Switcher.Swap(audio, config);
+                    Console.WriteLine(result.Ok ? $"switched to {result.Target?.Name}" : $"failed: {result.Message}");
+                    return result.Ok ? 0 : 1;
+                }
+
+                default:
+                    Console.WriteLine("usage: TaskbarKit [--swap | --status | --list | --volume | --quit]");
+                    return 2;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+
+    /// <summary>Asks the running tray instance to exit cleanly, so its tray icon is removed.</summary>
+    private static int QuitRunningInstance()
+    {
+        foreach (var process in Process.GetProcessesByName("TaskbarKit"))
+        {
+            if (process.Id == Environment.ProcessId)
+                continue;
+
+            nint window = 0;
+            while ((window = Native.FindWindowExW(0, window, null, "TaskbarKit")) != 0)
+            {
+                Native.GetWindowThreadProcessId(window, out uint owner);
+                if (owner == (uint)process.Id)
+                    Native.PostMessageW(window, MessageWindow.WM_QUIT_REQUEST, 0, 0);
+            }
+
+            if (!process.WaitForExit(3000))
+            {
+                Console.WriteLine($"process {process.Id} did not exit");
+                return 1;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Prints which stretches of the taskbar hold buttons, then classifies any
+    /// "x y" pairs that follow. For checking the empty-space detection.
+    /// </summary>
+    private static int ScanTaskbar(string[] args)
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+
+        nint[] taskbars = TaskbarLayout.FindTaskbars();
+        var timer = Stopwatch.StartNew();
+        var occupied = TaskbarLayout.Scan(taskbars);
+        long firstMs = timer.ElapsedMilliseconds;
+        if (occupied == null)
+        {
+            Console.WriteLine("scan failed: nothing could be read from the taskbar");
+            return 1;
+        }
+
+        timer.Restart();
+        TaskbarLayout.Scan(taskbars);
+        Console.WriteLine($"taskbars: {taskbars.Length}, buttons found: {occupied.Length}, first scan {firstMs} ms, repeat scan {timer.ElapsedMilliseconds} ms");
+
+        // Merge touching buttons into runs so the output is readable.
+        var runs = new List<(int Left, int Right)>();
+        foreach (var r in occupied.OrderBy(r => r.Left))
+        {
+            if (runs.Count > 0 && r.Left <= runs[^1].Right + 2)
+                runs[^1] = (runs[^1].Left, Math.Max(runs[^1].Right, r.Right));
+            else
+                runs.Add((r.Left, r.Right));
+        }
+
+        foreach (var (left, right) in runs)
+            Console.WriteLine($"  occupied x {left}-{right}");
+
+        for (int i = 1; i + 1 < args.Length; i += 2)
+        {
+            var pt = new Native.POINT { X = int.Parse(args[i]), Y = int.Parse(args[i + 1]) };
+            Console.WriteLine($"  point ({pt.X},{pt.Y}): {(TaskbarLayout.IsEmpty(occupied, pt) ? "empty" : "on a button")}");
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Draws the taskbar panel onto a taskbar-coloured strip and saves it, at
+    /// real size and enlarged, so its look can be checked without the screen.
+    /// </summary>
+    private static int DumpPanel(string directory)
+    {
+        const float scale = 1.25f;
+        const int zoom = 3;
+        var config = ConfigStore.TryLoad(out _) ?? new AppConfig();
+        int width = (int)MathF.Round(config.Panel.Width * scale);
+        int height = (int)MathF.Round(32 * scale);
+        Color taskbar = Color.FromArgb(28, 28, 28);
+
+        using var panel = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(panel))
+        {
+            g.Clear(taskbar);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            TaskbarPanel.DrawPlaceholder(g, width, height, scale, lightTaskbar: false);
+        }
+
+        Directory.CreateDirectory(directory);
+        using var sheet = new Bitmap(width * zoom, height + 8 + height * zoom);
+        using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(taskbar);
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(panel, new Rectangle(0, 0, width, height));
+            g.DrawImage(panel, new Rectangle(0, height + 8, width * zoom, height * zoom));
+        }
+
+        string file = Path.Combine(directory, "panel-preview.png");
+        sheet.Save(file, ImageFormat.Png);
+        Console.WriteLine(file);
+        return 0;
+    }
+
+    /// <summary>Writes the device icons to a PNG, at tray size and enlarged, for checking how they read.</summary>
+    private static int DumpIcons(string directory, int size)
+    {
+        const int zoom = 8;
+        const int gap = 16;
+        string[] glyphs = [Glyphs.Headphones, Glyphs.Speakers];
+
+        Directory.CreateDirectory(directory);
+        using var sheet = new Bitmap(gap + glyphs.Length * (size * zoom + gap), gap + size * zoom + gap + size + gap);
+        using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(Color.FromArgb(31, 31, 31));
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+
+            for (int i = 0; i < glyphs.Length; i++)
+            {
+                using var icon = Glyphs.RenderBitmap(glyphs[i], size, Color.White);
+                int x = gap + i * (size * zoom + gap);
+                g.DrawImage(icon, new Rectangle(x, gap, size * zoom, size * zoom));
+                g.DrawImage(icon, new Rectangle(x, gap + size * zoom + gap, size, size));
+            }
+        }
+
+        string file = Path.Combine(directory, "icons-preview.png");
+        sheet.Save(file, ImageFormat.Png);
+        Console.WriteLine(file);
+        return 0;
+    }
+
+    private static string FormatVolume(float? level) => level is float value ? $"{MathF.Round(value * 100f):0}" : "n/a";
+}

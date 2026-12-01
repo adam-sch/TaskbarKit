@@ -1,0 +1,173 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace TaskbarKit;
+
+internal sealed class DeviceRef
+{
+    /// <summary>Endpoint ID, filled in when the device is picked from the tray menu.</summary>
+    public string? Id { get; set; }
+
+    /// <summary>Device name, or the start of it. Used when the ID is missing or no longer matches.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>"headphones", "speakers", or "auto" to guess from the name.</summary>
+    public string Icon { get; set; } = "auto";
+}
+
+internal sealed class WheelConfig
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Volume change per wheel notch. Native mode moves in steps of 2.</summary>
+    public int StepPercent { get; set; } = 2;
+
+    /// <summary>"native" uses the Windows volume flyout; "api" sets the level directly and shows TaskbarKit's own popup.</summary>
+    public string Mode { get; set; } = "native";
+}
+
+internal sealed class PanelConfig
+{
+    /// <summary>Show the panel on the taskbar, just left of the tray.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Panel width in pixels at 100% display scaling.</summary>
+    public int Width { get; set; } = 260;
+}
+
+internal sealed class AppConfig
+{
+    public PanelConfig Panel { get; set; } = new();
+
+    public List<DeviceRef> SwapDevices { get; set; } = new();
+    public bool SwitchCommunicationsDevice { get; set; } = true;
+
+    /// <summary>Global hotkeys that swap the audio device, such as "Ctrl+F13".</summary>
+    public List<string> SwapHotkeys { get; set; } = new() { "Ctrl+Alt+F11" };
+
+    /// <summary>Global hotkeys that open the volume mixer.</summary>
+    public List<string> MixerHotkeys { get; set; } = new();
+
+    /// <summary>
+    /// Modifiers that turn a middle click on the taskbar into "open the mixer".
+    /// "Ctrl|Shift" means either one, "Ctrl+Shift" both, "none" turns it off.
+    /// </summary>
+    public string MixerClickModifiers { get; set; } = "Ctrl|Shift";
+
+    /// <summary>
+    /// "classic" (the per-app mixer window; the same trigger closes it again),
+    /// "flyout" (the Win+Ctrl+V sound output panel) or "settings".
+    /// </summary>
+    public string Mixer { get; set; } = "classic";
+
+    /// <summary>
+    /// A key that, while held, makes the wheel change volume and the middle
+    /// button mute anywhere on screen. For example "LCtrl". "none" turns it off.
+    /// </summary>
+    public string AnywhereKey { get; set; } = "none";
+
+    public bool ShowSwapPopup { get; set; } = true;
+    public WheelConfig Wheel { get; set; } = new();
+
+    /// <summary>Middle-clicking empty taskbar space toggles mute.</summary>
+    public bool MiddleClickMute { get; set; } = true;
+}
+
+internal static class ConfigStore
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static string FilePath { get; } = Path.Combine(AppContext.BaseDirectory, "config.json");
+
+    /// <summary>Loads the config. On a parse error returns null and sets <paramref name="error"/>.</summary>
+    public static AppConfig? TryLoad(out string? error)
+    {
+        error = null;
+        try
+        {
+            if (!File.Exists(FilePath))
+            {
+                var fresh = new AppConfig();
+                Save(fresh);
+                return fresh;
+            }
+
+            var config = JsonSerializer.Deserialize<AppConfig>(ReadAllTextShared(FilePath), Options) ?? new AppConfig();
+            config.SwapDevices ??= new();
+            config.SwapHotkeys ??= new();
+            config.MixerHotkeys ??= new();
+            config.Wheel ??= new();
+            config.Panel ??= new();
+            return config;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return null;
+        }
+    }
+
+    public static void Save(AppConfig config)
+    {
+        try
+        {
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(config, Options));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Saving config", ex);
+        }
+    }
+
+    // Editors often still hold the file while the change notification arrives.
+    private static string ReadAllTextShared(string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                return reader.ReadToEnd();
+            }
+            catch (IOException) when (attempt < 4)
+            {
+                Thread.Sleep(60);
+            }
+        }
+    }
+}
+
+internal static class Log
+{
+    private static readonly object Gate = new();
+    private static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "taskbarkit.log");
+
+    public static void Error(string context, Exception? ex) => Write($"{context}: {ex}");
+
+    public static void Write(string message)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                var info = new FileInfo(FilePath);
+                if (info.Exists && info.Length > 512 * 1024)
+                    info.Delete();
+                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
+            }
+        }
+        catch
+        {
+            // Logging must never take the app down.
+        }
+    }
+}

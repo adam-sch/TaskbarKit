@@ -1,0 +1,296 @@
+using System.Runtime.InteropServices;
+
+namespace TaskbarKit;
+
+internal enum EDataFlow
+{
+    eRender = 0,
+    eCapture = 1,
+    eAll = 2,
+}
+
+internal enum ERole
+{
+    eConsole = 0,
+    eMultimedia = 1,
+    eCommunications = 2,
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct PROPERTYKEY
+{
+    public Guid fmtid;
+    public uint pid;
+}
+
+[StructLayout(LayoutKind.Explicit, Size = 24)]
+internal struct PROPVARIANT
+{
+    [FieldOffset(0)] public ushort vt;
+    [FieldOffset(8)] public nint pointerValue;
+}
+
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+internal class MMDeviceEnumeratorCom
+{
+}
+
+[ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
+internal class PolicyConfigClientCom
+{
+}
+
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMDeviceEnumerator
+{
+    [PreserveSig] int EnumAudioEndpoints(EDataFlow dataFlow, uint stateMask, out IMMDeviceCollection devices);
+    [PreserveSig] int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice device);
+    [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+    [PreserveSig] int RegisterEndpointNotificationCallback(IMMNotificationClient client);
+    [PreserveSig] int UnregisterEndpointNotificationCallback(IMMNotificationClient client);
+}
+
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMDeviceCollection
+{
+    [PreserveSig] int GetCount(out uint count);
+    [PreserveSig] int Item(uint index, out IMMDevice device);
+}
+
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMDevice
+{
+    [PreserveSig] int Activate(ref Guid iid, uint clsCtx, nint activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object instance);
+    [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore properties);
+    [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    [PreserveSig] int GetState(out uint state);
+}
+
+[ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IPropertyStore
+{
+    [PreserveSig] int GetCount(out uint count);
+    [PreserveSig] int GetAt(uint index, out PROPERTYKEY key);
+    [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+}
+
+// Only the leading part of the vtable is declared; nothing past GetMute is used.
+[ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IAudioEndpointVolume
+{
+    [PreserveSig] int RegisterControlChangeNotify(nint notify);
+    [PreserveSig] int UnregisterControlChangeNotify(nint notify);
+    [PreserveSig] int GetChannelCount(out uint count);
+    [PreserveSig] int SetMasterVolumeLevel(float levelDb, nint eventContext);
+    [PreserveSig] int SetMasterVolumeLevelScalar(float level, nint eventContext);
+    [PreserveSig] int GetMasterVolumeLevel(out float levelDb);
+    [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+    [PreserveSig] int SetChannelVolumeLevel(uint channel, float levelDb, nint eventContext);
+    [PreserveSig] int SetChannelVolumeLevelScalar(uint channel, float level, nint eventContext);
+    [PreserveSig] int GetChannelVolumeLevel(uint channel, out float levelDb);
+    [PreserveSig] int GetChannelVolumeLevelScalar(uint channel, out float level);
+    [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, nint eventContext);
+    [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+}
+
+// Undocumented but stable since Windows 7; the same interface SoundSwitch and
+// EarTrumpet use. The ten slots before SetDefaultEndpoint are never called and
+// exist only to keep the vtable order right.
+[ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IPolicyConfig
+{
+    [PreserveSig] int GetMixFormat();
+    [PreserveSig] int GetDeviceFormat();
+    [PreserveSig] int ResetDeviceFormat();
+    [PreserveSig] int SetDeviceFormat();
+    [PreserveSig] int GetProcessingPeriod();
+    [PreserveSig] int SetProcessingPeriod();
+    [PreserveSig] int GetShareMode();
+    [PreserveSig] int SetShareMode();
+    [PreserveSig] int GetPropertyValue();
+    [PreserveSig] int SetPropertyValue();
+    [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ERole role);
+}
+
+[ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMNotificationClient
+{
+    [PreserveSig] int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string deviceId, uint newState);
+    [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
+    [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
+    [PreserveSig] int OnDefaultDeviceChanged(EDataFlow flow, ERole role, [MarshalAs(UnmanagedType.LPWStr)] string? defaultDeviceId);
+    [PreserveSig] int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string deviceId, PROPERTYKEY key);
+}
+
+internal sealed record AudioDevice(string Id, string Name);
+
+/// <summary>Reads and changes the default playback device and its volume.</summary>
+internal sealed class AudioService : IMMNotificationClient, IDisposable
+{
+    private const uint DeviceStateActive = 0x1;
+    private const uint ClsCtxAll = 23;
+    private const ushort VtLpwstr = 31;
+
+    private static readonly Guid IID_IAudioEndpointVolume = new("5CDF2C82-841E-4546-9722-0CF74078229A");
+
+    private readonly IMMDeviceEnumerator _enumerator;
+    private bool _listening;
+
+    /// <summary>Raised on a COM worker thread when devices or the default device change.</summary>
+    public event Action? Changed;
+
+    public AudioService(bool listen)
+    {
+        _enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+        if (listen)
+            _listening = _enumerator.RegisterEndpointNotificationCallback(this) == 0;
+    }
+
+    public List<AudioDevice> GetActiveOutputs()
+    {
+        var list = new List<AudioDevice>();
+        if (_enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceStateActive, out var collection) != 0)
+            return list;
+
+        collection.GetCount(out uint count);
+        for (uint i = 0; i < count; i++)
+        {
+            if (collection.Item(i, out var device) == 0 && Describe(device) is { } info)
+                list.Add(info);
+        }
+
+        list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+        return list;
+    }
+
+    public AudioDevice? GetDefaultOutput(ERole role = ERole.eMultimedia)
+    {
+        return _enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, role, out var device) == 0
+            ? Describe(device)
+            : null;
+    }
+
+    public bool SetDefaultOutput(string deviceId, bool includeCommunications)
+    {
+        try
+        {
+            var policy = (IPolicyConfig)new PolicyConfigClientCom();
+            int hr = policy.SetDefaultEndpoint(deviceId, ERole.eConsole);
+            hr |= policy.SetDefaultEndpoint(deviceId, ERole.eMultimedia);
+            if (includeCommunications)
+                hr |= policy.SetDefaultEndpoint(deviceId, ERole.eCommunications);
+            if (hr != 0)
+                Log.Write($"SetDefaultEndpoint failed: 0x{hr:X8}");
+            return hr == 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("SetDefaultOutput", ex);
+            return false;
+        }
+    }
+
+    /// <summary>Master volume of the default playback device, 0..1, or null if there is none.</summary>
+    public float? GetVolume()
+    {
+        var volume = DefaultEndpointVolume();
+        return volume != null && volume.GetMasterVolumeLevelScalar(out float level) == 0 ? level : null;
+    }
+
+    public bool SetVolume(float level)
+    {
+        var volume = DefaultEndpointVolume();
+        return volume != null && volume.SetMasterVolumeLevelScalar(Math.Clamp(level, 0f, 1f), 0) == 0;
+    }
+
+    public bool? GetMute()
+    {
+        var volume = DefaultEndpointVolume();
+        return volume != null && volume.GetMute(out bool mute) == 0 ? mute : null;
+    }
+
+    public bool SetMute(bool mute)
+    {
+        var volume = DefaultEndpointVolume();
+        return volume != null && volume.SetMute(mute, 0) == 0;
+    }
+
+    private IAudioEndpointVolume? DefaultEndpointVolume()
+    {
+        if (_enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device) != 0)
+            return null;
+
+        Guid iid = IID_IAudioEndpointVolume;
+        return device.Activate(ref iid, ClsCtxAll, 0, out object instance) == 0
+            ? (IAudioEndpointVolume)instance
+            : null;
+    }
+
+    private static AudioDevice? Describe(IMMDevice device)
+    {
+        if (device.GetId(out string id) != 0)
+            return null;
+
+        string name = id;
+        if (device.OpenPropertyStore(0, out var store) == 0)
+        {
+            var key = new PROPERTYKEY { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
+            if (store.GetValue(ref key, out var value) == 0)
+            {
+                if (value.vt == VtLpwstr && value.pointerValue != 0)
+                    name = Marshal.PtrToStringUni(value.pointerValue) ?? id;
+                Native.PropVariantClear(ref value);
+            }
+        }
+
+        return new AudioDevice(id, name);
+    }
+
+    private void RaiseChanged()
+    {
+        try
+        {
+            Changed?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Audio change handler", ex);
+        }
+    }
+
+    int IMMNotificationClient.OnDeviceStateChanged(string deviceId, uint newState)
+    {
+        RaiseChanged();
+        return 0;
+    }
+
+    int IMMNotificationClient.OnDeviceAdded(string deviceId)
+    {
+        RaiseChanged();
+        return 0;
+    }
+
+    int IMMNotificationClient.OnDeviceRemoved(string deviceId)
+    {
+        RaiseChanged();
+        return 0;
+    }
+
+    int IMMNotificationClient.OnDefaultDeviceChanged(EDataFlow flow, ERole role, string? defaultDeviceId)
+    {
+        if (flow == EDataFlow.eRender)
+            RaiseChanged();
+        return 0;
+    }
+
+    int IMMNotificationClient.OnPropertyValueChanged(string deviceId, PROPERTYKEY key) => 0;
+
+    public void Dispose()
+    {
+        if (_listening)
+        {
+            _enumerator.UnregisterEndpointNotificationCallback(this);
+            _listening = false;
+        }
+    }
+}

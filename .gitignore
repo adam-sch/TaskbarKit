@@ -1,0 +1,13 @@
+# Build output
+bin/
+obj/
+
+# The published app. Everything in dist is generated except the live settings
+# file, which is kept so that changes to hotkeys and devices show up as commits.
+TaskbarKit/dist/*
+!TaskbarKit/dist/config.json
+
+# Editor and OS noise
+.vs/
+*.user
+Thumbs.db

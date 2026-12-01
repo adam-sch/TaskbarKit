@@ -1,0 +1,20 @@
+{
+  "panel": { "enabled": true, "width": 260 },
+  "swapDevices": [
+    { "name": "HEADPHONES", "icon": "headphones" },
+    { "name": "DESK SPEAKERS", "icon": "speakers" }
+  ],
+  "switchCommunicationsDevice": true,
+  "swapHotkeys": ["Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13"],
+  "mixerHotkeys": ["Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace"],
+  "mixerClickModifiers": "Ctrl|Shift",
+  "mixer": "classic",
+  "anywhereKey": "LCtrl",
+  "middleClickMute": true,
+  "showSwapPopup": true,
+  "wheel": {
+    "enabled": true,
+    "stepPercent": 2,
+    "mode": "native"
+  }
+}
