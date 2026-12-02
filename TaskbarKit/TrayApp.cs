@@ -83,6 +83,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly WeatherService _weather;
     private readonly OsdForm _osd;
     private readonly FileSystemWatcher _watcher;
+    private readonly SelfUpdate _selfUpdate;
     private readonly System.Windows.Forms.Timer _audioDebounce;
     private readonly System.Windows.Forms.Timer _configDebounce;
     private readonly System.Windows.Forms.Timer _mixerWait;
@@ -180,6 +181,8 @@ internal sealed class TrayApp : ApplicationContext
         _watcher.Created += (_, _) => OnConfigFileEvent();
         _watcher.Renamed += (_, _) => OnConfigFileEvent();
         _watcher.EnableRaisingEvents = true;
+
+        _selfUpdate = new SelfUpdate(ExitThread);
 
         SystemEvents.UserPreferenceChanged += OnSystemAppearanceChanged;
         SystemEvents.DisplaySettingsChanged += OnSystemAppearanceChanged;
@@ -784,6 +787,7 @@ internal sealed class TrayApp : ApplicationContext
             SystemEvents.DisplaySettingsChanged -= OnSystemAppearanceChanged;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
 
+            _selfUpdate.Dispose();
             _watcher.Dispose();
             _hook.Dispose();
             _weather.Dispose();

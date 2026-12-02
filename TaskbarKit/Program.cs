@@ -9,12 +9,17 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length > 0)
+        // A copy taking over from an older build starts as the normal tray app
+        // once that build has exited. Anything else on the command line is a
+        // one-shot command.
+        if (!SelfUpdate.IsHandover(args) && args.Length > 0)
             return Cli.Run(args);
 
         using var instance = new Mutex(initiallyOwned: true, @"Local\TaskbarKit.Instance", out bool isFirst);
         if (!isFirst)
             return 0;
+
+        SelfUpdate.RemoveMovedAsideCopies();
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Log.Error("UI thread", e.Exception);

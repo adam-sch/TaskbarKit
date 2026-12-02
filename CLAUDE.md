@@ -26,19 +26,19 @@ It replaces Windhawk mods, which were unreliable on this PC. It must stay a sepa
 
 The project needs the .NET 10 SDK. The app runs from `TaskbarKit\dist\TaskbarKit.exe`, a single file that uses the machine-wide .NET 10 desktop runtime.
 
-Rebuild and restart, from the repo root:
+Rebuild and install, from the repo root:
 
 ```powershell
-$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
-& TaskbarKit\dist\TaskbarKit.exe --quit
-dotnet publish TaskbarKit\TaskbarKit.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o TaskbarKit\dist --nologo -v q
-explorer.exe "C:\Projects\TaskbarKit\TaskbarKit\dist\TaskbarKit.exe"
+powershell -ExecutionPolicy Bypass -File publish.ps1
 ```
 
-- Start the app through `explorer.exe`, not `Start-Process`. A copy started with `Start-Process` from a Claude session appeared to close when the Claude app restarted.
+The script builds to a staging folder, closes this account's copy, puts the new build into `dist`, and starts the app again. A failed build leaves the installed app untouched.
+
+- **It works while the other account has the app running.** A running exe cannot be overwritten, but it can be renamed. The script moves a locked `TaskbarKit.exe` aside as `TaskbarKit.old-<time>.exe` and writes the new build in its place. Every running copy checks its own path every 3 seconds, and when a different file appears there it starts that file and exits (`SelfUpdate.cs`). The new copy deletes the moved-aside file.
+- `publish.ps1 -KeepRunning` leaves this account's copy alone, so it restarts itself the same way. Use it to test the hand-over.
+- Start the app through `explorer.exe`, not `Start-Process`. A copy started with `Start-Process` from a Claude session appeared to close when the Claude app restarted. The script already does this.
 - `--quit` closes only the current account's copy. A copy in the other signed-in account is left running.
-- If the other account is signed in with the app running, the exe is locked and the publish fails. Quit the app there first (right-click the tray icon, then Quit) or sign that account out.
-- To compile or render previews without stopping the app, run `dotnet build TaskbarKit\TaskbarKit.csproj -c Release -r win-x64 --self-contained false` and use the exe under `TaskbarKit\bin\Release\net10.0-windows\win-x64\`.
+- To compile or render previews without touching the installed app, run `dotnet build TaskbarKit\TaskbarKit.csproj -c Release -r win-x64 --self-contained false` and use the exe under `TaskbarKit\bin\Release\net10.0-windows\win-x64\`.
 
 ## Files
 
@@ -47,6 +47,7 @@ All source is in `TaskbarKit\`.
 | File | What it holds |
 |---|---|
 | `Program.cs` | Entry point, single-instance check, command-line modes |
+| `SelfUpdate.cs` | Restarts a running copy when a rebuild replaces its file |
 | `TrayApp.cs` | Tray icon and menu, hotkeys, start with Windows; wires the parts together |
 | `Config.cs` | Settings classes, loading and hot reload, the log |
 | `Audio.cs`, `Switcher.cs` | Audio devices, volume and mute, the device swap |
@@ -77,6 +78,7 @@ Two more files sit next to the exe and are not tracked: `places.json` (weather p
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
 | `--dump-icons <dir>` | Writes the tray icons as images |
 | `--taskbar-scan` | Prints what the app sees on the taskbar |
+| `--after <pid>` | Internal. A copy handing over to a new build starts it this way; the new copy waits for that process to exit, then runs as the normal tray app |
 
 ## What the app does now
 
@@ -107,6 +109,6 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
-- **`Work` runs the wrong copy.** On 2026-12-02 the `Work` account was running the leftover copy in `TaskbarKit\bin\Release\net10.0-windows\win-x64\`, which locks that file and fails a normal build. The user needs to quit it there, start the `dist` copy, and untick then re-tick **Start with Windows**. Until then, build with `-p:BaseOutputPath=<a temporary folder>/` so the build does not write to `bin`.
+- **`Work` runs the wrong copy.** On 2026-12-02 the `Work` account was running the leftover copy in `TaskbarKit\bin\Release\net10.0-windows\win-x64\`, which uses default settings and was built before the self-restart existed. The user needs to quit it there, start the `dist` copy, and untick then re-tick **Start with Windows**. While that copy runs, it locks the build's output in `bin`; `publish.ps1` notices and sends the build's output to a temporary folder. The hand-over between builds was tested with `Adam`'s copy while `Adam` was signed in but not at the screen. It has not yet been tested with a copy started by `Work`.
 - **Light taskbar.** The black-on-light rendering has not been checked by eye.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.
