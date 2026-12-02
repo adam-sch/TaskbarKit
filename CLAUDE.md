@@ -36,6 +36,7 @@ explorer.exe "C:\Projects\TaskbarKit\TaskbarKit\dist\TaskbarKit.exe"
 ```
 
 - Start the app through `explorer.exe`, not `Start-Process`. A copy started with `Start-Process` from a Claude session appeared to close when the Claude app restarted.
+- `--quit` closes only the current account's copy. A copy in the other signed-in account is left running.
 - If the other account is signed in with the app running, the exe is locked and the publish fails. Quit the app there first (right-click the tray icon, then Quit) or sign that account out.
 - To compile or render previews without stopping the app, run `dotnet build TaskbarKit\TaskbarKit.csproj -c Release -r win-x64 --self-contained false` and use the exe under `TaskbarKit\bin\Release\net10.0-windows\win-x64\`.
 
@@ -96,6 +97,8 @@ Each Windows account does these once:
 2. Right-click the tray icon and tick **Start with Windows**.
 3. Drag the tray icon out of the overflow onto the taskbar.
 
+Only the copy in `dist` is the installed app. Other `TaskbarKit.exe` files under `bin` and `obj` are build leftovers with their own, older settings file. **Start with Windows** records the path of the copy that was running when it was ticked, and the tick only shows that an entry exists, not which copy it points to.
+
 On `Work`, git may refuse the folder as "dubious ownership" because `Adam` owns it. If so, run `git config --global --add safe.directory C:/Projects/TaskbarKit` once on that account.
 
 Claude sessions and Claude's saved notes are stored per Windows account, so a session on the other account starts with this file and the commit history only.
@@ -104,6 +107,6 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
-- **`--quit` with both accounts signed in.** From reading the code, `--quit` also finds the other account's copy, cannot close it, and can return an error before closing this account's copy. Not yet fixed.
+- **`Work` runs the wrong copy.** On 2026-12-02 the `Work` account was running the leftover copy in `TaskbarKit\bin\Release\net10.0-windows\win-x64\`, which locks that file and fails a normal build. The user needs to quit it there, start the `dist` copy, and untick then re-tick **Start with Windows**. Until then, build with `-p:BaseOutputPath=<a temporary folder>/` so the build does not write to `bin`.
 - **Light taskbar.** The black-on-light rendering has not been checked by eye.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.

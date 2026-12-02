@@ -112,9 +112,15 @@ internal static class Cli
     /// <summary>Asks the running tray instance to exit cleanly, so its tray icon is removed.</summary>
     private static int QuitRunningInstance()
     {
+        int session = Process.GetCurrentProcess().SessionId;
         foreach (var process in Process.GetProcessesByName("TaskbarKit"))
         {
             if (process.Id == Environment.ProcessId)
+                continue;
+
+            // A copy in another signed-in account has no window on this desktop and
+            // cannot be opened from here, so it is left alone.
+            if (process.SessionId != session)
                 continue;
 
             nint window = 0;
