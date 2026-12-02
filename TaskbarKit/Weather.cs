@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -48,7 +47,6 @@ internal sealed class WeatherService : IDisposable
     // Open-Meteo's current conditions move in 15 minute steps.
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(15);
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
-    private static readonly ConcurrentDictionary<string, WeatherPlace> KnownPlaces = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly object _gate = new();
     private CancellationTokenSource? _cancel;
@@ -184,12 +182,11 @@ internal sealed class WeatherService : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>One reading for a location, without starting the service. Null when the place is not found.</summary>
-    public static async Task<WeatherSnapshot?> FetchOnceAsync(string location, string? units, CancellationToken ct)
-    {
-        var place = await ResolveAsync(location.Trim(), ct).ConfigureAwait(false);
-        return place == null ? null : await FetchAsync(place, IsCelsius(units), ct).ConfigureAwait(false);
-    }
+    /// <summary>Where a location setting points, without starting the service. Null when it is not found.</summary>
+    public static Task<WeatherPlace?> FindPlaceAsync(string location, CancellationToken ct) => ResolveAsync(location.Trim(), ct);
+
+    /// <summary>One reading for a place, without starting the service.</summary>
+    public static Task<WeatherSnapshot> ReadOnceAsync(WeatherPlace place, string? units, CancellationToken ct) => FetchAsync(place, IsCelsius(units), ct);
 
     private static bool IsCelsius(string? units)
     {
@@ -204,7 +201,7 @@ internal sealed class WeatherService : IDisposable
         if (TryParseCoordinates(location, out var direct))
             return direct;
 
-        if (KnownPlaces.TryGetValue(location, out var known))
+        if (PlaceCache.TryGet(location, out var known))
             return known;
 
         // "Chicago, IL" is searched as "Chicago"; what follows the comma picks
@@ -242,8 +239,71 @@ internal sealed class WeatherService : IDisposable
             best.GetProperty("longitude").GetDouble(),
             region != null && !region.Equals(name, StringComparison.OrdinalIgnoreCase) ? $"{name}, {region}" : name);
 
-        KnownPlaces[location] = place;
+        PlaceCache.Add(location, place);
         return place;
+    }
+
+    /// <summary>
+    /// Places already looked up, kept in a file next to the app. Looking a
+    /// place up uses a different server from the forecast; with this file that
+    /// server has to be reachable once per place, not on every start.
+    /// </summary>
+    private static class PlaceCache
+    {
+        private static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "places.json");
+        private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+        private static readonly object Gate = new();
+        private static Dictionary<string, WeatherPlace>? _places;
+
+        public static bool TryGet(string location, out WeatherPlace? place)
+        {
+            lock (Gate)
+                return Load().TryGetValue(location, out place);
+        }
+
+        public static void Add(string location, WeatherPlace place)
+        {
+            lock (Gate)
+            {
+                var places = Load();
+                places[location] = place;
+                try
+                {
+                    File.WriteAllText(FilePath, JsonSerializer.Serialize(places, Options));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Saving looked-up places", ex);
+                }
+            }
+        }
+
+        // Called with the gate held.
+        private static Dictionary<string, WeatherPlace> Load()
+        {
+            if (_places != null)
+                return _places;
+
+            var places = new Dictionary<string, WeatherPlace>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    var saved = JsonSerializer.Deserialize<Dictionary<string, WeatherPlace>>(File.ReadAllText(FilePath));
+                    foreach (var (location, place) in saved ?? [])
+                    {
+                        if (place != null)
+                            places[location] = place;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Reading looked-up places", ex);
+            }
+
+            return _places = places;
+        }
     }
 
     private static bool TryParseCoordinates(string location, out WeatherPlace? place)

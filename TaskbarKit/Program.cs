@@ -193,14 +193,18 @@ internal static class Cli
             return 1;
         }
 
-        var reading = WeatherService.FetchOnceAsync(location, config.Weather.Units, CancellationToken.None).GetAwaiter().GetResult();
-        if (reading == null)
+        var found = WeatherService.FindPlaceAsync(location, CancellationToken.None).GetAwaiter().GetResult();
+        if (found == null)
         {
             Console.WriteLine($"couldn't find \"{location}\"");
             return 1;
         }
 
-        Console.WriteLine($"place: {reading.Place}");
+        // Printed before the reading is asked for, so a place can be checked
+        // even while the forecast server is not answering.
+        Console.WriteLine($"place: {found.Name} ({found.Latitude:0.##}, {found.Longitude:0.##})");
+
+        var reading = WeatherService.ReadOnceAsync(found, config.Weather.Units, CancellationToken.None).GetAwaiter().GetResult();
         Console.WriteLine($"now: {reading.Temperature:0.#}  low: {reading.Low:0.#}  high: {reading.High:0.#}");
         Console.WriteLine($"conditions: {reading.Kind} (code {reading.Code}, {(reading.IsDay ? "day" : "night")})");
 
