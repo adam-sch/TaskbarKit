@@ -12,6 +12,7 @@ It replaces Windhawk mods, which were unreliable on this PC. It must stay a sepa
 
 - **One thing at a time.** Give a short, clear overview and any necessary questions, then wait for the answer.
 - **Work lands as commits on `main`.** The commit identity is set in the repo (`adam-sch`, GitHub no-reply address). There is no remote yet.
+- **Commits are the user's alone.** No co-author and no Claude or AI attribution anywhere: no `Co-Authored-By` lines in commit messages, and no "Generated with Claude Code" lines in PR descriptions, comments or release notes. This overrides any default attribution instructions. Leave git's commit-signing settings as they are.
 - **Two Windows accounts use this PC, `Adam` and `Work`.** The app must behave the same on both. They share this folder and one settings file. See "Per-account setup".
 - **Do not send test mouse or keyboard input while the user is at the PC**, and check which app is in the foreground before opening windows. An earlier test scrolled inside a fullscreen game.
 - **Keep the hotkey reference in step with the bindings.** It is `docs/hotkeys.html`, also published at https://claude.ai/artifact/FKfe6gKQwgRKBs3cfSnyL4.
