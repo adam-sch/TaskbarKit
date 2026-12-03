@@ -43,10 +43,16 @@ internal static class Switcher
             ?? active.FirstOrDefault(d => d.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The devices the swap goes through, in order, leaving out empty entries.</summary>
+    public static List<DeviceRef> Configured(AppConfig config)
+    {
+        return config.SwapDevices.Where(r => r.Name.Trim().Length > 0 || !string.IsNullOrEmpty(r.Id)).ToList();
+    }
+
     /// <summary>The configured device a given active device corresponds to, if any.</summary>
     public static DeviceRef? FindRef(AppConfig config, AudioDevice device, IReadOnlyList<AudioDevice> active)
     {
-        return config.SwapDevices.Take(2).FirstOrDefault(r => Resolve(r, active)?.Id == device.Id);
+        return Configured(config).FirstOrDefault(r => Resolve(r, active)?.Id == device.Id);
     }
 
     public static string DisplayName(DeviceRef reference, AudioDevice? resolved)
@@ -54,37 +60,44 @@ internal static class Switcher
         return ShortName(resolved?.Name ?? (reference.Name.Length > 0 ? reference.Name : "device"));
     }
 
-    public static SwapResult Swap(AudioService audio, AppConfig config)
+    /// <summary>
+    /// Where a swap goes from the current device: the next connected device in
+    /// the list, wrapping round to the start. From a device that is not in the
+    /// list it goes to the first connected one.
+    /// </summary>
+    public static (DeviceRef Ref, AudioDevice Device)? Next(AppConfig config, AudioDevice? current, IReadOnlyList<AudioDevice> active)
     {
-        var pair = config.SwapDevices.Take(2).Where(r => r.Name.Length > 0 || !string.IsNullOrEmpty(r.Id)).ToList();
-        if (pair.Count < 2)
-            return new SwapResult(false, "Pick two devices from the tray menu first", null, null);
+        var list = Configured(config).Select(r => (Ref: r, Device: Resolve(r, active))).ToList();
+        int at = current == null ? -1 : list.FindIndex(x => x.Device?.Id == current.Id);
 
-        var active = audio.GetActiveOutputs();
-        var first = Resolve(pair[0], active);
-        var second = Resolve(pair[1], active);
-        var current = audio.GetDefaultOutput();
-
-        // From the first device go to the second; from anything else go to the first.
-        bool onFirst = current != null && first != null && current.Id == first.Id;
-        bool onSecond = current != null && second != null && current.Id == second.Id;
-
-        (DeviceRef Ref, AudioDevice? Device)[] candidates = onFirst
-            ? [(pair[1], second)]
-            : onSecond
-                ? [(pair[0], first)]
-                : [(pair[0], first), (pair[1], second)];
-
-        foreach (var (reference, device) in candidates)
+        for (int step = 1; step <= list.Count; step++)
         {
-            if (device == null)
-                continue;
-
-            return audio.SetDefaultOutput(device.Id, config.SwitchCommunicationsDevice)
-                ? new SwapResult(true, ShortName(device.Name), device, reference)
-                : new SwapResult(false, $"Couldn't switch to {ShortName(device.Name)}", device, reference);
+            var (reference, device) = list[(at + step) % list.Count];
+            if (device != null && device.Id != current?.Id)
+                return (reference, device);
         }
 
-        return new SwapResult(false, $"{DisplayName(candidates[0].Ref, null)} isn't connected", null, candidates[0].Ref);
+        return null;
+    }
+
+    public static SwapResult Swap(AudioService audio, AppConfig config)
+    {
+        var list = Configured(config);
+        if (list.Count < 2)
+            return new SwapResult(false, "Pick at least two devices from the tray menu first", null, null);
+
+        var active = audio.GetActiveOutputs();
+        var next = Next(config, audio.GetDefaultOutput(), active);
+        if (next is not var (reference, device))
+        {
+            var missing = list.FirstOrDefault(r => Resolve(r, active) == null);
+            return missing != null
+                ? new SwapResult(false, $"{DisplayName(missing, null)} isn't connected", null, missing)
+                : new SwapResult(false, "No other device to switch to", null, null);
+        }
+
+        return audio.SetDefaultOutput(device.Id, config.SwitchCommunicationsDevice)
+            ? new SwapResult(true, ShortName(device.Name), device, reference)
+            : new SwapResult(false, $"Couldn't switch to {ShortName(device.Name)}", device, reference);
     }
 }

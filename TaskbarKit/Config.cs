@@ -58,12 +58,18 @@ internal sealed class AppConfig
     public PanelConfig Panel { get; set; } = new();
     public WeatherConfig Weather { get; set; } = new();
 
-    /// <summary>The two devices the swap moves between. Picked from the tray menu on each PC.</summary>
+    /// <summary>
+    /// The devices the swap goes through, in order, two or more. Picked from
+    /// the tray menu on each PC.
+    /// </summary>
     public List<DeviceRef> SwapDevices { get; set; } = new();
     public bool SwitchCommunicationsDevice { get; set; } = true;
 
-    /// <summary>Global hotkeys that swap the audio device, such as "Ctrl+F13".</summary>
-    public List<string> SwapHotkeys { get; set; } = new() { "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13" };
+    /// <summary>
+    /// Global hotkeys that swap the audio device, such as "Ctrl+F13".
+    /// Ctrl+Alt+F11 is there for keyboards without an F13 key.
+    /// </summary>
+    public List<string> SwapHotkeys { get; set; } = new() { "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13", "Ctrl+Alt+F11" };
 
     /// <summary>Global hotkeys that open the volume mixer.</summary>
     public List<string> MixerHotkeys { get; set; } = new() { "Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace" };
@@ -94,6 +100,9 @@ internal sealed class AppConfig
 
     /// <summary>Holding Alt on its own over empty taskbar space shows a cheat sheet of these controls.</summary>
     public bool CheatSheet { get; set; } = true;
+
+    /// <summary>Keep the PC from sleeping and the screen from turning off while the app runs.</summary>
+    public bool KeepAwake { get; set; }
 
     /// <summary>Install new releases from GitHub by themselves. See Updater.cs.</summary>
     public bool AutoUpdate { get; set; } = true;

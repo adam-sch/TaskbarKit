@@ -118,7 +118,7 @@ internal sealed class TrayApp : ApplicationContext
         var loaded = ConfigStore.TryLoad(out string? configError);
         _configUnreadable = loaded == null;
         _config = loaded ?? new AppConfig();
-        EnsureTwoSlots();
+        ApplyKeepAwake();
 
         _osd = new OsdForm();
         _cheatSheet = new CheatSheetForm();
@@ -235,10 +235,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private AudioDevice? OtherDevice(AudioDevice current, IReadOnlyList<AudioDevice> active)
     {
-        var first = Switcher.Resolve(_config.SwapDevices[0], active);
-        var second = Switcher.Resolve(_config.SwapDevices[1], active);
-        var other = first != null && first.Id == current.Id ? second : first ?? second;
-        return other != null && other.Id != current.Id ? other : null;
+        return Switcher.Configured(_config).Count < 2 ? null : Switcher.Next(_config, current, active)?.Device;
     }
 
     // ---- Hotkeys ----------------------------------------------------------
@@ -496,6 +493,9 @@ internal sealed class TrayApp : ApplicationContext
                 text += $" - click for {Switcher.ShortName(other.Name)}";
         }
 
+        if (_config.KeepAwake)
+            text += " (keeping the PC awake)";
+
         SetTrayIcon(glyph);
         _tray.Text = text.Length > 120 ? text[..120] : text;
     }
@@ -558,8 +558,7 @@ internal sealed class TrayApp : ApplicationContext
         _menu.Items.Add(mixer);
 
         _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(BuildDevicePicker("First device", 0, active));
-        _menu.Items.Add(BuildDevicePicker("Second device", 1, active));
+        _menu.Items.Add(BuildDevicePicker(active));
         _menu.Items.Add(new ToolStripSeparator());
 
         var wheel = new ToolStripMenuItem("Scroll on taskbar changes volume") { Checked = _config.Wheel.Enabled };
@@ -592,6 +591,16 @@ internal sealed class TrayApp : ApplicationContext
         if (_config.Panel.Enabled)
             _menu.Items.Add(new ToolStripMenuItem(_weather.Status) { Enabled = false });
 
+        var awake = new ToolStripMenuItem("Keep this PC awake") { Checked = _config.KeepAwake };
+        awake.Click += (_, _) =>
+        {
+            _config.KeepAwake = !_config.KeepAwake;
+            ApplyKeepAwake();
+            SaveConfig();
+            RefreshTray();
+        };
+        _menu.Items.Add(awake);
+
         var autostart = new ToolStripMenuItem("Start with Windows") { Checked = IsAutostartEnabled() };
         autostart.Click += (_, _) => SetAutostart(!IsAutostartEnabled());
         _menu.Items.Add(autostart);
@@ -611,29 +620,63 @@ internal sealed class TrayApp : ApplicationContext
         _menu.Items.Add(exit);
     }
 
-    private ToolStripMenuItem BuildDevicePicker(string title, int slot, IReadOnlyList<AudioDevice> active)
+    /// <summary>
+    /// "Swap between": every active output, ticked when the swap goes through
+    /// it, with its place in the order. Clicking adds a device at the end or
+    /// takes it out. Listed devices that aren't connected show too, so they can
+    /// be taken out.
+    /// </summary>
+    private ToolStripMenuItem BuildDevicePicker(IReadOnlyList<AudioDevice> active)
     {
-        var reference = _config.SwapDevices[slot];
-        var resolved = Switcher.Resolve(reference, active);
-        string label = resolved != null
-            ? Switcher.ShortName(resolved.Name)
-            : reference.Name.Length > 0 ? $"{reference.Name} (not connected)" : "not set";
+        var list = Switcher.Configured(_config);
+        var resolved = list.Select(r => Switcher.Resolve(r, active)).ToList();
+        string summary = list.Count == 0
+            ? "not set"
+            : string.Join(" / ", list.Select((r, i) => Switcher.DisplayName(r, resolved[i])));
 
-        var picker = new ToolStripMenuItem($"{title}: {label}");
+        var picker = new ToolStripMenuItem($"Swap between: {summary}");
         foreach (var device in active)
         {
             var choice = device;
-            var item = new ToolStripMenuItem(device.Name) { Checked = resolved?.Id == device.Id };
+            int place = resolved.FindIndex(d => d?.Id == device.Id);
+            var item = new ToolStripMenuItem(device.Name)
+            {
+                Checked = place >= 0,
+                ShortcutKeyDisplayString = place >= 0 ? $"{place + 1}" : null,
+            };
             item.Click += (_, _) =>
             {
-                _config.SwapDevices[slot] = new DeviceRef { Id = choice.Id, Name = choice.Name };
-                SaveConfig();
-                RefreshTray();
+                var updated = Switcher.Configured(_config);
+                if (updated.RemoveAll(r => Switcher.Resolve(r, active)?.Id == choice.Id) == 0)
+                    updated.Add(new DeviceRef { Id = choice.Id, Name = choice.Name });
+                SetSwapDevices(updated);
             };
             picker.DropDownItems.Add(item);
         }
 
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (resolved[i] != null)
+                continue;
+
+            var missing = list[i];
+            var item = new ToolStripMenuItem($"{Switcher.DisplayName(missing, null)} (not connected)")
+            {
+                Checked = true,
+                ShortcutKeyDisplayString = $"{i + 1}",
+            };
+            item.Click += (_, _) => SetSwapDevices(Switcher.Configured(_config).Where(r => r != missing).ToList());
+            picker.DropDownItems.Add(item);
+        }
+
         return picker;
+    }
+
+    private void SetSwapDevices(List<DeviceRef> devices)
+    {
+        _config.SwapDevices = devices;
+        SaveConfig();
+        RefreshTray();
     }
 
     // ---- Volume and mute --------------------------------------------------
@@ -702,10 +745,14 @@ internal sealed class TrayApp : ApplicationContext
 
     // ---- Settings ---------------------------------------------------------
 
-    private void EnsureTwoSlots()
+    // Holds off sleep and the screen turning off for as long as the setting is on.
+    // The request belongs to this (UI) thread and ends when the app exits.
+    private void ApplyKeepAwake()
     {
-        while (_config.SwapDevices.Count < 2)
-            _config.SwapDevices.Add(new DeviceRef());
+        uint state = Native.ES_CONTINUOUS;
+        if (_config.KeepAwake)
+            state |= Native.ES_SYSTEM_REQUIRED | Native.ES_DISPLAY_REQUIRED;
+        Native.SetThreadExecutionState(state);
     }
 
     private void ApplyHookSettings()
@@ -768,7 +815,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _config = loaded;
         _configUnreadable = false;
-        EnsureTwoSlots();
+        ApplyKeepAwake();
         _updater.Enabled = _config.AutoUpdate;
         ApplyHookSettings();
         ApplyPanelSettings();

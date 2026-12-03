@@ -136,7 +136,7 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
-- **`Work` setup.** On 2026-12-02 `Work` was switched from the leftover copy in `bin` to the `dist` copy, and the panel now shows there. At that point `Work` had no **Start with Windows** entry, so the user still needs to tick it there. The hand-over between builds was tested with `Adam`'s copy while `Adam` was signed in but not at the screen. It has not yet been tested with a copy started by `Work`.
+- **`Work` setup.** On 2026-12-02 `Work` was switched from the leftover copy in `bin` to the `dist` copy, and the panel now shows there. Its **Start with Windows** entry points at the `dist` copy (checked 2026-12-03). The hand-over between builds was tested with `Adam`'s copy while `Adam` was signed in but not at the screen. It has not yet been tested with a copy started by `Work`.
 - **Cheat sheet.** Added on 2026-12-02 and checked only as a rendered image (`--dump-cheatsheet`). A real Alt press over the taskbar, and whether the menu-key trick stops menus opening in Explorer and Office, still need the user to try them.
 - **Light taskbar.** The black-on-light rendering has not been checked by eye.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.

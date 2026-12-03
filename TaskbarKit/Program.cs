@@ -91,9 +91,10 @@ internal static class Cli
                     Console.WriteLine($"default: {audio.GetDefaultOutput()?.Name ?? "(none)"}");
                     Console.WriteLine($"communications: {audio.GetDefaultOutput(ERole.eCommunications)?.Name ?? "(none)"}");
                     Console.WriteLine($"volume: {FormatVolume(audio.GetVolume())} muted: {audio.GetMute()}");
-                    for (int i = 0; i < Math.Min(2, config.SwapDevices.Count); i++)
+                    var configured = Switcher.Configured(config);
+                    for (int i = 0; i < configured.Count; i++)
                     {
-                        var reference = config.SwapDevices[i];
+                        var reference = configured[i];
                         var resolved = Switcher.Resolve(reference, active);
                         Console.WriteLine($"swap device {i + 1}: \"{reference.Name}\" -> {resolved?.Name ?? "NOT CONNECTED"}");
                     }

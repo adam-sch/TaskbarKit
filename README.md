@@ -2,7 +2,7 @@
 
 A small Windows 11 tray app that adds a few things to the taskbar:
 
-- **Swap the audio output** between two devices with a hotkey or a click on the tray icon.
+- **Swap the audio output** between two or more devices with a hotkey or a click on the tray icon.
 - **Scroll over the taskbar** to change the volume; **middle-click** empty taskbar space to mute.
 - **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range.
 - **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
@@ -21,7 +21,7 @@ This puts TaskbarKit in `%LOCALAPPDATA%\Programs\TaskbarKit` for your Windows ac
 
 Then:
 
-1. Right-click the tray icon and pick your **First device** and **Second device**.
+1. Right-click the tray icon and, under **Swap between**, tick the devices to swap between. The swap goes through them in the order you tick them.
 2. Choose **Edit settings** and set `weather.location`, such as `"Chicago, IL"`, a postal code, or `"41.88, -87.63"`. The app reloads the file when you save it.
 3. Optionally, drag the tray icon out of the overflow onto the taskbar.
 
@@ -35,7 +35,7 @@ These are the defaults. All of them can be changed in `config.json`.
 
 | Action | Default |
 |---|---|
-| Swap the audio output | Ctrl or Shift + F13, or left-click the tray icon |
+| Swap the audio output | Ctrl or Shift + F13, Ctrl+Alt+F11, or left-click the tray icon |
 | Change the volume | Scroll over the taskbar, or hold Left Ctrl and scroll anywhere |
 | Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere, or middle-click the tray icon |
 | Volume mixer | Ctrl or Shift + Backspace, or Ctrl or Shift + middle-click on the taskbar |
@@ -51,9 +51,9 @@ These are the defaults. All of them can be changed in `config.json`.
 | `panel.scale` | `1.0` | Size of the panel |
 | `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
 | `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
-| `swapDevices` | none | The two devices to swap between. Easiest to pick from the tray menu |
+| `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu |
 | `switchCommunicationsDevice` | `true` | Also move the communications device (calls) |
-| `swapHotkeys` | `["Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13"]` | Hotkeys that swap the output |
+| `swapHotkeys` | `["Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13", "Ctrl+Alt+F11"]` | Hotkeys that swap the output |
 | `mixerHotkeys` | `["Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace"]` | Hotkeys that open the volume mixer |
 | `mixerClickModifiers` | `"Ctrl\|Shift"` | Modifiers that turn a middle-click on the taskbar into "open the mixer". `\|` means either one, `+` means both, `"none"` turns it off |
 | `mixer` | `"classic"` | `"classic"` (per-app mixer window), `"flyout"` or `"settings"` |
@@ -64,6 +64,7 @@ These are the defaults. All of them can be changed in `config.json`.
 | `wheel.mode` | `"native"` | `"native"` shows the Windows volume flyout; `"api"` shows TaskbarKit's own popup |
 | `showSwapPopup` | `true` | Show a popup when the output changes |
 | `cheatSheet` | `true` | Hold Alt over empty taskbar space for the cheat sheet |
+| `keepAwake` | `false` | Keep the PC from sleeping and the screen from turning off. Also in the tray menu |
 | `autoUpdate` | `true` | Install new releases automatically |
 
 ## Command line
