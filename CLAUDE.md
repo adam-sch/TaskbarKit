@@ -145,6 +145,8 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 
 ## Open items (2026-12-03)
 
+- **Features added on 2026-12-03, not yet tried by hand.** Pause for the mic, keep-awake, the Swap between list, scroll and middle-click on what's playing, the forecast on hover, scroll over an app's button for its volume, middle-click to close, and the settings window (including its first-run opening and the hotkey recorder). Each was checked with the command-line modes (`--taskbar-scan`, `--media`, `--dump-panel`, `--dump-forecast`, `--dump-settings`, `--dump-cheatsheet`), not with real input.
+- **Panel width.** With every part on, the panel is about 650 DIP wide. On a smaller screen with many taskbar buttons it could sit over buttons; it only hides when it would reach the taskbar's left edge.
 - **Updates and installs.** Automatic updating can only be tested end to end once there is a release newer than the installed one. `install.ps1` has not been run on another PC yet.
 
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
