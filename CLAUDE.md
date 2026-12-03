@@ -17,6 +17,7 @@ It replaces Windhawk mods, which were unreliable on this PC. It must stay a sepa
 - **Commits are the user's alone.** No co-author and no Claude or AI attribution anywhere: no `Co-Authored-By` lines in commit messages, and no "Generated with Claude Code" lines in PR descriptions, comments or release notes. This overrides any default attribution instructions. Leave git's commit-signing settings as they are.
 - **Two Windows accounts use this PC, `Adam` and `Work`.** The app must behave the same on both. They share this folder and one settings file. See "Per-account setup".
 - **Do not send test mouse or keyboard input while the user is at the PC**, and check which app is in the foreground before opening windows. An earlier test scrolled inside a fullscreen game.
+- **Keep the test list in step with the work.** `docs/testing.md` lists what still needs trying by hand; see "Open items".
 - **Keep the hotkey reference in step with the bindings.** It is `docs/hotkeys.html`, also published at https://claude.ai/artifact/FKfe6gKQwgRKBs3cfSnyL4.
 
 ## The PC
@@ -145,13 +146,8 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 
 ## Open items (2026-12-03)
 
-- **Features added on 2026-12-03, not yet tried by hand.** Pause for the mic, keep-awake, the Swap between list, scroll and middle-click on what's playing, the forecast on hover, scroll over an app's button for its volume, middle-click to close, and the settings window (including its first-run opening and the hotkey recorder). Each was checked with the command-line modes (`--taskbar-scan`, `--media`, `--dump-panel`, `--dump-forecast`, `--dump-settings`, `--dump-cheatsheet`), not with real input.
+- **Testing by hand.** `docs/testing.md` is the running list of everything that still needs real input, another PC or a person's eye. The user will work through it later. Add the untested parts of every new change to it, and tick items off or move them to **Problems found** as they're tried.
 - **Panel width.** With every part on, the panel is about 650 DIP wide. On a smaller screen with many taskbar buttons it could sit over buttons; it only hides when it would reach the taskbar's left edge.
-- **Updates and installs.** Automatic updating can only be tested end to end once there is a release newer than the installed one. `install.ps1` has not been run on another PC yet.
-
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
-- **`Work` setup.** On 2026-12-02 `Work` was switched from the leftover copy in `bin` to the `dist` copy, and the panel now shows there. Its **Start with Windows** entry points at the `dist` copy (checked 2026-12-03). The hand-over between builds was tested with `Adam`'s copy while `Adam` was signed in but not at the screen. It has not yet been tested with a copy started by `Work`.
-- **Cheat sheet.** Added on 2026-12-02 and checked only as a rendered image (`--dump-cheatsheet`). A real Alt press over the taskbar, and whether the menu-key trick stops menus opening in Explorer and Office, still need the user to try them.
-- **Light taskbar.** The black-on-light panel was checked as a rendered image on 2026-12-03 (`--dump-panel` now draws both), not yet on a real light taskbar.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.
