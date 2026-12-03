@@ -3,6 +3,7 @@
 A small Windows 11 tray app that adds a few things to the taskbar:
 
 - **Swap the audio output** between two or more devices with a hotkey or a click on the tray icon.
+- **Mute the microphone** with one key, with a red indicator on the taskbar while it's muted.
 - **Scroll over the taskbar** to change the volume; **middle-click** empty taskbar space to mute.
 - **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range.
 - **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
@@ -38,6 +39,7 @@ These are the defaults. All of them can be changed in `config.json`.
 | Swap the audio output | Ctrl or Shift + F13, Ctrl+Alt+F11, or left-click the tray icon |
 | Change the volume | Scroll over the taskbar, or hold Left Ctrl and scroll anywhere |
 | Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere, or middle-click the tray icon |
+| Mute the microphone | Pause. A red microphone shows on the panel while it's muted |
 | Volume mixer | Ctrl or Shift + Backspace, or Ctrl or Shift + middle-click on the taskbar |
 | Cheat sheet | Hold Alt over empty taskbar space |
 
@@ -55,6 +57,7 @@ These are the defaults. All of them can be changed in `config.json`.
 | `switchCommunicationsDevice` | `true` | Also move the communications device (calls) |
 | `swapHotkeys` | `["Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13", "Ctrl+Alt+F11"]` | Hotkeys that swap the output |
 | `mixerHotkeys` | `["Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace"]` | Hotkeys that open the volume mixer |
+| `micMuteHotkeys` | `["Pause"]` | Hotkeys that mute and unmute the default microphone, and the default one for calls |
 | `mixerClickModifiers` | `"Ctrl\|Shift"` | Modifiers that turn a middle-click on the taskbar into "open the mixer". `\|` means either one, `+` means both, `"none"` turns it off |
 | `mixer` | `"classic"` | `"classic"` (per-app mixer window), `"flyout"` or `"settings"` |
 | `anywhereKey` | `"LCtrl"` | Held, it makes the wheel and middle button control the volume anywhere. `"none"` turns it off |

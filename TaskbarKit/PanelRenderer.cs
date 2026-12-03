@@ -8,17 +8,23 @@ namespace TaskbarKit;
 /// <summary>The weather half of the panel, already turned into the text it shows.</summary>
 internal sealed record WeatherView(WeatherKind Kind, bool IsDay, string Temperature, string Low, string High, float Position);
 
+/// <summary>State from the rest of the app that the panel shows next to the clock.</summary>
+internal sealed record PanelStatus(bool MicMuted)
+{
+    public static readonly PanelStatus None = new(false);
+}
+
 /// <summary>
 /// Everything the panel shows, as text. Two contents that compare equal draw
 /// the same picture, which is how the panel knows when it has nothing to redraw.
 /// </summary>
-internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather)
+internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather, PanelStatus Status)
 {
     // An old reading is worse than none: after this long the weather half is
     // left out until a fresh one arrives.
     private static readonly TimeSpan WeatherGoesStaleAfter = TimeSpan.FromHours(2);
 
-    public static PanelContent Create(DateTime now, WeatherSnapshot? weather)
+    public static PanelContent Create(DateTime now, WeatherSnapshot? weather, PanelStatus? status = null)
     {
         var culture = CultureInfo.CurrentCulture;
         return new PanelContent(
@@ -26,7 +32,8 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
             now.ToString("tt", culture),
             now.ToString("dddd", culture),
             now.ToString("MMM d", culture),
-            View(weather));
+            View(weather),
+            status ?? PanelStatus.None);
     }
 
     private static WeatherView? View(WeatherSnapshot? weather)
@@ -61,6 +68,9 @@ internal static class PanelRenderer
 {
     // How much of the font size a capital letter or a digit takes up in Segoe UI.
     private const float CapHeight = 0.70f;
+
+    // Reads as "off" on both a dark and a light taskbar.
+    private static readonly Color MicMutedRed = Color.FromArgb(0xff, 0x4d, 0x4d);
 
     private readonly record struct Item(float Width, Action<Graphics, float>? Draw);
 
@@ -150,6 +160,15 @@ internal static class PanelRenderer
                 using var dotBrush = new SolidBrush(ink);
                 g.FillEllipse(dotBrush, dotCentre - dot / 2f, centre - dot / 2f, dot, dot);
             }));
+        }
+
+        // A muted microphone leads the panel, in red, so it is hard to miss.
+        if (content.Status.MicMuted)
+        {
+            int size = Math.Max(8, (int)MathF.Round(18f * scale));
+            items.Add(new Item(size, (g, x) =>
+                Glyphs.Draw(g, Glyphs.MicrophoneOff, new RectangleF(MathF.Round(x), MathF.Round(centre - size / 2f), size, size), MicMutedRed)));
+            Gap(12);
         }
 
         Text(content.Time, big, ink);

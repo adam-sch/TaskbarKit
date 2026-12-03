@@ -74,6 +74,9 @@ internal sealed class AppConfig
     /// <summary>Global hotkeys that open the volume mixer.</summary>
     public List<string> MixerHotkeys { get; set; } = new() { "Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace" };
 
+    /// <summary>Global hotkeys that mute and unmute the microphone.</summary>
+    public List<string> MicMuteHotkeys { get; set; } = new() { "Pause" };
+
     /// <summary>
     /// Modifiers that turn a middle click on the taskbar into "open the mixer".
     /// "Ctrl|Shift" means either one, "Ctrl+Shift" both, "none" turns it off.
@@ -142,6 +145,7 @@ internal static class ConfigStore
             config.SwapDevices ??= new();
             config.SwapHotkeys ??= new();
             config.MixerHotkeys ??= new();
+            config.MicMuteHotkeys ??= new();
             config.Wheel ??= new();
             config.Panel ??= new();
             config.Weather ??= new();

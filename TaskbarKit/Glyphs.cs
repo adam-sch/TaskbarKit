@@ -17,6 +17,9 @@ internal static class Glyphs
     public const string Warning = "";
     public const string Check = "";
 
+    public const string Microphone = "";
+    public const string MicrophoneOff = "";
+
     public static readonly string IconFontName = FontExists("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
     public static readonly string TextFontName = FontExists("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
 

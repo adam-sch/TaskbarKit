@@ -108,7 +108,9 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 
 "Modifier" means left or right Ctrl or Shift. One of them is enough.
 
-- **Modifier + F13** swaps the audio device, including the communications device.
+- **Modifier + F13** swaps the audio device, including the communications device. The swap goes through the devices ticked under **Swap between** in the tray menu, in order; two or more.
+- **Pause** mutes and unmutes the default microphone and the default one for calls. A red mic shows at the left of the panel while it is muted; the state is read once a second, so muting from elsewhere shows too.
+- **Keep this PC awake** in the tray menu (`"keepAwake"`) holds off sleep and the screen turning off.
 - **Modifier + Backspace**, or **modifier + middle-click on the taskbar**, opens the classic volume mixer.
 - **Wheel over the taskbar** changes the volume.
 - **Middle-click on empty taskbar space** mutes.
@@ -138,5 +140,5 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
 - **`Work` setup.** On 2026-12-02 `Work` was switched from the leftover copy in `bin` to the `dist` copy, and the panel now shows there. Its **Start with Windows** entry points at the `dist` copy (checked 2026-12-03). The hand-over between builds was tested with `Adam`'s copy while `Adam` was signed in but not at the screen. It has not yet been tested with a copy started by `Work`.
 - **Cheat sheet.** Added on 2026-12-02 and checked only as a rendered image (`--dump-cheatsheet`). A real Alt press over the taskbar, and whether the menu-key trick stops menus opening in Explorer and Office, still need the user to try them.
-- **Light taskbar.** The black-on-light rendering has not been checked by eye.
+- **Light taskbar.** The black-on-light panel was checked as a rendered image on 2026-12-03 (`--dump-panel` now draws both), not yet on a real light taskbar.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.

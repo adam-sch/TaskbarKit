@@ -40,6 +40,7 @@ internal sealed class TaskbarPanel : IDisposable
     private volatile bool _lightTaskbar;
     private volatile float _scale = 1f;
     private volatile WeatherSnapshot? _weather;
+    private volatile PanelStatus _status = PanelStatus.None;
 
     // The fields below are only touched on the panel thread.
     private PanelWindow? _window;
@@ -86,6 +87,20 @@ internal sealed class TaskbarPanel : IDisposable
             if (_scale != value)
             {
                 _scale = value;
+                RequestRefresh();
+            }
+        }
+    }
+
+    /// <summary>Indicators shown next to the clock, such as a muted microphone.</summary>
+    public PanelStatus Status
+    {
+        get => _status;
+        set
+        {
+            if (!Equals(_status, value))
+            {
+                _status = value;
                 RequestRefresh();
             }
         }
@@ -241,7 +256,7 @@ internal sealed class TaskbarPanel : IDisposable
         _stale = false;
         _lastMinute = minute;
 
-        var content = PanelContent.Create(now, _weather);
+        var content = PanelContent.Create(now, _weather, _status);
         if (_frame != null && key == _frameKey && content.Equals(_shown))
             return false;
 

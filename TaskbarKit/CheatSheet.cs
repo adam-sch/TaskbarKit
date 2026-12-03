@@ -28,6 +28,7 @@ internal static class CheatSheet
     public static readonly Color VolumeHue = Color.FromArgb(0x74, 0xa4, 0xff);
     public static readonly Color MuteHue = Color.FromArgb(0xff, 0x8b, 0x74);
     public static readonly Color MixerHue = Color.FromArgb(0xab, 0x8d, 0xff);
+    public static readonly Color MicHue = Color.FromArgb(0xf5, 0xc2, 0x4c);
 
     private static readonly Token Plus = new("+", TokenKind.Separator);
     private static readonly Token Or = new("/", TokenKind.Separator);
@@ -56,6 +57,10 @@ internal static class CheatSheet
             mute.Add(new("anywhere", [Key(anywhere), Plus, Mouse("Middle-click")]));
         mute.Add(new("tray icon", [Mouse("Middle-click")]));
 
+        var mic = new List<SheetRow>();
+        foreach (var combo in Combos(config.MicMuteHotkeys, ref usesEither))
+            mic.Add(new("anywhere", combo));
+
         var mixer = new List<SheetRow>();
         foreach (var combo in Combos(config.MixerHotkeys, ref usesEither))
             mixer.Add(new("anywhere", combo));
@@ -68,6 +73,7 @@ internal static class CheatSheet
             new("Swap output", SwapHue, swap.ToArray()),
             new("Volume", VolumeHue, volume.ToArray()),
             new("Mute", MuteHue, mute.ToArray()),
+            new("Microphone mute", MicHue, mic.ToArray()),
             new("Volume mixer", MixerHue, mixer.ToArray()),
         };
         sections.RemoveAll(section => section.Rows.Length == 0);

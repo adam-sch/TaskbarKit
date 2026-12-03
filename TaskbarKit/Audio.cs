@@ -215,11 +215,52 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         return volume != null && volume.SetMute(mute, 0) == 0;
     }
 
+    /// <summary>Whether the default microphone is muted, or null if there is no microphone.</summary>
+    public bool? GetMicMute()
+    {
+        var volume = DefaultMicVolumes().FirstOrDefault();
+        return volume != null && volume.GetMute(out bool mute) == 0 ? mute : null;
+    }
+
+    /// <summary>
+    /// Mutes or unmutes the default microphone, and the default one for calls
+    /// when that is a different device, so apps following either default go quiet.
+    /// </summary>
+    public bool SetMicMute(bool mute)
+    {
+        bool any = false;
+        foreach (var volume in DefaultMicVolumes())
+            any |= volume.SetMute(mute, 0) == 0;
+        return any;
+    }
+
+    private List<IAudioEndpointVolume> DefaultMicVolumes()
+    {
+        var volumes = new List<IAudioEndpointVolume>();
+        var seen = new HashSet<string>();
+        foreach (var role in (ERole[])[ERole.eConsole, ERole.eCommunications])
+        {
+            if (_enumerator.GetDefaultAudioEndpoint(EDataFlow.eCapture, role, out var device) == 0
+                && device.GetId(out string id) == 0
+                && seen.Add(id)
+                && Activate(device) is { } volume)
+            {
+                volumes.Add(volume);
+            }
+        }
+
+        return volumes;
+    }
+
     private IAudioEndpointVolume? DefaultEndpointVolume()
     {
-        if (_enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device) != 0)
-            return null;
+        return _enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device) == 0
+            ? Activate(device)
+            : null;
+    }
 
+    private static IAudioEndpointVolume? Activate(IMMDevice device)
+    {
         Guid iid = IID_IAudioEndpointVolume;
         return device.Activate(ref iid, ClsCtxAll, 0, out object instance) == 0
             ? (IAudioEndpointVolume)instance

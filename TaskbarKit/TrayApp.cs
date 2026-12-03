@@ -95,6 +95,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _configDebounce;
     private readonly System.Windows.Forms.Timer _mixerWait;
     private readonly System.Windows.Forms.Timer _mixerPlace;
+    private readonly System.Windows.Forms.Timer _micWatch;
     private readonly List<RegisteredHotkey> _hotkeys = new();
 
     private Process? _mixerProcess;
@@ -108,6 +109,8 @@ internal sealed class TrayApp : ApplicationContext
     private (string Glyph, int Size, bool Light) _iconKey;
     private Font? _boldFont;
     private string? _swapHotkeyLabel;
+    private string? _micHotkeyLabel;
+    private bool? _micMuted;
     private int _wheelAccumulated;
     private long _lastWheelAt;
     private long _mixerWaitStartedAt;
@@ -145,6 +148,11 @@ internal sealed class TrayApp : ApplicationContext
         _mixerPlace = new System.Windows.Forms.Timer { Interval = 30 };
         _mixerPlace.Tick += (_, _) => OnMixerPlaceTick();
 
+        // The microphone can also be muted from Windows, a headset button or an
+        // app, so its state is read once a second rather than only after the hotkey.
+        _micWatch = new System.Windows.Forms.Timer { Interval = 1000 };
+        _micWatch.Tick += (_, _) => RefreshMicState();
+
         _window.TaskbarWheel += OnTaskbarWheel;
         _window.TaskbarMiddleClick += ToggleMute;
         _window.TaskbarMixerClick += OpenMixer;
@@ -181,6 +189,8 @@ internal sealed class TrayApp : ApplicationContext
         _weather.Changed += () => _panel.Weather = _weather.Current;
         ApplyPanelSettings();
         _panel.Start();
+        RefreshMicState();
+        _micWatch.Start();
 
         _watcher = new FileSystemWatcher(Path.GetDirectoryName(ConfigStore.FilePath)!, Path.GetFileName(ConfigStore.FilePath))
         {
@@ -251,6 +261,11 @@ internal sealed class TrayApp : ApplicationContext
         var problems = new List<string>();
         Register(_config.SwapHotkeys, Swap, isSwap: true);
         Register(_config.MixerHotkeys, OpenMixer, isSwap: false);
+        _micHotkeyLabel = null;
+        int before = _hotkeys.Count;
+        Register(_config.MicMuteHotkeys, ToggleMicMute, isSwap: false);
+        if (_hotkeys.Count > before)
+            _micHotkeyLabel = _config.MicMuteHotkeys.FirstOrDefault(s => Hotkey.TryParse(s?.Trim() ?? "", out _, out _, out _))?.Trim();
         return problems.Count == 0 ? null : string.Join(", ", problems);
 
         void Register(List<string> specs, Action action, bool isSwap)
@@ -557,6 +572,15 @@ internal sealed class TrayApp : ApplicationContext
         mixer.Click += (_, _) => OpenMixer();
         _menu.Items.Add(mixer);
 
+        var mic = new ToolStripMenuItem("Mute microphone")
+        {
+            Checked = _micMuted == true,
+            Enabled = _micMuted != null,
+            ShortcutKeyDisplayString = _micHotkeyLabel,
+        };
+        mic.Click += (_, _) => ToggleMicMute();
+        _menu.Items.Add(mic);
+
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(BuildDevicePicker(active));
         _menu.Items.Add(new ToolStripSeparator());
@@ -738,6 +762,44 @@ internal sealed class TrayApp : ApplicationContext
         SendAppCommand(Native.APPCOMMAND_VOLUME_MUTE);
     }
 
+    private void ToggleMicMute()
+    {
+        if (_audio.GetMicMute() is not bool muted)
+        {
+            _osd.ShowMessage(Glyphs.Warning, "No microphone found");
+            return;
+        }
+
+        if (!_audio.SetMicMute(!muted))
+        {
+            _osd.ShowMessage(Glyphs.Warning, "Couldn't change the microphone");
+            return;
+        }
+
+        _osd.ShowMessage(muted ? Glyphs.Microphone : Glyphs.MicrophoneOff, muted ? "Microphone on" : "Microphone muted");
+        RefreshMicState();
+    }
+
+    private void RefreshMicState()
+    {
+        bool? muted;
+        try
+        {
+            muted = _audio.GetMicMute();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Reading the microphone", ex);
+            muted = null;
+        }
+
+        if (muted == _micMuted)
+            return;
+
+        _micMuted = muted;
+        _panel.Status = _panel.Status with { MicMuted = muted == true };
+    }
+
     private void SendAppCommand(int command)
     {
         Native.SendMessageW(_hwnd, Native.WM_APPCOMMAND, _hwnd, (nint)command << 16);
@@ -904,6 +966,7 @@ internal sealed class TrayApp : ApplicationContext
             _configDebounce.Dispose();
             _mixerWait.Dispose();
             _mixerPlace.Dispose();
+            _micWatch.Dispose();
             _mixerProcess?.Dispose();
             _audio.Dispose();
             _osd.Dispose();

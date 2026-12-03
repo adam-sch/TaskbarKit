@@ -270,17 +270,23 @@ internal static class Cli
         int height = (int)MathF.Round(32 * scale);
         int iconSize = (int)MathF.Round(20 * scale);
         Color taskbar = Color.FromArgb(28, 28, 28);
+        Color lightTaskbar = Color.FromArgb(238, 238, 238);
+        var none = PanelStatus.None;
+        var micMuted = none with { MicMuted = true };
 
         PanelContent[] samples =
         [
-            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Clear, false, "52°", "41°", "58°", 0.65f)),
-            new("9:05", "AM", "Wednesday", "Sep 23", new WeatherView(WeatherKind.PartlyCloudy, true, "71°", "58°", "84°", 0.5f)),
-            new("12:30", "PM", "Friday", "Jan 8", new WeatherView(WeatherKind.Snow, true, "−4°", "−11°", "3°", 0f)),
-            new("3:17", "PM", "Tuesday", "Dec 1", new WeatherView(WeatherKind.Thunder, true, "104°", "88°", "104°", 1f)),
-            new("3:17", "PM", "Tuesday", "Dec 1", null),
+            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Clear, false, "52°", "41°", "58°", 0.65f), none),
+            new("9:05", "AM", "Wednesday", "Sep 23", new WeatherView(WeatherKind.PartlyCloudy, true, "71°", "58°", "84°", 0.5f), micMuted),
+            new("12:30", "PM", "Friday", "Jan 8", new WeatherView(WeatherKind.Snow, true, "−4°", "−11°", "3°", 0f), none),
+            new("3:17", "PM", "Tuesday", "Dec 1", new WeatherView(WeatherKind.Thunder, true, "104°", "88°", "104°", 1f), none),
+            new("3:17", "PM", "Tuesday", "Dec 1", null, none),
         ];
 
-        var panels = samples.Select(sample => PanelRenderer.Render(sample, height, scale, lightTaskbar: false)).ToArray();
+        // Each sample on a dark taskbar, then the same ones on a light taskbar.
+        var panels = samples.Select(sample => PanelRenderer.Render(sample, height, scale, lightTaskbar: false))
+            .Concat(samples.Select(sample => PanelRenderer.Render(sample, height, scale, lightTaskbar: true)))
+            .ToArray();
         var kinds = Enum.GetValues<WeatherKind>();
 
         int panelsHeight = panels.Length * (height + gap);
@@ -298,8 +304,15 @@ internal static class Cli
             g.PixelOffsetMode = PixelOffsetMode.Half;
 
             int y = gap;
-            foreach (var panel in panels)
+            for (int i = 0; i < panels.Length; i++)
             {
+                var panel = panels[i];
+                if (i >= samples.Length)
+                {
+                    using var light = new SolidBrush(lightTaskbar);
+                    g.FillRectangle(light, 0, y - gap / 2, sheetWidth, height + gap);
+                }
+
                 g.DrawImage(panel, new Rectangle(gap, y, panel.Width, panel.Height));
                 y += height + gap;
             }
