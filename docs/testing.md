@@ -57,7 +57,7 @@ Each item says what to do, then what should happen.
 ## Installs and updates
 
 - [ ] **Install on another PC.** Run the one-line install command from the README on a PC without TaskbarKit, ideally one without the .NET 10 runtime too. → The runtime installs, the app starts, the settings window opens with the welcome, and it starts with Windows after a restart.
-- [ ] **Automatic update.** Leave a copy running on an older version while a newer release is published. → Within 6 hours, or at once after **Check for updates**, it updates and restarts by itself, with no popup unless you asked from the menu.
+- [ ] **Automatic update.** Leave a copy running on an older version while a newer release is published. → Within 6 hours, or at once after **Check for updates**, it updates and restarts by itself, with no popup unless you asked from the menu. Partly passed on 2026-12-03: `TaskbarKit.exe --update` took this PC's installed 0.6.0 to the v0.7.0 release, checked against its SHA-256, and both accounts' running copies restarted into it. Still to see: the 6-hour timer and the menu item doing the same on their own.
 - [ ] **Uninstall.** Run the uninstall command from the README. → The app, its folder, shortcut and start-up entry are gone.
 - [x] **Hand-over started by `Work`.** With both accounts signed in, rebuild from `Work`. → `Adam`'s copy restarts into the new build. Passed several times on 2026-12-03, according to the log.
 
