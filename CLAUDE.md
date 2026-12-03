@@ -69,7 +69,8 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `Config.cs` | Settings classes, loading and hot reload, the log |
 | `Audio.cs`, `Switcher.cs` | Audio devices, volume and mute, the device swap |
 | `MouseHook.cs`, `Keyboard.cs` | Wheel and middle-click handling, the held-Alt watch for the cheat sheet, hotkey parsing, key state |
-| `CheatSheet.cs` | The cheat sheet: its content built from the settings, its drawing, its popup window |
+| `CheatSheet.cs` | The cheat sheet: its content built from the settings, its drawing, and `CardPopup`, the popup it shares with the forecast |
+| `SettingsForm.cs` | The settings window and its hotkey recorder; opens by itself on a first run (no config.json yet) |
 | `TaskbarLayout.cs` | Works out which parts of the taskbar are empty, and which app button is where |
 | `AppMatch.cs` | Finds a taskbar button's windows and audio sessions |
 | `TaskbarPanel.cs` | The panel window that sits on the taskbar |
@@ -83,7 +84,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 
 ## Settings
 
-Each PC keeps its own `config.json` next to the exe. It is not tracked. The defaults, which are the user's own bindings, are in `AppConfig` in `Config.cs`. A missing file is written out with them, and a setting missing from the file takes its default. Devices and the weather location have no default: devices are picked from the tray menu, and the location is typed into the file. Keep `README.md` and `docs/hotkeys.html` in step with the defaults.
+Each PC keeps its own `config.json` next to the exe. It is not tracked. **Settings…** in the tray menu edits it through a window; Save writes the file and applies it at once. While a hotkey box in that window has focus, the global hotkeys are unregistered so the keys reach it. The defaults, which are the user's own bindings, are in `AppConfig` in `Config.cs`. A missing file is written out with them, and a setting missing from the file takes its default. Devices and the weather location have no default: devices are picked from the tray menu, and the location is typed into the file. Keep `README.md` and `docs/hotkeys.html` in step with the defaults.
 
 On this PC the live file is `TaskbarKit\dist\config.json`, and both accounts read it. The app reloads it when it changes, so no restart is needed.
 
@@ -104,6 +105,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--weather [place]` | Looks up a place and prints its reading |
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
 | `--media` | Prints what's playing |
+| `--dump-settings <dir>` | Draws every page of the settings window, off screen and without focus, to `settings-preview.png` |
 | `--dump-forecast <dir> [place]` | Fetches a live forecast and writes the card to `forecast-preview.png` |
 | `--dump-cheatsheet <dir>` | Writes the cheat sheet for the current settings to `cheatsheet-preview.png` |
 | `--dump-icons <dir>` | Writes the tray icons as images |

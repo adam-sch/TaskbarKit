@@ -71,6 +71,9 @@ internal static class Cli
                     return 0;
                 }
 
+                case "--dump-settings":
+                    return DumpSettings(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
+
                 case "--dump-forecast":
                     return DumpForecast(args.Length > 1 ? args[1] : AppContext.BaseDirectory, args.Length > 2 ? args[2] : null);
 
@@ -280,6 +283,68 @@ internal static class Cli
         string path = Path.Combine(directory, "cheatsheet-preview.png");
         using var image = CheatSheetRenderer.Render(CheatSheet.Build(config), 1.25f);
         image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        Console.WriteLine(path);
+        return 0;
+    }
+
+    /// <summary>
+    /// Draws every page of the settings window, as a first run shows it, into
+    /// settings-preview.png. The window is opened far off screen and never
+    /// takes focus, and nothing is saved.
+    /// </summary>
+    private static int DumpSettings(string directory)
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetColorMode(SystemColorMode.System);
+
+        var config = ConfigStore.TryLoad(out _) ?? new AppConfig();
+        using var audio = new AudioService(listen: false);
+        var host = new SettingsHost
+        {
+            ActiveOutputs = audio.GetActiveOutputs,
+            Save = _ => { },
+            GetAutostart = () => true,
+            SetAutostart = _ => { },
+            SuspendHotkeys = () => { },
+            ResumeHotkeys = () => { },
+        };
+
+        using var form = new SettingsForm(config, host, firstRun: true)
+        {
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-30000, -30000),
+            ShowInTaskbar = false,
+        };
+        Native.ShowWindow(form.Handle, Native.SW_SHOWNOACTIVATE);
+        Application.DoEvents();
+
+        var pages = new List<Bitmap>();
+        for (int i = 0; i < form.Tabs.TabCount; i++)
+        {
+            form.Tabs.SelectedIndex = i;
+            Application.DoEvents();
+            var page = new Bitmap(form.Width, form.Height);
+            form.DrawToBitmap(page, new Rectangle(0, 0, form.Width, form.Height));
+            pages.Add(page);
+        }
+        Native.ShowWindow(form.Handle, Native.SW_HIDE);
+
+        const int gap = 12;
+        using var sheet = new Bitmap(pages.Max(p => p.Width) * 2 + gap, (pages.Max(p => p.Height) + gap) * ((pages.Count + 1) / 2));
+        using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(Color.Gray);
+            for (int i = 0; i < pages.Count; i++)
+                g.DrawImage(pages[i], (i % 2) * (pages[0].Width + gap), (i / 2) * (pages[0].Height + gap));
+        }
+
+        foreach (var page in pages)
+            page.Dispose();
+
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "settings-preview.png");
+        sheet.Save(path, ImageFormat.Png);
         Console.WriteLine(path);
         return 0;
     }

@@ -22,11 +22,7 @@ irm https://raw.githubusercontent.com/adam-sch/TaskbarKit/main/install.ps1 | iex
 
 This puts TaskbarKit in `%LOCALAPPDATA%\Programs\TaskbarKit` for your Windows account, starts it, and has it start with Windows. If the .NET 10 Desktop Runtime is missing, it installs it with winget, which may ask for permission.
 
-Then:
-
-1. Right-click the tray icon and, under **Swap between**, tick the devices to swap between. The swap goes through them in the order you tick them.
-2. Choose **Edit settings** and set `weather.location`, such as `"Chicago, IL"`, a postal code, or `"41.88, -87.63"`. The app reloads the file when you save it.
-3. Optionally, drag the tray icon out of the overflow onto the taskbar.
+On its first start the settings window opens. Tick the devices to swap between, set your weather location under **Panel and weather**, and save. Everything else can stay as it is. You can drag the tray icon out of the overflow onto the taskbar so it's always in view.
 
 ## Updates
 
@@ -52,7 +48,7 @@ These are the defaults. All of them can be changed in `config.json`.
 
 ## Settings
 
-`config.json` sits next to `TaskbarKit.exe`, and **Edit settings** in the tray menu opens it. Each PC and each Windows account keeps its own copy. A setting left out of the file takes its default.
+**Settings…** in the tray menu opens a window with every setting, including a recorder for hotkeys. Behind it is `config.json`, next to `TaskbarKit.exe`, which you can also edit by hand; the app picks up changes when you save the file. Each PC and each Windows account keeps its own copy. A setting left out of the file takes its default.
 
 | Setting | Default | What it does |
 |---|---|---|

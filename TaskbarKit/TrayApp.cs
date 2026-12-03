@@ -255,6 +255,48 @@ internal sealed class TrayApp : ApplicationContext
         {
             _osd.ShowMessage(Glyphs.Warning, hotkeyProblem);
         }
+
+        // A new install starts with the settings window, to pick devices and a place.
+        if (ConfigStore.CreatedFresh)
+            OpenSettings(firstRun: true);
+    }
+
+    // ---- Settings window --------------------------------------------------
+
+    private SettingsForm? _settings;
+
+    private void OpenSettings(bool firstRun = false)
+    {
+        if (_settings is { IsDisposed: false })
+        {
+            _settings.Activate();
+            return;
+        }
+
+        var host = new SettingsHost
+        {
+            ActiveOutputs = () => _audio.GetActiveOutputs(),
+            Save = config =>
+            {
+                Volatile.Write(ref _ignoreConfigEventsUntil, Environment.TickCount64 + 1500);
+                ConfigStore.Save(config);
+                ApplyConfig(config, "Settings saved");
+            },
+            GetAutostart = IsAutostartEnabled,
+            SetAutostart = SetAutostart,
+            SuspendHotkeys = () =>
+            {
+                foreach (var hotkey in _hotkeys)
+                    Native.UnregisterHotKey(_hwnd, hotkey.Id);
+                _hotkeys.Clear();
+            },
+            ResumeHotkeys = () => ApplyHotkeys(),
+        };
+
+        _settings = new SettingsForm(_config, host, firstRun);
+        _settings.FormClosed += (_, _) => _settings = null;
+        _settings.Show();
+        _settings.Activate();
     }
 
     // ---- Audio swap -------------------------------------------------------
@@ -720,9 +762,9 @@ internal sealed class TrayApp : ApplicationContext
         autostart.Click += (_, _) => SetAutostart(!IsAutostartEnabled());
         _menu.Items.Add(autostart);
 
-        var edit = new ToolStripMenuItem("Edit settings");
-        edit.Click += (_, _) => Launch(ConfigStore.FilePath);
-        _menu.Items.Add(edit);
+        var settings = new ToolStripMenuItem("Settings…");
+        settings.Click += (_, _) => OpenSettings();
+        _menu.Items.Add(settings);
 
         var update = new ToolStripMenuItem("Check for updates") { ShortcutKeyDisplayString = Updater.CurrentVersionText };
         update.Click += (_, _) => _updater.Check(manual: true);
@@ -1050,7 +1092,13 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        _config = loaded;
+        ApplyConfig(loaded, "Settings reloaded");
+    }
+
+    /// <summary>Makes new settings take effect, whether from the file or the settings window.</summary>
+    private void ApplyConfig(AppConfig config, string done)
+    {
+        _config = config;
         _configUnreadable = false;
         ApplyKeepAwake();
         _updater.Enabled = _config.AutoUpdate;
@@ -1062,7 +1110,7 @@ internal sealed class TrayApp : ApplicationContext
         if (hotkeyProblem != null)
             _osd.ShowMessage(Glyphs.Warning, hotkeyProblem);
         else
-            _osd.ShowMessage(Glyphs.Check, "Settings reloaded");
+            _osd.ShowMessage(Glyphs.Check, done);
     }
 
     private static bool IsAutostartEnabled()

@@ -137,11 +137,19 @@ internal static class ConfigStore
         AllowTrailingCommas = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
 
-        // The file is edited by hand, so "Ctrl+F13" stays as typed rather than "Ctrl+F13".
+        // The file is edited by hand, so "Ctrl+F13" stays as typed instead of
+        // having its plus sign written as a \u escape.
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     public static string FilePath { get; } = Path.Combine(AppContext.BaseDirectory, "config.json");
+
+    /// <summary>True once a load found no settings file and wrote one with the defaults: a first run.</summary>
+    public static bool CreatedFresh { get; private set; }
+
+    /// <summary>A separate copy, for the settings window to change until Save.</summary>
+    public static AppConfig Clone(AppConfig config) =>
+        JsonSerializer.Deserialize<AppConfig>(JsonSerializer.Serialize(config, Options), Options) ?? new AppConfig();
 
     /// <summary>Loads the config. On a parse error returns null and sets <paramref name="error"/>.</summary>
     public static AppConfig? TryLoad(out string? error)
@@ -153,6 +161,7 @@ internal static class ConfigStore
             {
                 var fresh = new AppConfig();
                 Save(fresh);
+                CreatedFresh = true;
                 return fresh;
             }
 
