@@ -3,11 +3,14 @@ namespace TaskbarKit;
 /// <summary>
 /// Turns mouse-wheel movement and middle clicks into messages for the UI
 /// thread: over the taskbar, or anywhere while the "anywhere" key is held.
+/// Also notices Alt held on its own over empty taskbar space, which shows the
+/// cheat sheet.
 ///
-/// A low-level mouse hook sees every mouse event system-wide, so it is only
-/// installed while it can matter: a cheap timer watches the cursor position
-/// and the anywhere key, and arms or disarms the hook. The rest of the time
-/// nothing is hooked.
+/// Low-level hooks see every mouse or keyboard event system-wide, so they are
+/// only installed while they can matter: a cheap timer watches the cursor
+/// position and the anywhere key, and arms or disarms them. The rest of the
+/// time nothing is hooked. The keyboard hook only watches; it never blocks a
+/// key.
 /// </summary>
 internal sealed unsafe class MouseHook : IDisposable
 {
@@ -16,19 +19,28 @@ internal sealed unsafe class MouseHook : IDisposable
     private const long TaskbarRefreshMs = 2000;
     private const long LayoutRefreshMs = 500;
     private const long MiddleButtonTimeoutMs = 5000;
+    private const long CheatSheetDelayMs = 300;
+    private const int VK_MENU = 0x12;
+
+    // A virtual key with no meaning. See ShowCheatSheet.
+    private const ushort MenuMaskKey = 0xE8;
 
     private readonly nint _targetWindow;
     private readonly uint _wheelMessage;
     private readonly uint _middleClickMessage;
     private readonly uint _mixerClickMessage;
+    private readonly uint _cheatSheetMessage;
     private readonly TaskbarLayout _layout;
 
     private Thread? _thread;
     private uint _threadId;
     private nint _hook;
-    private Native.LowLevelMouseProc? _proc;
+    private nint _keyboardHook;
+    private Native.LowLevelHookProc? _proc;
+    private Native.LowLevelHookProc? _keyboardProc;
     private volatile bool _wheelEnabled = true;
     private volatile bool _middleClickEnabled = true;
+    private volatile bool _cheatSheetEnabled = true;
     private volatile uint[] _mixerModifiers = [];
     private volatile int _anywhereKey;
 
@@ -37,16 +49,28 @@ internal sealed unsafe class MouseHook : IDisposable
     private long _taskbarsRefreshedAt = -TaskbarRefreshMs;
     private long _layoutRequestedAt = -LayoutRefreshMs;
     private long _lastWantedAt;
+    private long _keyboardWantedAt;
     private bool _middleDownSwallowed;
     private long _middleDownAt;
+    private long _altDownAt;
+    private bool _cheatSheetShown;
 
-    public MouseHook(nint targetWindow, uint wheelMessage, uint middleClickMessage, uint mixerClickMessage, TaskbarLayout layout)
+    /// <param name="cheatSheetMessage">Posted with wParam 1 to show the cheat sheet and 0 to hide it.</param>
+    public MouseHook(nint targetWindow, uint wheelMessage, uint middleClickMessage, uint mixerClickMessage, uint cheatSheetMessage, TaskbarLayout layout)
     {
         _targetWindow = targetWindow;
         _wheelMessage = wheelMessage;
         _middleClickMessage = middleClickMessage;
         _mixerClickMessage = mixerClickMessage;
+        _cheatSheetMessage = cheatSheetMessage;
         _layout = layout;
+    }
+
+    /// <summary>Holding Alt alone over empty taskbar space shows the cheat sheet.</summary>
+    public bool CheatSheetEnabled
+    {
+        get => _cheatSheetEnabled;
+        set => _cheatSheetEnabled = value;
     }
 
     /// <summary>Wheel over the taskbar is reported.</summary>
@@ -103,6 +127,7 @@ internal sealed unsafe class MouseHook : IDisposable
     {
         _threadId = Native.GetCurrentThreadId();
         _proc = HookProc;
+        _keyboardProc = KeyboardProc;
 
         // Touching the queue first guarantees it exists before Dispose() can post to it.
         Native.PeekMessageW(out _, 0, 0, 0, 0);
@@ -124,13 +149,15 @@ internal sealed unsafe class MouseHook : IDisposable
 
         Native.KillTimer(0, timer);
         Disarm();
+        DisarmKeyboard();
     }
 
     private void Poll()
     {
         long now = Environment.TickCount64;
         bool middleClick = _middleClickEnabled;
-        bool taskbarWanted = _wheelEnabled || middleClick || _mixerModifiers.Length > 0;
+        bool cheatSheet = _cheatSheetEnabled;
+        bool taskbarWanted = _wheelEnabled || middleClick || cheatSheet || _mixerModifiers.Length > 0;
         bool overTaskbar = taskbarWanted && Native.GetCursorPos(out var pt) && IsInsideTaskbarRect(pt, now);
 
         // A swallowed middle press must be matched by its release, so stay
@@ -145,8 +172,8 @@ internal sealed unsafe class MouseHook : IDisposable
                 _hook = Native.SetWindowsHookExW(Native.WH_MOUSE_LL, _proc!, Native.GetModuleHandleW(null), 0);
 
             // Keep the map of taskbar buttons fresh while the cursor is there,
-            // so a click can be judged without waiting on Explorer.
-            if (overTaskbar && middleClick && now - _layoutRequestedAt >= LayoutRefreshMs)
+            // so a click or an Alt press can be judged without waiting on Explorer.
+            if (overTaskbar && (middleClick || cheatSheet) && now - _layoutRequestedAt >= LayoutRefreshMs)
             {
                 _layoutRequestedAt = now;
                 _layout.RequestScan(_taskbars);
@@ -156,7 +183,114 @@ internal sealed unsafe class MouseHook : IDisposable
         {
             Disarm();
         }
+
+        PollCheatSheet(now, overTaskbar, cheatSheet);
     }
+
+    // ---- Cheat sheet ------------------------------------------------------
+
+    private void PollCheatSheet(long now, bool overTaskbar, bool enabled)
+    {
+        bool altDown = Native.GetAsyncKeyState(VK_MENU) < 0;
+        if (!altDown || !enabled)
+        {
+            _altDownAt = 0;
+            if (_cheatSheetShown)
+                HideCheatSheet();
+        }
+
+        if (_altDownAt != 0 && !_cheatSheetShown && now - _altDownAt >= CheatSheetDelayMs)
+        {
+            _altDownAt = 0;
+
+            // The cursor may have wandered off during the delay.
+            if (Native.GetCursorPos(out var pt) && IsTaskbarAt(pt))
+                ShowCheatSheet();
+        }
+
+        // Stay armed while a press is being timed or the sheet is up, even if
+        // the cursor leaves the taskbar, so the keys that end it are seen.
+        if ((enabled && overTaskbar) || _altDownAt != 0 || _cheatSheetShown)
+        {
+            _keyboardWantedAt = now;
+            if (_keyboardHook == 0)
+                _keyboardHook = Native.SetWindowsHookExW(Native.WH_KEYBOARD_LL, _keyboardProc!, Native.GetModuleHandleW(null), 0);
+        }
+        else if (_keyboardHook != 0 && now - _keyboardWantedAt > DisarmDelayMs)
+        {
+            DisarmKeyboard();
+        }
+    }
+
+    private void ShowCheatSheet()
+    {
+        // Pressing and releasing Alt on its own opens the menu bar or key tips
+        // in many apps. Pressing a key with no meaning while Alt is down turns
+        // it into a combination, so the release does nothing. Our own hook
+        // ignores it because it is injected.
+        Keyboard.SendChord(MenuMaskKey);
+
+        _cheatSheetShown = true;
+        Native.PostMessageW(_targetWindow, _cheatSheetMessage, 1, 0);
+    }
+
+    private void HideCheatSheet()
+    {
+        _cheatSheetShown = false;
+        Native.PostMessageW(_targetWindow, _cheatSheetMessage, 0, 0);
+    }
+
+    private nint KeyboardProc(int nCode, nint wParam, nint lParam)
+    {
+        if (nCode == 0 && (int)wParam is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN)
+        {
+            var data = (Native.KBDLLHOOKSTRUCT*)lParam;
+            if ((data->flags & Native.LLKHF_INJECTED) == 0)
+                OnKeyDown(data->vkCode);
+        }
+
+        return Native.CallNextHookEx(0, nCode, wParam, lParam);
+    }
+
+    private void OnKeyDown(uint vk)
+    {
+        if (vk is VK_MENU or Native.VK_LMENU or Native.VK_RMENU)
+        {
+            // A low-level hook runs before the key state is updated, so Alt
+            // already showing as down means this is auto-repeat, not a new press.
+            if (Native.GetAsyncKeyState(VK_MENU) < 0)
+                return;
+
+            _altDownAt = 0;
+            if (_cheatSheetEnabled
+                && Keyboard.HeldModifiers() == 0
+                && Native.GetCursorPos(out var pt)
+                && IsTaskbarAt(pt)
+                && _layout.IsEmptyAt(pt))
+            {
+                _altDownAt = Math.Max(1, Environment.TickCount64);
+            }
+
+            return;
+        }
+
+        // Any other key makes it a shortcut such as Alt+Tab, not a request
+        // for the cheat sheet.
+        _altDownAt = 0;
+        if (_cheatSheetShown)
+            HideCheatSheet();
+    }
+
+    private void DisarmKeyboard()
+    {
+        if (_keyboardHook != 0)
+        {
+            Native.UnhookWindowsHookEx(_keyboardHook);
+            _keyboardHook = 0;
+        }
+    }
+
+    // ---- Mouse ------------------------------------------------------------
 
     private void Disarm()
     {

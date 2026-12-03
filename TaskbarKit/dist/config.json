@@ -12,6 +12,7 @@
   "mixer": "classic",
   "anywhereKey": "LCtrl",
   "middleClickMute": true,
+  "cheatSheet": true,
   "showSwapPopup": true,
   "wheel": {
     "enabled": true,

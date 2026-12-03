@@ -12,7 +12,9 @@ internal sealed class MessageWindow : NativeWindow
     public const int WM_QUIT_REQUEST = Native.WM_APP + 4;
     public const int WM_TASKBAR_MIDDLE = Native.WM_APP + 5;
     public const int WM_TASKBAR_MIXER = Native.WM_APP + 6;
+    public const int WM_CHEAT_SHEET = Native.WM_APP + 7;
 
+    public event Action<bool>? CheatSheetRequested;
     public event Action<int>? TaskbarWheel;
     public event Action? TaskbarMiddleClick;
     public event Action? TaskbarMixerClick;
@@ -43,6 +45,9 @@ internal sealed class MessageWindow : NativeWindow
                 return;
             case WM_TASKBAR_MIXER:
                 TaskbarMixerClick?.Invoke();
+                return;
+            case WM_CHEAT_SHEET:
+                CheatSheetRequested?.Invoke(m.WParam != 0);
                 return;
             case Native.WM_HOTKEY:
                 HotkeyPressed?.Invoke((int)m.WParam);
@@ -82,6 +87,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TaskbarPanel _panel;
     private readonly WeatherService _weather;
     private readonly OsdForm _osd;
+    private readonly CheatSheetForm _cheatSheet;
     private readonly FileSystemWatcher _watcher;
     private readonly SelfUpdate _selfUpdate;
     private readonly System.Windows.Forms.Timer _audioDebounce;
@@ -114,6 +120,7 @@ internal sealed class TrayApp : ApplicationContext
         EnsureTwoSlots();
 
         _osd = new OsdForm();
+        _cheatSheet = new CheatSheetForm();
         _window = new MessageWindow();
         _hwnd = _window.Handle;
 
@@ -140,6 +147,7 @@ internal sealed class TrayApp : ApplicationContext
         _window.TaskbarWheel += OnTaskbarWheel;
         _window.TaskbarMiddleClick += ToggleMute;
         _window.TaskbarMixerClick += OpenMixer;
+        _window.CheatSheetRequested += OnCheatSheetRequested;
         _window.HotkeyPressed += OnHotkey;
         _window.AudioChanged += () => Restart(_audioDebounce);
         _window.ConfigChanged += () => Restart(_configDebounce);
@@ -163,7 +171,7 @@ internal sealed class TrayApp : ApplicationContext
         _layout = new TaskbarLayout();
         _layout.RequestScan(TaskbarLayout.FindTaskbars());
 
-        _hook = new MouseHook(_hwnd, MessageWindow.WM_TASKBAR_WHEEL, MessageWindow.WM_TASKBAR_MIDDLE, MessageWindow.WM_TASKBAR_MIXER, _layout);
+        _hook = new MouseHook(_hwnd, MessageWindow.WM_TASKBAR_WHEEL, MessageWindow.WM_TASKBAR_MIDDLE, MessageWindow.WM_TASKBAR_MIXER, MessageWindow.WM_CHEAT_SHEET, _layout);
         ApplyHookSettings();
         _hook.Start();
 
@@ -287,6 +295,27 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         hotkey.Action();
+    }
+
+    // ---- Cheat sheet ------------------------------------------------------
+
+    private void OnCheatSheetRequested(bool show)
+    {
+        if (!show || !_config.CheatSheet)
+        {
+            _cheatSheet.Hide();
+            return;
+        }
+
+        try
+        {
+            Native.GetCursorPos(out var cursor);
+            _cheatSheet.ShowAt(CheatSheet.Build(_config), new Point(cursor.X, cursor.Y));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Showing the cheat sheet", ex);
+        }
     }
 
     // ---- Volume mixer -----------------------------------------------------
@@ -677,6 +706,7 @@ internal sealed class TrayApp : ApplicationContext
         _hook.MiddleClickEnabled = _config.MiddleClickMute;
         _hook.MixerModifiers = Hotkey.ParseModifierRule(_config.MixerClickModifiers);
         _hook.AnywhereKey = (int)Hotkey.HoldKeyFromName(_config.AnywhereKey);
+        _hook.CheatSheetEnabled = _config.CheatSheet;
     }
 
     private void ApplyPanelSettings()
@@ -808,6 +838,7 @@ internal sealed class TrayApp : ApplicationContext
             _mixerProcess?.Dispose();
             _audio.Dispose();
             _osd.Dispose();
+            _cheatSheet.Dispose();
             _window.DestroyHandle();
         }
 

@@ -84,6 +84,9 @@ internal sealed class AppConfig
 
     /// <summary>Middle-clicking empty taskbar space toggles mute.</summary>
     public bool MiddleClickMute { get; set; } = true;
+
+    /// <summary>Holding Alt on its own over empty taskbar space shows a cheat sheet of these controls.</summary>
+    public bool CheatSheet { get; set; } = true;
 }
 
 internal static class ConfigStore

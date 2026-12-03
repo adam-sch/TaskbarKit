@@ -4,8 +4,13 @@ namespace TaskbarKit;
 
 internal static unsafe class Native
 {
+    public const int WH_KEYBOARD_LL = 13;
     public const int WH_MOUSE_LL = 14;
     public const uint WM_QUIT = 0x0012;
+    public const int WM_KEYDOWN = 0x0100;
+    public const int WM_SYSKEYDOWN = 0x0104;
+    public const int WM_DPICHANGED = 0x02E0;
+    public const uint LLKHF_INJECTED = 0x10;
     public const uint WM_TIMER = 0x0113;
     public const int WM_MBUTTONDOWN = 0x0207;
     public const int WM_MBUTTONUP = 0x0208;
@@ -104,10 +109,21 @@ internal static unsafe class Native
         public POINT pt;
     }
 
-    public delegate nint LowLevelMouseProc(int nCode, nint wParam, nint lParam);
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public nuint dwExtraInfo;
+    }
+
+    /// <summary>The callback shape shared by the low-level mouse and keyboard hooks.</summary>
+    public delegate nint LowLevelHookProc(int nCode, nint wParam, nint lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
-    public static extern nint SetWindowsHookExW(int idHook, LowLevelMouseProc lpfn, nint hMod, uint dwThreadId);
+    public static extern nint SetWindowsHookExW(int idHook, LowLevelHookProc lpfn, nint hMod, uint dwThreadId);
 
     [DllImport("user32.dll")]
     public static extern bool UnhookWindowsHookEx(nint hhk);
@@ -236,6 +252,15 @@ internal static unsafe class Native
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForSystem();
+
+    public const uint MONITOR_DEFAULTTONEAREST = 2;
+    public const int MDT_EFFECTIVE_DPI = 0;
+
+    [DllImport("user32.dll")]
+    public static extern nint MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("shcore.dll")]
+    public static extern int GetDpiForMonitor(nint hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();

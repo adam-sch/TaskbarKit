@@ -55,6 +55,9 @@ internal static class Cli
                 case "--dump-panel":
                     return DumpPanel(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
 
+                case "--dump-cheatsheet":
+                    return DumpCheatSheet(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
+
                 case "--weather":
                     return ShowWeather(args.Length > 1 ? args[1] : null);
             }
@@ -229,6 +232,21 @@ internal static class Cli
     /// strips, and every weather icon, each at real size and enlarged, so the
     /// look can be checked without the screen.
     /// </summary>
+    /// <summary>Writes the cheat sheet for the current settings, as drawn at 125% scaling.</summary>
+    private static int DumpCheatSheet(string directory)
+    {
+        var config = ConfigStore.TryLoad(out string? error) ?? new AppConfig();
+        if (error != null)
+            Console.WriteLine($"config error, using defaults: {error}");
+
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "cheatsheet-preview.png");
+        using var image = CheatSheetRenderer.Render(CheatSheet.Build(config), 1.25f);
+        image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        Console.WriteLine(path);
+        return 0;
+    }
+
     private static int DumpPanel(string directory)
     {
         const float scale = 1.25f;

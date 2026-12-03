@@ -52,7 +52,8 @@ All source is in `TaskbarKit\`.
 | `TrayApp.cs` | Tray icon and menu, hotkeys, start with Windows; wires the parts together |
 | `Config.cs` | Settings classes, loading and hot reload, the log |
 | `Audio.cs`, `Switcher.cs` | Audio devices, volume and mute, the device swap |
-| `MouseHook.cs`, `Keyboard.cs` | Wheel and middle-click handling, hotkey parsing, key state |
+| `MouseHook.cs`, `Keyboard.cs` | Wheel and middle-click handling, the held-Alt watch for the cheat sheet, hotkey parsing, key state |
+| `CheatSheet.cs` | The cheat sheet: its content built from the settings, its drawing, its popup window |
 | `TaskbarLayout.cs` | Works out which parts of the taskbar are empty |
 | `TaskbarPanel.cs` | The panel window that sits on the taskbar |
 | `PanelRenderer.cs` | Draws the clock and weather into the panel |
@@ -77,6 +78,7 @@ Two more files sit next to the exe and are not tracked: `places.json` (weather p
 | `--quit` | Asks the running copy to exit |
 | `--weather [place]` | Looks up a place and prints its reading |
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
+| `--dump-cheatsheet <dir>` | Writes the cheat sheet for the current settings to `cheatsheet-preview.png` |
 | `--dump-icons <dir>` | Writes the tray icons as images |
 | `--taskbar-scan` | Prints what the app sees on the taskbar |
 | `--after <pid>` | Internal. A copy handing over to a new build starts it this way; the new copy waits for that process to exit, then runs as the normal tray app |
@@ -90,6 +92,7 @@ Two more files sit next to the exe and are not tracked: `places.json` (weather p
 - **Wheel over the taskbar** changes the volume.
 - **Middle-click on empty taskbar space** mutes.
 - **Left Ctrl + wheel or middle-click anywhere** changes the volume or mutes. This key is provisional; the user wants to come back to it.
+- **Holding Alt on its own over empty taskbar space** for 0.3 s shows a cheat sheet of every control, built from `config.json`. It closes when Alt is released or another key is pressed, so Alt+Tab and other shortcuts are left alone. While it is open, the app presses an unassigned key (0xE8) so the app in front does not open its menu when Alt is released. The keyboard hook only watches and is only installed while the cursor is over the taskbar. `"cheatSheet": false` turns it off.
 - **The panel** shows the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
 
 ## Per-account setup
@@ -111,5 +114,6 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
 - **`Work` setup.** On 2026-12-02 `Work` was switched from the leftover copy in `bin` to the `dist` copy, and the panel now shows there. At that point `Work` had no **Start with Windows** entry, so the user still needs to tick it there. The hand-over between builds was tested with `Adam`'s copy while `Adam` was signed in but not at the screen. It has not yet been tested with a copy started by `Work`.
+- **Cheat sheet.** Added on 2026-12-02 and checked only as a rendered image (`--dump-cheatsheet`). A real Alt press over the taskbar, and whether the menu-key trick stops menus opening in Explorer and Office, still need the user to try them.
 - **Light taskbar.** The black-on-light rendering has not been checked by eye.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.
