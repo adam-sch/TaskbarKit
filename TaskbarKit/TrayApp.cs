@@ -13,8 +13,12 @@ internal sealed class MessageWindow : NativeWindow
     public const int WM_TASKBAR_MIDDLE = Native.WM_APP + 5;
     public const int WM_TASKBAR_MIXER = Native.WM_APP + 6;
     public const int WM_CHEAT_SHEET = Native.WM_APP + 7;
+    public const int WM_MEDIA = Native.WM_APP + 8;
+    public const int WM_FORECAST = Native.WM_APP + 9;
 
     public event Action<bool>? CheatSheetRequested;
+    public event Action<int>? MediaCommand;
+    public event Action<bool>? ForecastRequested;
     public event Action<int>? TaskbarWheel;
     public event Action? TaskbarMiddleClick;
     public event Action? TaskbarMixerClick;
@@ -48,6 +52,12 @@ internal sealed class MessageWindow : NativeWindow
                 return;
             case WM_CHEAT_SHEET:
                 CheatSheetRequested?.Invoke(m.WParam != 0);
+                return;
+            case WM_MEDIA:
+                MediaCommand?.Invoke((int)m.WParam);
+                return;
+            case WM_FORECAST:
+                ForecastRequested?.Invoke(m.WParam != 0);
                 return;
             case Native.WM_HOTKEY:
                 HotkeyPressed?.Invoke((int)m.WParam);
@@ -87,7 +97,8 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TaskbarPanel _panel;
     private readonly WeatherService _weather;
     private readonly OsdForm _osd;
-    private readonly CheatSheetForm _cheatSheet;
+    private readonly CardPopup _cheatSheet;
+    private readonly CardPopup _forecast;
     private readonly FileSystemWatcher _watcher;
     private readonly SelfUpdate _selfUpdate;
     private readonly Updater _updater;
@@ -97,6 +108,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _mixerPlace;
     private readonly System.Windows.Forms.Timer _statusWatch;
     private readonly SystemMeters _meters = new();
+    private readonly MediaService _media = new();
     private readonly List<RegisteredHotkey> _hotkeys = new();
 
     private Process? _mixerProcess;
@@ -125,7 +137,8 @@ internal sealed class TrayApp : ApplicationContext
         ApplyKeepAwake();
 
         _osd = new OsdForm();
-        _cheatSheet = new CheatSheetForm();
+        _cheatSheet = new CardPopup();
+        _forecast = new CardPopup();
         _window = new MessageWindow();
         _hwnd = _window.Handle;
 
@@ -159,6 +172,8 @@ internal sealed class TrayApp : ApplicationContext
         _window.TaskbarMiddleClick += ToggleMute;
         _window.TaskbarMixerClick += OpenMixer;
         _window.CheatSheetRequested += OnCheatSheetRequested;
+        _window.MediaCommand += OnMediaCommand;
+        _window.ForecastRequested += OnForecastRequested;
         _window.HotkeyPressed += OnHotkey;
         _window.AudioChanged += () => Restart(_audioDebounce);
         _window.ConfigChanged += () => Restart(_configDebounce);
@@ -182,7 +197,13 @@ internal sealed class TrayApp : ApplicationContext
         _layout = new TaskbarLayout();
         _layout.RequestScan(TaskbarLayout.FindTaskbars());
 
-        _hook = new MouseHook(_hwnd, MessageWindow.WM_TASKBAR_WHEEL, MessageWindow.WM_TASKBAR_MIDDLE, MessageWindow.WM_TASKBAR_MIXER, MessageWindow.WM_CHEAT_SHEET, _layout);
+        _hook = new MouseHook(_hwnd, MessageWindow.WM_TASKBAR_WHEEL, MessageWindow.WM_TASKBAR_MIDDLE, MessageWindow.WM_TASKBAR_MIXER, MessageWindow.WM_CHEAT_SHEET, _layout)
+        {
+            Hotspots = () => _panel?.Hotspots,
+            MediaMessage = MessageWindow.WM_MEDIA,
+            ForecastMessage = MessageWindow.WM_FORECAST,
+        };
+        _media.Start();
         ApplyHookSettings();
         _hook.Start();
 
@@ -315,6 +336,44 @@ internal sealed class TrayApp : ApplicationContext
         hotkey.Action();
     }
 
+    // ---- Media and forecast -----------------------------------------------
+
+    private void OnMediaCommand(int command)
+    {
+        switch (command)
+        {
+            case MouseHook.MediaNext:
+                _media.Next();
+                break;
+            case MouseHook.MediaPrevious:
+                _media.Previous();
+                break;
+            case MouseHook.MediaPlayPause:
+                _media.PlayPause();
+                break;
+        }
+    }
+
+    private void OnForecastRequested(bool show)
+    {
+        var weather = _weather.Current;
+        if (!show || weather == null || weather.Hours.Count == 0)
+        {
+            _forecast.Hide();
+            return;
+        }
+
+        try
+        {
+            Native.GetCursorPos(out var cursor);
+            _forecast.ShowAt(scale => ForecastRenderer.Render(weather, scale), new Point(cursor.X, cursor.Y));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Showing the forecast", ex);
+        }
+    }
+
     // ---- Cheat sheet ------------------------------------------------------
 
     private void OnCheatSheetRequested(bool show)
@@ -328,7 +387,8 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             Native.GetCursorPos(out var cursor);
-            _cheatSheet.ShowAt(CheatSheet.Build(_config), new Point(cursor.X, cursor.Y));
+            var content = CheatSheet.Build(_config);
+            _cheatSheet.ShowAt(scale => CheatSheetRenderer.Render(content, scale), new Point(cursor.X, cursor.Y));
         }
         catch (Exception ex)
         {
@@ -619,6 +679,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             AddPanelOption("Volume and output device on the panel", () => _config.Panel.ShowVolume, on => _config.Panel.ShowVolume = on);
             AddPanelOption("CPU, memory and network on the panel", () => _config.Panel.ShowMeters, on => _config.Panel.ShowMeters = on);
+            AddPanelOption("What's playing on the panel", () => _config.Panel.ShowMedia, on => _config.Panel.ShowMedia = on);
         }
 
         void AddPanelOption(string text, Func<bool> get, Action<bool> set)
@@ -829,7 +890,8 @@ internal sealed class TrayApp : ApplicationContext
             else if (sampleMeters)
                 meters = _meters.Sample() ?? meters;
 
-            _panel.Status = new PanelStatus(_micMuted == true, glyph, volume, meters);
+            var media = _config.Panel.ShowMedia ? _media.Current : null;
+            _panel.Status = new PanelStatus(_micMuted == true, glyph, volume, meters, media);
         }
         catch (Exception ex)
         {
@@ -986,6 +1048,8 @@ internal sealed class TrayApp : ApplicationContext
 
             _selfUpdate.Dispose();
             _updater.Dispose();
+            _media.Dispose();
+            _forecast.Dispose();
             _watcher.Dispose();
             _hook.Dispose();
             _weather.Dispose();

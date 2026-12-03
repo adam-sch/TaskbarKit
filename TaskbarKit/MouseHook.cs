@@ -20,7 +20,15 @@ internal sealed unsafe class MouseHook : IDisposable
     private const long LayoutRefreshMs = 500;
     private const long MiddleButtonTimeoutMs = 5000;
     private const long CheatSheetDelayMs = 300;
+    private const long ForecastDelayMs = 450;
+
+    // One skip per scroll gesture: notches closer together than this belong to the same one.
+    private const long SkipGestureMs = 600;
     private const int VK_MENU = 0x12;
+
+    public const int MediaNext = 1;
+    public const int MediaPrevious = 2;
+    public const int MediaPlayPause = 3;
 
     // A virtual key with no meaning. See ShowCheatSheet.
     private const ushort MenuMaskKey = 0xE8;
@@ -54,6 +62,9 @@ internal sealed unsafe class MouseHook : IDisposable
     private long _middleDownAt;
     private long _altDownAt;
     private bool _cheatSheetShown;
+    private long _lastMediaWheelAt;
+    private long _weatherHoverSince;
+    private bool _forecastShown;
 
     /// <param name="cheatSheetMessage">Posted with wParam 1 to show the cheat sheet and 0 to hide it.</param>
     public MouseHook(nint targetWindow, uint wheelMessage, uint middleClickMessage, uint mixerClickMessage, uint cheatSheetMessage, TaskbarLayout layout)
@@ -65,6 +76,15 @@ internal sealed unsafe class MouseHook : IDisposable
         _cheatSheetMessage = cheatSheetMessage;
         _layout = layout;
     }
+
+    /// <summary>Where the panel's media and weather parts are. Set before Start.</summary>
+    public Func<PanelHotspots?>? Hotspots { get; init; }
+
+    /// <summary>Posted with MediaNext, MediaPrevious or MediaPlayPause in wParam. Set before Start.</summary>
+    public uint MediaMessage { get; init; }
+
+    /// <summary>Posted with wParam 1 to show the forecast and 0 to hide it. Set before Start.</summary>
+    public uint ForecastMessage { get; init; }
 
     /// <summary>Holding Alt alone over empty taskbar space shows the cheat sheet.</summary>
     public bool CheatSheetEnabled
@@ -185,6 +205,49 @@ internal sealed unsafe class MouseHook : IDisposable
         }
 
         PollCheatSheet(now, overTaskbar, cheatSheet);
+        PollForecast(now);
+    }
+
+    // ---- Forecast ---------------------------------------------------------
+
+    private void PollForecast(long now)
+    {
+        if (ForecastMessage == 0)
+            return;
+
+        var weather = Hotspots?.Invoke()?.Weather ?? Rectangle.Empty;
+        bool over = !weather.IsEmpty
+            && Native.GetCursorPos(out var pt)
+            && weather.Contains(pt.X, pt.Y)
+            && IsTaskbarAt(pt);
+
+        if (!over)
+        {
+            _weatherHoverSince = 0;
+            if (_forecastShown)
+            {
+                _forecastShown = false;
+                Native.PostMessageW(_targetWindow, ForecastMessage, 0, 0);
+            }
+            return;
+        }
+
+        if (_weatherHoverSince == 0)
+            _weatherHoverSince = now;
+        else if (!_forecastShown && now - _weatherHoverSince >= ForecastDelayMs)
+        {
+            _forecastShown = true;
+            Native.PostMessageW(_targetWindow, ForecastMessage, 1, 0);
+        }
+    }
+
+    private bool IsOverMedia(Native.POINT pt)
+    {
+        if (MediaMessage == 0)
+            return false;
+
+        var media = Hotspots?.Invoke()?.Media ?? Rectangle.Empty;
+        return !media.IsEmpty && media.Contains(pt.X, pt.Y) && IsTaskbarAt(pt);
     }
 
     // ---- Cheat sheet ------------------------------------------------------
@@ -335,6 +398,20 @@ internal sealed unsafe class MouseHook : IDisposable
             switch ((int)wParam)
             {
                 case Native.WM_MOUSEWHEEL:
+                    // Over what's playing, the wheel skips tracks: down for the
+                    // next one, up for the previous, once per gesture.
+                    if (!IsAnywhereKeyHeld() && IsOverMedia(data->pt))
+                    {
+                        long now = Environment.TickCount64;
+                        if (now - _lastMediaWheelAt > SkipGestureMs)
+                        {
+                            int delta = (short)(data->mouseData >> 16);
+                            Native.PostMessageW(_targetWindow, MediaMessage, (nuint)(delta < 0 ? MediaNext : MediaPrevious), 0);
+                        }
+                        _lastMediaWheelAt = now;
+                        return 1;
+                    }
+
                     if (IsAnywhereKeyHeld() || (_wheelEnabled && IsTaskbarAt(data->pt)))
                     {
                         int delta = (short)(data->mouseData >> 16);
@@ -345,6 +422,15 @@ internal sealed unsafe class MouseHook : IDisposable
 
                 case Native.WM_MBUTTONDOWN:
                 {
+                    // A plain middle click on what's playing plays or pauses it.
+                    if (Keyboard.HeldModifiers() == 0 && !IsAnywhereKeyHeld() && IsOverMedia(data->pt))
+                    {
+                        _middleDownSwallowed = true;
+                        _middleDownAt = Environment.TickCount64;
+                        Native.PostMessageW(_targetWindow, MediaMessage, MediaPlayPause, 0);
+                        return 1;
+                    }
+
                     uint message = MiddleClickMessageFor(data->pt);
                     if (message != 0)
                     {

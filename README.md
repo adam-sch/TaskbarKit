@@ -5,7 +5,9 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 - **Swap the audio output** between two or more devices with a hotkey or a click on the tray icon.
 - **Mute the microphone** with one key, with a red indicator on the taskbar while it's muted.
 - **Scroll over the taskbar** to change the volume; **middle-click** empty taskbar space to mute.
-- **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range. Optionally also the output device and volume, and CPU, memory and network use.
+- **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range. Optionally also what's playing, the output device and volume, and CPU, memory and network use.
+- **Forecast on hover.** Rest the cursor on the panel's weather to see the next 12 hours and a note when rain is about to start or stop.
+- **Media controls on the panel.** Scroll over what's playing to skip tracks; middle-click it to play or pause.
 - **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
 
 It runs as its own program and does not inject anything into Explorer, so Windows updates that change the taskbar don't break it.
@@ -41,6 +43,9 @@ These are the defaults. All of them can be changed in `config.json`.
 | Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere, or middle-click the tray icon |
 | Mute the microphone | Pause. A red microphone shows on the panel while it's muted |
 | Volume mixer | Ctrl or Shift + Backspace, or Ctrl or Shift + middle-click on the taskbar |
+| Skip track | Scroll over what's playing on the panel: down for next, up for previous |
+| Play or pause | Middle-click what's playing on the panel |
+| Forecast | Rest the cursor on the panel's weather |
 | Cheat sheet | Hold Alt over empty taskbar space |
 
 ## Settings
@@ -53,6 +58,7 @@ These are the defaults. All of them can be changed in `config.json`.
 | `panel.scale` | `1.0` | Size of the panel |
 | `panel.showVolume` | `true` | Show the output device and its volume on the panel |
 | `panel.showMeters` | `true` | Show CPU and memory use and network speed on the panel |
+| `panel.showMedia` | `true` | Show what's playing on the panel, with scroll to skip and middle-click to play or pause |
 | `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
 | `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
 | `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu |
@@ -74,7 +80,7 @@ These are the defaults. All of them can be changed in `config.json`.
 
 ## Command line
 
-`TaskbarKit.exe` also takes one-shot commands, which is handy for macro keys: `--swap`, `--status`, `--list`, `--volume`, `--weather [place]`, `--version`, `--check-update`, `--update` and `--quit`.
+`TaskbarKit.exe` also takes one-shot commands, which is handy for macro keys: `--swap`, `--status`, `--list`, `--volume`, `--weather [place]`, `--media`, `--version`, `--check-update`, `--update` and `--quit`.
 
 ## Uninstall
 

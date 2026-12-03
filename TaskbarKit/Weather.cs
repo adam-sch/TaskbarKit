@@ -16,11 +16,32 @@ internal enum WeatherKind
     Thunder,
 }
 
-/// <summary>One reading: the temperature now and today's low and high, in the configured units.</summary>
+/// <summary>One hour of the forecast, its time in this PC's local time.</summary>
+internal sealed record HourForecast(DateTime Time, double Temperature, int Code, bool IsDay, int RainChance)
+{
+    public WeatherKind Kind => WeatherSnapshot.KindOf(Code);
+}
+
+/// <summary>
+/// One reading: the temperature now and today's low and high, in the configured
+/// units, the next hours, and a line about rain on its way or stopping, if any.
+/// </summary>
 internal sealed record WeatherSnapshot(double Temperature, double Low, double High, int Code, bool IsDay, DateTime FetchedUtc, string Place)
 {
-    /// <summary>The forecast's WMO weather code, reduced to the handful of icons the panel has.</summary>
-    public WeatherKind Kind => Code switch
+    public IReadOnlyList<HourForecast> Hours { get; init; } = [];
+
+    /// <summary>Rain in each of the next quarter hours, in mm.</summary>
+    public IReadOnlyList<(DateTime Time, double Amount)> Soon { get; init; } = [];
+
+    public bool WetNow { get; init; }
+
+    /// <summary>Worked out when asked, so "in about 20 min" counts down between readings.</summary>
+    public string? RainNote => WeatherService.RainNote(WetNow, Soon, Hours);
+
+    public WeatherKind Kind => KindOf(Code);
+
+    /// <summary>A WMO weather code, reduced to the handful of icons the panel has.</summary>
+    public static WeatherKind KindOf(int code) => code switch
     {
         0 or 1 => WeatherKind.Clear,
         2 => WeatherKind.PartlyCloudy,
@@ -360,14 +381,55 @@ internal sealed class WeatherService : IDisposable
         string latitude = place.Latitude.ToString("0.####", CultureInfo.InvariantCulture);
         string longitude = place.Longitude.ToString("0.####", CultureInfo.InvariantCulture);
         string url = $"https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}"
-            + "&current=temperature_2m,weather_code,is_day"
+            + "&current=temperature_2m,weather_code,is_day,precipitation"
             + "&daily=temperature_2m_max,temperature_2m_min"
+            + "&hourly=temperature_2m,weather_code,is_day,precipitation_probability&forecast_hours=13"
+            + "&minutely_15=precipitation&forecast_minutely_15=9"
             + "&timezone=auto&forecast_days=1"
             + (celsius ? "" : "&temperature_unit=fahrenheit");
 
         using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
-        var current = doc.RootElement.GetProperty("current");
-        var daily = doc.RootElement.GetProperty("daily");
+        var root = doc.RootElement;
+        var current = root.GetProperty("current");
+        var daily = root.GetProperty("daily");
+
+        // Times come in the place's own time zone; the offset turns them into this PC's.
+        var offset = TimeSpan.FromSeconds(root.TryGetProperty("utc_offset_seconds", out var o) ? o.GetInt32() : 0);
+        DateTime Local(JsonElement time) =>
+            DateTime.SpecifyKind(DateTime.Parse(time.GetString()!, CultureInfo.InvariantCulture) - offset, DateTimeKind.Utc).ToLocalTime();
+
+        var hours = new List<HourForecast>();
+        if (root.TryGetProperty("hourly", out var hourly))
+        {
+            var times = hourly.GetProperty("time");
+            for (int i = 0; i < times.GetArrayLength(); i++)
+            {
+                var time = Local(times[i]);
+                if (time < DateTime.Now.AddMinutes(-30))
+                    continue;
+
+                hours.Add(new HourForecast(
+                    time,
+                    hourly.GetProperty("temperature_2m")[i].GetDouble(),
+                    hourly.GetProperty("weather_code")[i].GetInt32(),
+                    hourly.GetProperty("is_day")[i].GetInt32() != 0,
+                    hourly.GetProperty("precipitation_probability")[i] is { ValueKind: JsonValueKind.Number } chance ? chance.GetInt32() : 0));
+            }
+        }
+
+        var soon = new List<(DateTime Time, double Amount)>();
+        if (root.TryGetProperty("minutely_15", out var minutely))
+        {
+            var times = minutely.GetProperty("time");
+            var amounts = minutely.GetProperty("precipitation");
+            for (int i = 0; i < times.GetArrayLength(); i++)
+            {
+                if (amounts[i].ValueKind == JsonValueKind.Number)
+                    soon.Add((Local(times[i]), amounts[i].GetDouble()));
+            }
+        }
+
+        bool wetNow = current.TryGetProperty("precipitation", out var now) && now.ValueKind == JsonValueKind.Number && now.GetDouble() > 0;
 
         return new WeatherSnapshot(
             Temperature: current.GetProperty("temperature_2m").GetDouble(),
@@ -376,7 +438,48 @@ internal sealed class WeatherService : IDisposable
             Code: current.GetProperty("weather_code").GetInt32(),
             IsDay: current.GetProperty("is_day").GetInt32() != 0,
             FetchedUtc: DateTime.UtcNow,
-            Place: place.Name);
+            Place: place.Name)
+        {
+            Hours = hours.Take(12).ToList(),
+            Soon = soon,
+            WetNow = wetNow,
+        };
+    }
+
+    /// <summary>
+    /// A short line about rain: starting or stopping within the next two hours,
+    /// from the quarter-hour forecast, or else the first likely hour today.
+    /// </summary>
+    internal static string? RainNote(bool wetNow, IReadOnlyList<(DateTime Time, double Amount)> soon, IReadOnlyList<HourForecast> hours)
+    {
+        const double Wet = 0.1; // mm in a quarter hour
+        DateTime now = DateTime.Now;
+        var ahead = soon.Where(s => s.Time > now).ToList();
+
+        // Readings are up to 15 minutes old, so "now" is the latest quarter
+        // hour that has started, when there is one.
+        var started = soon.LastOrDefault(s => s.Time <= now);
+        if (started.Time != default)
+            wetNow = started.Amount >= Wet;
+
+        if (wetNow)
+        {
+            var dry = ahead.FirstOrDefault(s => s.Amount < Wet);
+            return dry.Time != default ? $"Rain stopping in about {Minutes(dry.Time - now)}" : "Raining now";
+        }
+
+        var wet = ahead.FirstOrDefault(s => s.Amount >= Wet);
+        if (wet.Time != default)
+            return $"Rain in about {Minutes(wet.Time - now)}";
+
+        var likely = hours.FirstOrDefault(h => h.Time > now && h.RainChance >= 50);
+        return likely != null ? $"Rain likely around {likely.Time.ToString("h tt", CultureInfo.CurrentCulture)} ({likely.RainChance}%)" : null;
+
+        static string Minutes(TimeSpan span)
+        {
+            int minutes = Math.Max(5, (int)Math.Round(span.TotalMinutes / 5) * 5);
+            return minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60:00} min";
+        }
     }
 
     private static async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct)

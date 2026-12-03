@@ -23,4 +23,18 @@
     <Using Include="System.IO" />
   </ItemGroup>
 
+  <!-- Now playing and the media keys come from Windows' media session API,
+       which is WinRT. Only the few namespaces it needs are projected, from the
+       Windows metadata every PC has, which keeps the exe near 1 MB instead of
+       the 25 MB the full Windows SDK projection would add. -->
+  <PropertyGroup>
+    <CsWinRTWindowsMetadata>local</CsWinRTWindowsMetadata>
+    <CsWinRTIncludes>Windows.Foundation;Windows.Media.Control;Windows.Media.MediaPlaybackType;Windows.Media.MediaPlaybackAutoRepeatMode;Windows.Storage.Streams.IBuffer;Windows.Storage.Streams.IInputStream;Windows.Storage.Streams.IOutputStream;Windows.Storage.Streams.IRandomAccessStream;Windows.Storage.Streams.IContentTypeProvider;Windows.Storage.Streams.InputStreamOptions</CsWinRTIncludes>
+    <CsWinRTExcludes>Windows.Foundation.Diagnostics;Windows.Storage.Streams.IBufferFactory;Windows.Storage.Streams.IBufferStatics;Windows.Storage.Streams.IRandomAccessStreamReferenceStatics;Windows.Storage.Streams.IRandomAccessStreamStatics;Windows.Storage.Streams.IInputStreamReference</CsWinRTExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.2.0" />
+  </ItemGroup>
+
 </Project>

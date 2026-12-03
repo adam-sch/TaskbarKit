@@ -29,6 +29,7 @@ internal static class CheatSheet
     public static readonly Color MuteHue = Color.FromArgb(0xff, 0x8b, 0x74);
     public static readonly Color MixerHue = Color.FromArgb(0xab, 0x8d, 0xff);
     public static readonly Color MicHue = Color.FromArgb(0xf5, 0xc2, 0x4c);
+    public static readonly Color MediaHue = Color.FromArgb(0xe0, 0x7b, 0xd0);
 
     private static readonly Token Plus = new("+", TokenKind.Separator);
     private static readonly Token Or = new("/", TokenKind.Separator);
@@ -61,6 +62,13 @@ internal static class CheatSheet
         foreach (var combo in Combos(config.MicMuteHotkeys, ref usesEither))
             mic.Add(new("anywhere", combo));
 
+        var media = new List<SheetRow>();
+        if (config.Panel.Enabled && config.Panel.ShowMedia)
+        {
+            media.Add(new("panel, playing", [Mouse("Scroll"), Then, new("skip", TokenKind.Text)]));
+            media.Add(new("panel, playing", [Mouse("Middle-click"), Then, new("play / pause", TokenKind.Text)]));
+        }
+
         var mixer = new List<SheetRow>();
         foreach (var combo in Combos(config.MixerHotkeys, ref usesEither))
             mixer.Add(new("anywhere", combo));
@@ -75,6 +83,7 @@ internal static class CheatSheet
             new("Mute", MuteHue, mute.ToArray()),
             new("Microphone mute", MicHue, mic.ToArray()),
             new("Volume mixer", MixerHue, mixer.ToArray()),
+            new("Media", MediaHue, media.ToArray()),
         };
         sections.RemoveAll(section => section.Rows.Length == 0);
 
@@ -85,6 +94,8 @@ internal static class CheatSheet
             notes.Add($"Volume: {VolumeStep(config)}% per notch");
         if (string.Equals((config.Mixer ?? "classic").Trim(), "classic", StringComparison.OrdinalIgnoreCase))
             notes.Add("Mixer: the same action closes it");
+        if (config.Panel.Enabled)
+            notes.Add("Rest on the weather for the forecast");
         notes.Add("Shown while Alt is held over empty taskbar");
 
         return new SheetContent(sections.ToArray(), notes.ToArray());
@@ -552,12 +563,15 @@ internal static class CheatSheetRenderer
     private static int Px(float dips, float scale) => (int)MathF.Round(dips * scale);
 }
 
-/// <summary>The cheat sheet popup: topmost, click-through, and never takes focus.</summary>
-internal sealed class CheatSheetForm : Form
+/// <summary>
+/// A card next to the taskbar, such as the cheat sheet or the forecast:
+/// topmost, click-through, and never takes focus.
+/// </summary>
+internal sealed class CardPopup : Form
 {
     private Bitmap? _image;
 
-    public CheatSheetForm()
+    public CardPopup()
     {
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -586,14 +600,17 @@ internal sealed class CheatSheetForm : Form
         Native.DwmSetWindowAttribute(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
     }
 
-    /// <summary>Shows the sheet next to the taskbar, centred on the cursor.</summary>
-    public void ShowAt(SheetContent content, Point cursor)
+    /// <summary>
+    /// Shows the card next to the taskbar, centred on the cursor.
+    /// <paramref name="render"/> draws it for the monitor's scale (device pixels per DIP).
+    /// </summary>
+    public void ShowAt(Func<float, Bitmap> render, Point cursor)
     {
         var point = new Native.POINT { X = cursor.X, Y = cursor.Y };
         nint monitor = Native.MonitorFromPoint(point, Native.MONITOR_DEFAULTTONEAREST);
         float scale = Native.GetDpiForMonitor(monitor, Native.MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0 ? dpi / 96f : 1f;
 
-        var image = CheatSheetRenderer.Render(content, scale);
+        var image = render(scale);
         _image?.Dispose();
         _image = image;
 

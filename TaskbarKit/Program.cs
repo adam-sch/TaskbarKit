@@ -61,6 +61,19 @@ internal static class Cli
                 case "--weather":
                     return ShowWeather(args.Length > 1 ? args[1] : null);
 
+                case "--media":
+                {
+                    using var media = new MediaService();
+                    media.Start();
+                    for (int i = 0; i < 30 && media.Current == null; i++)
+                        Thread.Sleep(100);
+                    Console.WriteLine(media.Current is { } now ? $"{(now.Playing ? "playing" : "paused")}: {now.Title} | {now.Artist}" : "nothing playing");
+                    return 0;
+                }
+
+                case "--dump-forecast":
+                    return DumpForecast(args.Length > 1 ? args[1] : AppContext.BaseDirectory, args.Length > 2 ? args[2] : null);
+
                 case "--version":
                     Console.WriteLine(Updater.CurrentVersionText);
                     return 0;
@@ -261,6 +274,31 @@ internal static class Cli
         return 0;
     }
 
+    /// <summary>Renders the forecast card from a live reading for the configured place, or the one given.</summary>
+    private static int DumpForecast(string directory, string? place)
+    {
+        var config = ConfigStore.TryLoad(out _) ?? new AppConfig();
+        string location = place ?? config.Weather.Location;
+        var found = WeatherService.FindPlaceAsync(location, CancellationToken.None).GetAwaiter().GetResult();
+        if (found == null)
+        {
+            Console.WriteLine($"couldn't find \"{location}\"");
+            return 1;
+        }
+
+        var reading = WeatherService.ReadOnceAsync(found, config.Weather.Units, CancellationToken.None).GetAwaiter().GetResult();
+        Console.WriteLine($"hours: {reading.Hours.Count}  rain: {reading.RainNote ?? "(none)"}");
+        foreach (var hour in reading.Hours)
+            Console.WriteLine($"  {hour.Time:ddd h tt}  {hour.Temperature:0}  {hour.Kind}  {hour.RainChance}%");
+
+        Directory.CreateDirectory(directory);
+        using var image = ForecastRenderer.Render(reading, 1.25f);
+        string path = Path.Combine(directory, "forecast-preview.png");
+        image.Save(path, ImageFormat.Png);
+        Console.WriteLine(path);
+        return 0;
+    }
+
     private static int DumpPanel(string directory)
     {
         const float scale = 1.25f;
@@ -275,7 +313,8 @@ internal static class Cli
         var micMuted = none with { MicMuted = true };
         var everything = new PanelStatus(true, Glyphs.Headphones, "38%", new MeterView("CPU 7%  RAM 41%", "↓ 1.2M  ↑ 64K"));
         var speakers = new PanelStatus(false, Glyphs.Speakers, "100%", new MeterView("CPU 100%  RAM 93%", "↓ 48M  ↑ 2.5M"));
-        var muted = new PanelStatus(false, Glyphs.Mute, "Muted", null);
+        var muted = new PanelStatus(false, Glyphs.Mute, "Muted", null, new MediaView("A Very Long Song Title That Will Not Fit In The Panel", "Some Artist", false));
+        speakers = speakers with { Media = new MediaView("Clair de Lune", "Claude Debussy", true) };
 
         PanelContent[] samples =
         [

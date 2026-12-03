@@ -74,6 +74,8 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `TaskbarPanel.cs` | The panel window that sits on the taskbar |
 | `PanelRenderer.cs` | Draws the clock, weather and status parts into the panel |
 | `SystemMeters.cs` | CPU, memory and network figures for the panel |
+| `Media.cs` | What's playing, and play, pause and skip, through Windows' media session API |
+| `Forecast.cs` | Draws the 12-hour forecast card |
 | `Weather.cs`, `WeatherIcons.cs` | Open-Meteo readings, place lookup, weather icons |
 | `Glyphs.cs`, `OsdForm.cs` | Tray and popup icons, the on-screen popup |
 | `Native.cs` | Windows API declarations |
@@ -100,6 +102,8 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--update` | Installs a newer release over this exe |
 | `--weather [place]` | Looks up a place and prints its reading |
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
+| `--media` | Prints what's playing |
+| `--dump-forecast <dir> [place]` | Fetches a live forecast and writes the card to `forecast-preview.png` |
 | `--dump-cheatsheet <dir>` | Writes the cheat sheet for the current settings to `cheatsheet-preview.png` |
 | `--dump-icons <dir>` | Writes the tray icons as images |
 | `--taskbar-scan` | Prints what the app sees on the taskbar |
@@ -117,7 +121,9 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 - **Middle-click on empty taskbar space** mutes.
 - **Left Ctrl + wheel or middle-click anywhere** changes the volume or mutes. This key is provisional; the user wants to come back to it.
 - **Holding Alt on its own over empty taskbar space** for 0.3 s shows a cheat sheet of every control, built from `config.json`. It closes when Alt is released or another key is pressed, so Alt+Tab and other shortcuts are left alone. While it is open, the app presses an unassigned key (0xE8) so the app in front does not open its menu when Alt is released. The keyboard hook only watches and is only installed while the cursor is over the taskbar. `"cheatSheet": false` turns it off.
-- **The panel** shows, left to right: a red mic when muted, CPU and RAM use over network speed (`panel.showMeters`), the output device icon and volume (`panel.showVolume`), the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. Status parts are read once a second (`RefreshStatus` in `TrayApp.cs`, `SystemMeters.cs`). It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
+- **Panel interaction.** The panel window ignores the mouse; the mouse hook does the work using the screen rectangles the panel publishes (`TaskbarPanel.Hotspots`). Scrolling over what's playing skips a track (one per gesture), a plain middle-click on it plays or pauses, and resting on the weather for 0.45 s opens the forecast card (`CardPopup`, shared with the cheat sheet).
+- **Media** comes from Windows' media session API (WinRT). The project projects only the few namespaces it needs, through `Microsoft.Windows.CsWinRT` with `CsWinRTIncludes` and the PC's own Windows metadata, so the exe stays about 1 MB; the full Windows SDK projection would add 24 MB.
+- **The panel** shows, left to right: a red mic when muted, CPU and RAM use over network speed (`panel.showMeters`), what's playing (`panel.showMedia`), the output device icon and volume (`panel.showVolume`), the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. Status parts are read once a second (`RefreshStatus` in `TrayApp.cs`, `SystemMeters.cs`). It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
 
 ## Per-account setup
 

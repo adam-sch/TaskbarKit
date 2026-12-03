@@ -18,6 +18,9 @@ namespace TaskbarKit;
 /// thread of its own that does nothing but paint and can never keep the
 /// taskbar waiting.
 /// </summary>
+/// <summary>The panel's parts that answer the mouse, in screen pixels. Empty when not shown.</summary>
+internal sealed record PanelHotspots(Rectangle Media, Rectangle Weather);
+
 internal sealed class TaskbarPanel : IDisposable
 {
     // Short enough that the panel is gone within a frame or two of a
@@ -41,12 +44,14 @@ internal sealed class TaskbarPanel : IDisposable
     private volatile float _scale = 1f;
     private volatile WeatherSnapshot? _weather;
     private volatile PanelStatus _status = PanelStatus.None;
+    private volatile PanelHotspots? _hotspots;
 
     // The fields below are only touched on the panel thread.
     private PanelWindow? _window;
     private nint _taskbar;
     private Bitmap? _frame;
     private PanelContent? _shown;
+    private PanelRegions _regions;
     private (int Height, float Scale, bool Light) _frameKey;
     private long _lastMinute = -1;
     private Native.RECT _bounds;
@@ -91,6 +96,12 @@ internal sealed class TaskbarPanel : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Where the media and weather parts are on screen right now, or null while
+    /// the panel is hidden. Read from any thread.
+    /// </summary>
+    public PanelHotspots? Hotspots => _hotspots;
 
     /// <summary>Indicators shown next to the clock, such as a muted microphone.</summary>
     public PanelStatus Status
@@ -221,6 +232,11 @@ internal sealed class TaskbarPanel : IDisposable
         {
             Push(handle, _frame, bounds.Left, bounds.Top);
             _bounds = bounds;
+
+            Rectangle Span(float left, float right) => right <= left
+                ? Rectangle.Empty
+                : Rectangle.FromLTRB(bounds.Left + (int)left, bounds.Top, bounds.Left + (int)MathF.Ceiling(right), bounds.Bottom);
+            _hotspots = new PanelHotspots(Span(_regions.MediaLeft, _regions.MediaRight), Span(_regions.WeatherLeft, _regions.WeatherRight));
         }
 
         if (!_visible)
@@ -232,6 +248,7 @@ internal sealed class TaskbarPanel : IDisposable
 
     private void Hide(nint handle)
     {
+        _hotspots = null;
         if (_visible)
         {
             Native.ShowWindow(handle, Native.SW_HIDE);
@@ -260,7 +277,7 @@ internal sealed class TaskbarPanel : IDisposable
         if (_frame != null && key == _frameKey && content.Equals(_shown))
             return false;
 
-        var frame = PanelRenderer.Render(content, key.Height, key.Scale, key.Light);
+        var frame = PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out _regions);
         _frame?.Dispose();
         _frame = frame;
         _frameKey = key;
@@ -297,6 +314,7 @@ internal sealed class TaskbarPanel : IDisposable
 
     private void DestroyWindow()
     {
+        _hotspots = null;
         if (_window != null)
         {
             if (_window.Handle != 0)

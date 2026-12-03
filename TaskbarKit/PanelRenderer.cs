@@ -13,10 +13,16 @@ internal sealed record WeatherView(WeatherKind Kind, bool IsDay, string Temperat
 /// muted microphone, the output device and its volume ("38%" or "Muted"), and
 /// the system meter. Null parts are left out.
 /// </summary>
-internal sealed record PanelStatus(bool MicMuted, string? AudioGlyph = null, string? Volume = null, MeterView? Meters = null)
+internal sealed record PanelStatus(bool MicMuted, string? AudioGlyph = null, string? Volume = null, MeterView? Meters = null, MediaView? Media = null)
 {
     public static readonly PanelStatus None = new(false);
 }
+
+/// <summary>
+/// Where the parts of a rendered panel that answer the mouse lie, as distances
+/// from its left edge in pixels. A part that isn't shown has zero width.
+/// </summary>
+internal readonly record struct PanelRegions(float MediaLeft, float MediaRight, float WeatherLeft, float WeatherRight);
 
 /// <summary>
 /// Everything the panel shows, as text. Two contents that compare equal draw
@@ -83,7 +89,10 @@ internal static class PanelRenderer
     /// Sizes are designed for a 32 pixel taskbar and multiplied by <paramref name="scale"/>.
     /// The caller owns the bitmap.
     /// </summary>
-    public static Bitmap Render(PanelContent content, int height, float scale, bool lightTaskbar)
+    public static Bitmap Render(PanelContent content, int height, float scale, bool lightTaskbar) =>
+        Render(content, height, scale, lightTaskbar, out _);
+
+    public static Bitmap Render(PanelContent content, int height, float scale, bool lightTaskbar, out PanelRegions regions)
     {
         Color ink = lightTaskbar ? Color.Black : Color.White;
         Color soft = Color.FromArgb(190, ink);
@@ -203,6 +212,34 @@ internal static class PanelRenderer
             Gap(12);
         }
 
+        int mediaFrom = -1, mediaTo = -1;
+        if (status.Media is { } media)
+        {
+            mediaFrom = items.Count;
+            Glyph(media.Playing ? Glyphs.MusicNote : Glyphs.Pause, 16f, soft);
+            Gap(8);
+            float most = 170f * scale;
+            Stack(Fit(media.Title, small, most), Fit(media.Artist, small, most));
+            mediaTo = items.Count;
+            Gap(12);
+            Divider();
+            Gap(12);
+        }
+
+        // Cuts text to a width, ending it with an ellipsis.
+        string Fit(string text, Font font, float width)
+        {
+            if (Measure(text, font) <= width)
+                return text;
+            for (int length = text.Length - 1; length > 0; length--)
+            {
+                string cut = text[..length].TrimEnd() + "…";
+                if (Measure(cut, font) <= width)
+                    return cut;
+            }
+            return "…";
+        }
+
         if (status.AudioGlyph != null && status.Volume != null)
         {
             Glyph(status.AudioGlyph, 16f, soft);
@@ -223,11 +260,13 @@ internal static class PanelRenderer
         Gap(10);
         Stack(content.Day, content.Date);
 
+        int weatherFrom = -1, weatherTo = -1;
         if (content.Weather is { } weather)
         {
             Gap(12);
             Divider();
             Gap(12);
+            weatherFrom = items.Count;
             Icon(weather);
             Gap(8);
             Text(weather.Temperature, big, ink);
@@ -237,9 +276,15 @@ internal static class PanelRenderer
             RangeBar(weather.Position);
             Gap(7);
             Text(weather.High, small, softer);
+            weatherTo = items.Count;
         }
 
         Gap(2);
+
+        float Edge(int index) => items.Take(index).Sum(item => item.Width);
+        regions = new PanelRegions(
+            mediaFrom < 0 ? 0 : Edge(mediaFrom), mediaFrom < 0 ? 0 : Edge(mediaTo),
+            weatherFrom < 0 ? 0 : Edge(weatherFrom), weatherFrom < 0 ? 0 : Edge(weatherTo));
 
         int total = Math.Max(1, (int)MathF.Ceiling(items.Sum(item => item.Width)));
         var bitmap = new Bitmap(total, Math.Max(1, height), PixelFormat.Format32bppArgb);

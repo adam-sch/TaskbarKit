@@ -40,6 +40,9 @@ internal sealed class PanelConfig
 
     /// <summary>Show CPU and memory use and network speed.</summary>
     public bool ShowMeters { get; set; } = true;
+
+    /// <summary>Show what's playing. Scrolling over it skips tracks; a middle click plays or pauses.</summary>
+    public bool ShowMedia { get; set; } = true;
 }
 
 internal sealed class WeatherConfig
