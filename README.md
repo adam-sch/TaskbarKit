@@ -1,0 +1,91 @@
+# TaskbarKit
+
+A small Windows 11 tray app that adds a few things to the taskbar:
+
+- **Swap the audio output** between two devices with a hotkey or a click on the tray icon.
+- **Scroll over the taskbar** to change the volume; **middle-click** empty taskbar space to mute.
+- **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range.
+- **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
+
+It runs as its own program and does not inject anything into Explorer, so Windows updates that change the taskbar don't break it.
+
+## Install
+
+Run this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/adam-sch/TaskbarKit/main/install.ps1 | iex
+```
+
+This puts TaskbarKit in `%LOCALAPPDATA%\Programs\TaskbarKit` for your Windows account, starts it, and has it start with Windows. If the .NET 10 Desktop Runtime is missing, it installs it with winget, which may ask for permission.
+
+Then:
+
+1. Right-click the tray icon and pick your **First device** and **Second device**.
+2. Choose **Edit settings** and set `weather.location`, such as `"Chicago, IL"`, a postal code, or `"41.88, -87.63"`. The app reloads the file when you save it.
+3. Optionally, drag the tray icon out of the overflow onto the taskbar.
+
+## Updates
+
+Each running copy checks GitHub for a new release a minute after it starts and every 6 hours after that. When it finds one, it downloads it, checks it against the release's SHA-256, and restarts into it. Your settings are kept. **Check for updates** in the tray menu checks right away. Set `"autoUpdate": false` to turn automatic updates off.
+
+## Controls
+
+These are the defaults. All of them can be changed in `config.json`.
+
+| Action | Default |
+|---|---|
+| Swap the audio output | Ctrl or Shift + F13, or left-click the tray icon |
+| Change the volume | Scroll over the taskbar, or hold Left Ctrl and scroll anywhere |
+| Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere, or middle-click the tray icon |
+| Volume mixer | Ctrl or Shift + Backspace, or Ctrl or Shift + middle-click on the taskbar |
+| Cheat sheet | Hold Alt over empty taskbar space |
+
+## Settings
+
+`config.json` sits next to `TaskbarKit.exe`, and **Edit settings** in the tray menu opens it. Each PC and each Windows account keeps its own copy. A setting left out of the file takes its default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `panel.enabled` | `true` | Show the clock and weather on the taskbar |
+| `panel.scale` | `1.0` | Size of the panel |
+| `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
+| `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
+| `swapDevices` | none | The two devices to swap between. Easiest to pick from the tray menu |
+| `switchCommunicationsDevice` | `true` | Also move the communications device (calls) |
+| `swapHotkeys` | `["Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13"]` | Hotkeys that swap the output |
+| `mixerHotkeys` | `["Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace"]` | Hotkeys that open the volume mixer |
+| `mixerClickModifiers` | `"Ctrl\|Shift"` | Modifiers that turn a middle-click on the taskbar into "open the mixer". `\|` means either one, `+` means both, `"none"` turns it off |
+| `mixer` | `"classic"` | `"classic"` (per-app mixer window), `"flyout"` or `"settings"` |
+| `anywhereKey` | `"LCtrl"` | Held, it makes the wheel and middle button control the volume anywhere. `"none"` turns it off |
+| `middleClickMute` | `true` | Middle-click on empty taskbar space mutes |
+| `wheel.enabled` | `true` | Scrolling over the taskbar changes the volume |
+| `wheel.stepPercent` | `2` | Volume change per notch |
+| `wheel.mode` | `"native"` | `"native"` shows the Windows volume flyout; `"api"` shows TaskbarKit's own popup |
+| `showSwapPopup` | `true` | Show a popup when the output changes |
+| `cheatSheet` | `true` | Hold Alt over empty taskbar space for the cheat sheet |
+| `autoUpdate` | `true` | Install new releases automatically |
+
+## Command line
+
+`TaskbarKit.exe` also takes one-shot commands, which is handy for macro keys: `--swap`, `--status`, `--list`, `--volume`, `--weather [place]`, `--version`, `--check-update`, `--update` and `--quit`.
+
+## Uninstall
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/adam-sch/TaskbarKit/main/install.ps1))) -Uninstall
+```
+
+## Known limits
+
+- Scrolling and middle-clicking on the taskbar don't work while an app running as administrator has focus.
+- The clock and weather panel only supports a taskbar at the top or bottom of the screen.
+
+## Building
+
+Building needs the .NET 10 SDK.
+
+- `publish.ps1` builds and installs into `TaskbarKit\dist`.
+- `release.ps1` tags the version in `TaskbarKit.csproj` and pushes it. GitHub Actions then builds the release that installed copies update to.
+
+Weather comes from [Open-Meteo](https://open-meteo.com/), which needs no key.

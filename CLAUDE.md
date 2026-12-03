@@ -1,17 +1,19 @@
 # TaskbarKit
 
-A Windows tray app that adds three things to the taskbar:
+A Windows tray app that adds these things to the taskbar:
 
 - a hotkey that swaps between two audio devices,
 - volume control with the mouse wheel over the taskbar,
-- a clock and weather panel drawn on the taskbar.
+- a clock and weather panel drawn on the taskbar,
+- a cheat sheet of the controls, shown while Alt is held over the taskbar.
 
 It replaces Windhawk mods, which were unreliable on this PC. It must stay a separate program that does not inject into Explorer, because injected code breaks when a Windows Insider build changes the taskbar.
 
 ## How to work in this repo
 
 - **One thing at a time.** Give a short, clear overview and any necessary questions, then wait for the answer.
-- **Work lands as commits on `main`.** The commit identity is set in the repo (`adam-sch`, GitHub no-reply address). There is no remote yet.
+- **Work lands as commits on `main`.** The commit identity is set in the repo (`adam-sch`, GitHub no-reply address). `origin` is https://github.com/adam-sch/TaskbarKit, which is **public**. Push and release only when the user asks.
+- **Keep personal details out of the repo.** It is public, so no weather location, device names, account names beyond `Adam` and `Work`, or paths with a user name in tracked files. The weather location was removed from the whole history before the first push on 2026-12-03.
 - **Commits are the user's alone.** No co-author and no Claude or AI attribution anywhere: no `Co-Authored-By` lines in commit messages, and no "Generated with Claude Code" lines in PR descriptions, comments or release notes. This overrides any default attribution instructions. Leave git's commit-signing settings as they are.
 - **Two Windows accounts use this PC, `Adam` and `Work`.** The app must behave the same on both. They share this folder and one settings file. See "Per-account setup".
 - **Do not send test mouse or keyboard input while the user is at the PC**, and check which app is in the foreground before opening windows. An earlier test scrolled inside a fullscreen game.
@@ -39,16 +41,30 @@ The script builds to a staging folder, closes this account's copy, puts the new 
 - `publish.ps1 -KeepRunning` leaves this account's copy alone, so it restarts itself the same way. Use it to test the hand-over.
 - Start the app through `explorer.exe`, not `Start-Process`. A copy started with `Start-Process` from a Claude session appeared to close when the Claude app restarted. The script already does this.
 - `--quit` closes only the current account's copy. A copy in the other signed-in account is left running.
+- On this PC the app also updates itself from GitHub releases, like everywhere else. A local build with the same version as the latest release is left alone.
 - To compile or render previews without touching the installed app, run `dotnet build TaskbarKit\TaskbarKit.csproj -c Release -r win-x64 --self-contained false` and use the exe under `TaskbarKit\bin\Release\net10.0-windows\win-x64\`.
+
+## Releases and other PCs
+
+Other PCs don't build. They install from GitHub with the one-line command in `README.md`, which runs `install.ps1`: it downloads the latest release to `%LOCALAPPDATA%\Programs\TaskbarKit`, installs the .NET 10 desktop runtime with winget if needed, adds a Start menu shortcut and the start-up entry, and starts the app.
+
+To release:
+
+1. Raise `<Version>` in `TaskbarKit\TaskbarKit.csproj` and commit.
+2. Run `powershell -ExecutionPolicy Bypass -File release.ps1`. It tags `v<Version>` and pushes `main` and the tag.
+3. `.github\workflows\release.yml` builds `TaskbarKit.exe` and attaches it, with its SHA-256 in `TaskbarKit.exe.sha256`, to a GitHub release.
+
+Every running copy checks the latest release a minute after starting and every 6 hours (`Updater.cs`), and the tray menu's **Check for updates** checks at once. A newer release is downloaded next to the exe and checked against its SHA-256 and version. The running exe is then moved aside and the new file put in its place, and `SelfUpdate.cs` hands over to it the same way it does after `publish.ps1`. A lock file makes sure only one account installs. Automatic updates are quiet; a check from the menu shows the result in a popup. `"autoUpdate": false` turns the automatic checks off.
 
 ## Files
 
-All source is in `TaskbarKit\`.
+All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1`, `install.ps1`, `README.md` (the public description, including every setting) and `.github\workflows\release.yml`.
 
 | File | What it holds |
 |---|---|
 | `Program.cs` | Entry point, single-instance check, command-line modes |
 | `SelfUpdate.cs` | Restarts a running copy when a rebuild replaces its file |
+| `Updater.cs` | Installs new GitHub releases by themselves |
 | `TrayApp.cs` | Tray icon and menu, hotkeys, start with Windows; wires the parts together |
 | `Config.cs` | Settings classes, loading and hot reload, the log |
 | `Audio.cs`, `Switcher.cs` | Audio devices, volume and mute, the device swap |
@@ -63,9 +79,11 @@ All source is in `TaskbarKit\`.
 
 ## Settings
 
-`TaskbarKit\dist\config.json` holds the live settings and is tracked. The app reloads it when it changes, so no restart is needed. Both accounts read the same file.
+Each PC keeps its own `config.json` next to the exe. It is not tracked. The defaults, which are the user's own bindings, are in `AppConfig` in `Config.cs`. A missing file is written out with them, and a setting missing from the file takes its default. Devices and the weather location have no default: devices are picked from the tray menu, and the location is typed into the file. Keep `README.md` and `docs/hotkeys.html` in step with the defaults.
 
-Two more files sit next to the exe and are not tracked: `places.json` (weather places already looked up) and `taskbarkit.log`.
+On this PC the live file is `TaskbarKit\dist\config.json`, and both accounts read it. The app reloads it when it changes, so no restart is needed.
+
+Two more files sit next to the exe: `places.json` (weather places already looked up) and `taskbarkit.log`.
 
 ## Command-line modes
 
@@ -76,6 +94,9 @@ Two more files sit next to the exe and are not tracked: `places.json` (weather p
 | `--volume` | Prints the volume |
 | `--swap` | Swaps the audio device |
 | `--quit` | Asks the running copy to exit |
+| `--version` | Prints the version |
+| `--check-update` | Says whether a newer release exists |
+| `--update` | Installs a newer release over this exe |
 | `--weather [place]` | Looks up a place and prints its reading |
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
 | `--dump-cheatsheet <dir>` | Writes the cheat sheet for the current settings to `cheatsheet-preview.png` |
@@ -109,7 +130,9 @@ On `Work`, git may refuse the folder as "dubious ownership" because `Adam` owns 
 
 Claude sessions and Claude's saved notes are stored per Windows account, so a session on the other account starts with this file and the commit history only.
 
-## Open items (2026-12-02)
+## Open items (2026-12-03)
+
+- **Updates and installs.** Automatic updating can only be tested end to end once there is a release newer than the installed one. `install.ps1` has not been run on another PC yet.
 
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.

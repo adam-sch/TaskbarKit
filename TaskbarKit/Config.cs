@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -29,7 +30,7 @@ internal sealed class WheelConfig
 internal sealed class PanelConfig
 {
     /// <summary>Show the clock and weather on the taskbar, just left of the tray.</summary>
-    public bool Enabled { get; set; }
+    public bool Enabled { get; set; } = true;
 
     /// <summary>Size of everything in the panel. 1 is the designed size, 1.2 is a fifth larger.</summary>
     public double Scale { get; set; } = 1.0;
@@ -47,19 +48,25 @@ internal sealed class WeatherConfig
     public string Units { get; set; } = "fahrenheit";
 }
 
+/// <summary>
+/// The settings. Each PC keeps its own config.json next to the exe; a missing
+/// file is written out with the defaults below, and a setting missing from the
+/// file takes its default.
+/// </summary>
 internal sealed class AppConfig
 {
     public PanelConfig Panel { get; set; } = new();
     public WeatherConfig Weather { get; set; } = new();
 
+    /// <summary>The two devices the swap moves between. Picked from the tray menu on each PC.</summary>
     public List<DeviceRef> SwapDevices { get; set; } = new();
     public bool SwitchCommunicationsDevice { get; set; } = true;
 
     /// <summary>Global hotkeys that swap the audio device, such as "Ctrl+F13".</summary>
-    public List<string> SwapHotkeys { get; set; } = new() { "Ctrl+Alt+F11" };
+    public List<string> SwapHotkeys { get; set; } = new() { "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13" };
 
     /// <summary>Global hotkeys that open the volume mixer.</summary>
-    public List<string> MixerHotkeys { get; set; } = new();
+    public List<string> MixerHotkeys { get; set; } = new() { "Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace" };
 
     /// <summary>
     /// Modifiers that turn a middle click on the taskbar into "open the mixer".
@@ -77,7 +84,7 @@ internal sealed class AppConfig
     /// A key that, while held, makes the wheel change volume and the middle
     /// button mute anywhere on screen. For example "LCtrl". "none" turns it off.
     /// </summary>
-    public string AnywhereKey { get; set; } = "none";
+    public string AnywhereKey { get; set; } = "LCtrl";
 
     public bool ShowSwapPopup { get; set; } = true;
     public WheelConfig Wheel { get; set; } = new();
@@ -87,6 +94,9 @@ internal sealed class AppConfig
 
     /// <summary>Holding Alt on its own over empty taskbar space shows a cheat sheet of these controls.</summary>
     public bool CheatSheet { get; set; } = true;
+
+    /// <summary>Install new releases from GitHub by themselves. See Updater.cs.</summary>
+    public bool AutoUpdate { get; set; } = true;
 }
 
 internal static class ConfigStore
@@ -99,6 +109,9 @@ internal static class ConfigStore
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+
+        // The file is edited by hand, so "Ctrl+F13" stays as typed rather than "Ctrl+F13".
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     public static string FilePath { get; } = Path.Combine(AppContext.BaseDirectory, "config.json");

@@ -1,0 +1,51 @@
+# Builds TaskbarKit.exe for a version tag (v0.6.0 and so on) and publishes it
+# as a GitHub release. Running copies of the app install the newest release by
+# themselves (TaskbarKit/Updater.cs), and install.ps1 downloads it.
+#
+# release.ps1 creates and pushes the tag. The tag must match <Version> in
+# TaskbarKit/TaskbarKit.csproj.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check the tag matches the project version
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $version = ([xml](Get-Content TaskbarKit/TaskbarKit.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ($tag -ne "v$version") { throw "Tag $tag does not match <Version>$version</Version> in TaskbarKit.csproj." }
+
+      - name: Build
+        shell: pwsh
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+        run: |
+          dotnet publish TaskbarKit/TaskbarKit.csproj -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true -o out --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+          $hash = (Get-FileHash out/TaskbarKit.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path out/TaskbarKit.exe.sha256 -Value "$hash  TaskbarKit.exe" -NoNewline -Encoding ascii
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          gh release create $tag out/TaskbarKit.exe out/TaskbarKit.exe.sha256 --title "TaskbarKit $tag" --generate-notes

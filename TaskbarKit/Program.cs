@@ -60,6 +60,19 @@ internal static class Cli
 
                 case "--weather":
                     return ShowWeather(args.Length > 1 ? args[1] : null);
+
+                case "--version":
+                    Console.WriteLine(Updater.CurrentVersionText);
+                    return 0;
+
+                case "--check-update":
+                case "--update":
+                {
+                    bool install = args[0].Equals("--update", StringComparison.OrdinalIgnoreCase);
+                    var result = Updater.CheckAsync(install, CancellationToken.None).GetAwaiter().GetResult();
+                    Console.WriteLine(result.Message);
+                    return result.Outcome == UpdateOutcome.Failed ? 1 : 0;
+                }
             }
 
             using var audio = new AudioService(listen: false);
@@ -106,7 +119,7 @@ internal static class Cli
                 }
 
                 default:
-                    Console.WriteLine("usage: TaskbarKit [--swap | --status | --list | --volume | --weather [place] | --quit]");
+                    Console.WriteLine("usage: TaskbarKit [--swap | --status | --list | --volume | --weather [place] | --version | --check-update | --update | --quit]");
                     return 2;
             }
         }

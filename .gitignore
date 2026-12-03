@@ -2,10 +2,9 @@
 bin/
 obj/
 
-# The published app. Everything in dist is generated except the live settings
-# file, which is kept so that changes to hotkeys and devices show up as commits.
-TaskbarKit/dist/*
-!TaskbarKit/dist/config.json
+# The app as installed on this PC by publish.ps1, with this PC's own settings.
+# Each PC keeps its own config.json; the defaults are in Config.cs.
+TaskbarKit/dist/
 
 # Editor and OS noise
 .vs/

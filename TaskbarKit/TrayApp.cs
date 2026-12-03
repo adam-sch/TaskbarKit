@@ -90,6 +90,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly CheatSheetForm _cheatSheet;
     private readonly FileSystemWatcher _watcher;
     private readonly SelfUpdate _selfUpdate;
+    private readonly Updater _updater;
     private readonly System.Windows.Forms.Timer _audioDebounce;
     private readonly System.Windows.Forms.Timer _configDebounce;
     private readonly System.Windows.Forms.Timer _mixerWait;
@@ -191,6 +192,9 @@ internal sealed class TrayApp : ApplicationContext
         _watcher.EnableRaisingEvents = true;
 
         _selfUpdate = new SelfUpdate(ExitThread);
+        _updater = new Updater();
+        _updater.Finished += OnUpdateFinished;
+        _updater.Enabled = _config.AutoUpdate;
 
         SystemEvents.UserPreferenceChanged += OnSystemAppearanceChanged;
         SystemEvents.DisplaySettingsChanged += OnSystemAppearanceChanged;
@@ -596,6 +600,10 @@ internal sealed class TrayApp : ApplicationContext
         edit.Click += (_, _) => Launch(ConfigStore.FilePath);
         _menu.Items.Add(edit);
 
+        var update = new ToolStripMenuItem("Check for updates") { ShortcutKeyDisplayString = Updater.CurrentVersionText };
+        update.Click += (_, _) => _updater.Check(manual: true);
+        _menu.Items.Add(update);
+
         _menu.Items.Add(new ToolStripSeparator());
 
         var exit = new ToolStripMenuItem("Exit");
@@ -709,6 +717,18 @@ internal sealed class TrayApp : ApplicationContext
         _hook.CheatSheetEnabled = _config.CheatSheet;
     }
 
+    // An update found on its own installs quietly; the restart that follows is
+    // the only sign. One asked for from the menu always reports back.
+    private void OnUpdateFinished(UpdateResult result, bool manual)
+    {
+        if (!manual)
+            return;
+
+        bool problem = result.Outcome is UpdateOutcome.Failed or UpdateOutcome.NoRelease;
+        string message = result.Outcome == UpdateOutcome.Installed ? $"{result.Message}, restarting" : result.Message;
+        _osd.ShowMessage(problem ? Glyphs.Warning : Glyphs.Check, message);
+    }
+
     private void ApplyPanelSettings()
     {
         double scale = _config.Panel.Scale;
@@ -749,6 +769,7 @@ internal sealed class TrayApp : ApplicationContext
         _config = loaded;
         _configUnreadable = false;
         EnsureTwoSlots();
+        _updater.Enabled = _config.AutoUpdate;
         ApplyHookSettings();
         ApplyPanelSettings();
         string? hotkeyProblem = ApplyHotkeys();
@@ -818,6 +839,7 @@ internal sealed class TrayApp : ApplicationContext
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
 
             _selfUpdate.Dispose();
+            _updater.Dispose();
             _watcher.Dispose();
             _hook.Dispose();
             _weather.Dispose();
