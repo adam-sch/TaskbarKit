@@ -30,15 +30,15 @@ Each running copy checks GitHub for a new release a minute after it starts and e
 
 ## Controls
 
-These are the defaults. All of them can be changed in `config.json`.
+These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 for the microphone, the swap and the mixer, with F13 and Pause as extras on keyboards that have them. All of them can be changed under **Settings…** in the tray menu.
 
 | Action | Default |
 |---|---|
-| Swap the audio output | Ctrl or Shift + F13, Ctrl+Alt+F11, or left-click the tray icon |
+| Swap the audio output | Ctrl+Alt+F11, Ctrl or Shift + F13, or left-click the tray icon |
 | Change the volume | Scroll over the taskbar, or hold Left Ctrl and scroll anywhere |
 | Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere, or middle-click the tray icon |
-| Mute the microphone | Pause. A red microphone shows on the panel while it's muted |
-| Volume mixer | Ctrl or Shift + Backspace, or Ctrl or Shift + middle-click on the taskbar |
+| Mute the microphone | Ctrl+Alt+F10, or Pause. A red microphone shows on the panel while it's muted |
+| Volume mixer | Ctrl+Alt+F12, or Ctrl or Shift + middle-click on the taskbar |
 | An app's volume | Scroll over its taskbar button while it's playing sound. Over any other button, scrolling changes the main volume |
 | Close an app | Middle-click its taskbar button. Every window in the group closes, as if you'd clicked each one's close button |
 | Skip track | Scroll over what's playing on the panel: down for next, up for previous |
@@ -61,9 +61,9 @@ These are the defaults. All of them can be changed in `config.json`.
 | `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
 | `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu |
 | `switchCommunicationsDevice` | `true` | Also move the communications device (calls) |
-| `swapHotkeys` | `["Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13", "Ctrl+Alt+F11"]` | Hotkeys that swap the output |
-| `mixerHotkeys` | `["Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace"]` | Hotkeys that open the volume mixer |
-| `micMuteHotkeys` | `["Pause"]` | Hotkeys that mute and unmute the default microphone, and the default one for calls |
+| `swapHotkeys` | `["Ctrl+Alt+F11", "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13"]` | Hotkeys that swap the output |
+| `mixerHotkeys` | `["Ctrl+Alt+F12"]` | Hotkeys that open the volume mixer |
+| `micMuteHotkeys` | `["Ctrl+Alt+F10", "Pause"]` | Hotkeys that mute and unmute the default microphone, and the default one for calls |
 | `mixerClickModifiers` | `"Ctrl\|Shift"` | Modifiers that turn a middle-click on the taskbar into "open the mixer". `\|` means either one, `+` means both, `"none"` turns it off |
 | `mixer` | `"classic"` | `"classic"` (per-app mixer window), `"flyout"` or `"settings"` |
 | `anywhereKey` | `"LCtrl"` | Held, it makes the wheel and middle button control the volume anywhere. `"none"` turns it off |

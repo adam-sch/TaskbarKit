@@ -8,7 +8,7 @@ Each item says what to do, then what should happen.
 
 - [ ] **Mute the mic.** Press Pause. → A popup says "Microphone muted" and a red mic appears at the left of the panel. Press Pause again to get "Microphone on", and the red mic goes away.
 - [ ] **Mic muted elsewhere.** Mute the mic in Windows' sound settings or with a headset button. → The red mic appears within about a second.
-- [ ] **Swap with Ctrl+Alt+F11.** On a new install, or after adding it to your hotkeys, press Ctrl+Alt+F11. → The output swaps.
+- [ ] **New-install hotkeys.** On a new install, on a keyboard without F13, press Ctrl+Alt+F11, then Ctrl+Alt+F12, then Ctrl+Alt+F10. → The output swaps, the volume mixer opens, then the mic mutes. Ctrl+Backspace still deletes the previous word in a text box.
 - [ ] **Cheat sheet.** Hold Alt on its own over empty taskbar space. → After about 0.3 s the cheat sheet opens below the taskbar. Let go and it closes.
 - [ ] **Cheat sheet leaves shortcuts alone.** Alt+Tab while the cursor is over the taskbar. → It switches windows as normal, and no cheat sheet appears.
 - [ ] **No menus after the cheat sheet.** With File Explorer, then Word or Excel, in front, hold Alt over the taskbar until the sheet opens, then let go. → The app's menu bar or key tips don't open.

@@ -74,17 +74,20 @@ internal sealed class AppConfig
     public List<DeviceRef> SwapDevices { get; set; } = new();
     public bool SwitchCommunicationsDevice { get; set; } = true;
 
-    /// <summary>
-    /// Global hotkeys that swap the audio device, such as "Ctrl+F13".
-    /// Ctrl+Alt+F11 is there for keyboards without an F13 key.
-    /// </summary>
-    public List<string> SwapHotkeys { get; set; } = new() { "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13", "Ctrl+Alt+F11" };
+    // The hotkey defaults work on any keyboard: Ctrl+Alt+F10, F11 and F12 for
+    // the mic, the swap and the mixer. F13 and Pause are extras for keyboards
+    // that have them. Ctrl+Alt with a letter is avoided because on many
+    // layouts that is AltGr, which types characters; Ctrl+Backspace is avoided
+    // because a global hotkey would take "delete the previous word" from every app.
+
+    /// <summary>Global hotkeys that swap the audio device, such as "Ctrl+F13".</summary>
+    public List<string> SwapHotkeys { get; set; } = new() { "Ctrl+Alt+F11", "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13" };
 
     /// <summary>Global hotkeys that open the volume mixer.</summary>
-    public List<string> MixerHotkeys { get; set; } = new() { "Ctrl+Backspace", "Shift+Backspace", "Ctrl+Shift+Backspace" };
+    public List<string> MixerHotkeys { get; set; } = new() { "Ctrl+Alt+F12" };
 
     /// <summary>Global hotkeys that mute and unmute the microphone.</summary>
-    public List<string> MicMuteHotkeys { get; set; } = new() { "Pause" };
+    public List<string> MicMuteHotkeys { get; set; } = new() { "Ctrl+Alt+F10", "Pause" };
 
     /// <summary>
     /// Modifiers that turn a middle click on the taskbar into "open the mixer".
