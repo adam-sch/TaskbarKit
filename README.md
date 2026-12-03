@@ -89,3 +89,7 @@ Building needs the .NET 10 SDK.
 - `release.ps1` tags the version in `TaskbarKit.csproj` and pushes it. GitHub Actions then builds the release that installed copies update to.
 
 Weather comes from [Open-Meteo](https://open-meteo.com/), which needs no key.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
