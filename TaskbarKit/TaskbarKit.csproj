@@ -13,7 +13,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>TaskbarKit</RootNamespace>
     <AssemblyName>TaskbarKit</AssemblyName>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);WFO5001</NoWarn>
   </PropertyGroup>
