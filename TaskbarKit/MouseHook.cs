@@ -51,6 +51,10 @@ internal sealed unsafe class MouseHook : IDisposable
     private volatile bool _cheatSheetEnabled = true;
     private volatile uint[] _mixerModifiers = [];
     private volatile int _anywhereKey;
+    private volatile bool _appVolumeEnabled = true;
+    private volatile bool _closeEnabled = true;
+    private volatile TaskButton? _wheelButton;
+    private volatile TaskButton? _closeButton;
 
     // The fields below are only touched on the hook thread.
     private nint[] _taskbars = [];
@@ -85,6 +89,29 @@ internal sealed unsafe class MouseHook : IDisposable
 
     /// <summary>Posted with wParam 1 to show the forecast and 0 to hide it. Set before Start.</summary>
     public uint ForecastMessage { get; init; }
+
+    /// <summary>Posted for a plain middle click on a running app's button. See <see cref="CloseButton"/>. Set before Start.</summary>
+    public uint CloseMessage { get; init; }
+
+    /// <summary>The app button under the last wheel turn on the taskbar, or null when it was elsewhere.</summary>
+    public TaskButton? WheelButton => _wheelButton;
+
+    /// <summary>The button the last close message was for.</summary>
+    public TaskButton? CloseButton => _closeButton;
+
+    /// <summary>The wheel over an app's button reports that button, for per-app volume.</summary>
+    public bool AppVolumeEnabled
+    {
+        get => _appVolumeEnabled;
+        set => _appVolumeEnabled = value;
+    }
+
+    /// <summary>A plain middle click on a running app's button closes its windows.</summary>
+    public bool CloseEnabled
+    {
+        get => _closeEnabled;
+        set => _closeEnabled = value;
+    }
 
     /// <summary>Holding Alt alone over empty taskbar space shows the cheat sheet.</summary>
     public bool CheatSheetEnabled
@@ -177,7 +204,8 @@ internal sealed unsafe class MouseHook : IDisposable
         long now = Environment.TickCount64;
         bool middleClick = _middleClickEnabled;
         bool cheatSheet = _cheatSheetEnabled;
-        bool taskbarWanted = _wheelEnabled || middleClick || cheatSheet || _mixerModifiers.Length > 0;
+        bool taskbarWanted = _wheelEnabled || middleClick || cheatSheet || _closeEnabled || _mixerModifiers.Length > 0;
+        bool needsLayout = middleClick || cheatSheet || _closeEnabled || (_wheelEnabled && _appVolumeEnabled);
         bool overTaskbar = taskbarWanted && Native.GetCursorPos(out var pt) && IsInsideTaskbarRect(pt, now);
 
         // A swallowed middle press must be matched by its release, so stay
@@ -193,7 +221,7 @@ internal sealed unsafe class MouseHook : IDisposable
 
             // Keep the map of taskbar buttons fresh while the cursor is there,
             // so a click or an Alt press can be judged without waiting on Explorer.
-            if (overTaskbar && (middleClick || cheatSheet) && now - _layoutRequestedAt >= LayoutRefreshMs)
+            if (overTaskbar && needsLayout && now - _layoutRequestedAt >= LayoutRefreshMs)
             {
                 _layoutRequestedAt = now;
                 _layout.RequestScan(_taskbars);
@@ -414,6 +442,9 @@ internal sealed unsafe class MouseHook : IDisposable
 
                     if (IsAnywhereKeyHeld() || (_wheelEnabled && IsTaskbarAt(data->pt)))
                     {
+                        // Over an app's button the UI thread may turn this into
+                        // that app's volume, if it is playing anything.
+                        _wheelButton = !IsAnywhereKeyHeld() && _appVolumeEnabled ? _layout.ButtonAt(data->pt) : null;
                         int delta = (short)(data->mouseData >> 16);
                         Native.PostMessageW(_targetWindow, _wheelMessage, 0, delta);
                         return 1;
@@ -462,7 +493,8 @@ internal sealed unsafe class MouseHook : IDisposable
     {
         uint[] mixerModifiers = _mixerModifiers;
         bool middleClick = _middleClickEnabled;
-        bool onTaskbar = (middleClick || mixerModifiers.Length > 0) && IsTaskbarAt(pt);
+        bool close = _closeEnabled && CloseMessage != 0;
+        bool onTaskbar = (middleClick || close || mixerModifiers.Length > 0) && IsTaskbarAt(pt);
         uint held = Keyboard.HeldModifiers();
 
         // On the taskbar, a modifier click means "open the mixer". That is the
@@ -479,9 +511,19 @@ internal sealed unsafe class MouseHook : IDisposable
         if (IsAnywhereKeyHeld())
             return _middleClickMessage;
 
-        // A plain click only counts on empty space; on a button it keeps its
-        // normal meaning, such as opening a new window of that app.
-        return onTaskbar && held == 0 && middleClick && _layout.IsEmptyAt(pt) ? _middleClickMessage : 0;
+        if (!onTaskbar || held != 0)
+            return 0;
+
+        // On a running app's button a plain click closes it. On a pinned app
+        // that isn't running it keeps its normal meaning: start the app.
+        if (close && _layout.ButtonAt(pt) is { Running: true } button)
+        {
+            _closeButton = button;
+            return CloseMessage;
+        }
+
+        // Mute only counts on empty space.
+        return middleClick && _layout.IsEmptyAt(pt) ? _middleClickMessage : 0;
     }
 
     // The rectangle test is not enough on its own: a flyout or a full-screen

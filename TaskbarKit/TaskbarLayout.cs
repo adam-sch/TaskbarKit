@@ -11,9 +11,27 @@ namespace TaskbarKit;
 /// Explorer and take tens of milliseconds, which is far too slow for a mouse
 /// hook, so a worker thread keeps a recent snapshot that the hook reads.
 /// </summary>
+/// <summary>
+/// An app's button on the taskbar. <see cref="AppId"/> is how the taskbar groups
+/// windows: an app ID that the app sets, a packaged app's ID, or the path of its
+/// exe. <see cref="DisplayName"/> is the name the taskbar shows, such as
+/// "Google Chrome".
+/// </summary>
+internal sealed record TaskButton(Native.RECT Bounds, string AppId, string DisplayName, bool Running);
+
+/// <summary>Everything a scan of the taskbars found.</summary>
+internal sealed record TaskbarScan(Native.RECT[] Occupied, TaskButton[] Buttons);
+
 internal sealed class TaskbarLayout : IDisposable
 {
-    private sealed record Snapshot(Native.RECT[] Occupied, long TakenAt);
+    private sealed record Snapshot(Native.RECT[] Occupied, TaskButton[] Buttons, long TakenAt);
+
+    private const string AppIdPrefix = "Appid: ";
+    private const string TaskButtonClass = "Taskbar.TaskListButtonAutomationPeer";
+
+    // "Google Chrome - 4 running windows pinned", "Zoom Workplace - 1 running window", "Firefox pinned".
+    private static readonly System.Text.RegularExpressions.Regex ButtonName =
+        new(@"^(?<name>.*?)(?<running> - \d+ running windows?)?(?: pinned)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     private const long MaxSnapshotAgeMs = 15000;
 
@@ -49,6 +67,23 @@ internal sealed class TaskbarLayout : IDisposable
             && IsEmpty(snapshot.Occupied, pt);
     }
 
+    /// <summary>The app button at that point in a recent snapshot, or null.</summary>
+    public TaskButton? ButtonAt(Native.POINT pt)
+    {
+        var snapshot = Volatile.Read(ref _snapshot);
+        if (snapshot == null || Environment.TickCount64 - snapshot.TakenAt > MaxSnapshotAgeMs)
+            return null;
+
+        foreach (var button in snapshot.Buttons)
+        {
+            var r = button.Bounds;
+            if (pt.X >= r.Left && pt.X < r.Right && pt.Y >= r.Top && pt.Y < r.Bottom)
+                return button;
+        }
+
+        return null;
+    }
+
     public static bool IsEmpty(Native.RECT[] occupied, Native.POINT pt)
     {
         foreach (ref readonly var r in occupied.AsSpan())
@@ -73,14 +108,18 @@ internal sealed class TaskbarLayout : IDisposable
         return found.ToArray();
     }
 
-    /// <summary>Reads the rectangles of everything on the given taskbars. Null if nothing could be read.</summary>
-    public static Native.RECT[]? Scan(nint[] taskbars)
+    /// <summary>Reads everything on the given taskbars. Null if nothing could be read.</summary>
+    public static TaskbarScan? Scan(nint[] taskbars)
     {
         var occupied = new List<Native.RECT>();
+        var buttons = new List<TaskButton>();
         bool readAny = false;
 
         var request = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
         request.Add(AutomationElement.BoundingRectangleProperty);
+        request.Add(AutomationElement.ClassNameProperty);
+        request.Add(AutomationElement.AutomationIdProperty);
+        request.Add(AutomationElement.NameProperty);
         // Buttons, icons and their labels, but not the panes that contain them:
         // the containers cover empty space too, and one of them reports its
         // size in different units from everything else.
@@ -117,17 +156,30 @@ internal sealed class TaskbarLayout : IDisposable
                 if (rect.Width >= barWidth * 0.9 && rect.Height >= barHeight * 0.9)
                     continue;
 
-                occupied.Add(new Native.RECT
+                var bounds = new Native.RECT
                 {
                     Left = (int)Math.Floor(rect.Left),
                     Top = (int)Math.Floor(rect.Top),
                     Right = (int)Math.Ceiling(rect.Right),
                     Bottom = (int)Math.Ceiling(rect.Bottom),
-                });
+                };
+                occupied.Add(bounds);
+
+                if (element.Cached.ClassName == TaskButtonClass
+                    && element.Cached.AutomationId is { } id
+                    && id.StartsWith(AppIdPrefix, StringComparison.Ordinal))
+                {
+                    var name = ButtonName.Match(element.Cached.Name ?? "");
+                    buttons.Add(new TaskButton(
+                        bounds,
+                        id[AppIdPrefix.Length..],
+                        name.Groups["name"].Value.Trim(),
+                        name.Groups["running"].Success));
+                }
             }
         }
 
-        return readAny ? occupied.ToArray() : null;
+        return readAny ? new TaskbarScan(occupied.ToArray(), buttons.ToArray()) : null;
     }
 
     private void Run()
@@ -140,9 +192,9 @@ internal sealed class TaskbarLayout : IDisposable
 
             try
             {
-                var occupied = Scan(Volatile.Read(ref _taskbars));
-                if (occupied != null)
-                    Volatile.Write(ref _snapshot, new Snapshot(occupied, Environment.TickCount64));
+                var scan = Scan(Volatile.Read(ref _taskbars));
+                if (scan != null)
+                    Volatile.Write(ref _snapshot, new Snapshot(scan.Occupied, scan.Buttons, Environment.TickCount64));
             }
             catch (Exception ex)
             {

@@ -15,6 +15,9 @@ internal sealed class MessageWindow : NativeWindow
     public const int WM_CHEAT_SHEET = Native.WM_APP + 7;
     public const int WM_MEDIA = Native.WM_APP + 8;
     public const int WM_FORECAST = Native.WM_APP + 9;
+    public const int WM_TASK_CLOSE = Native.WM_APP + 10;
+
+    public event Action? TaskCloseRequested;
 
     public event Action<bool>? CheatSheetRequested;
     public event Action<int>? MediaCommand;
@@ -58,6 +61,9 @@ internal sealed class MessageWindow : NativeWindow
                 return;
             case WM_FORECAST:
                 ForecastRequested?.Invoke(m.WParam != 0);
+                return;
+            case WM_TASK_CLOSE:
+                TaskCloseRequested?.Invoke();
                 return;
             case Native.WM_HOTKEY:
                 HotkeyPressed?.Invoke((int)m.WParam);
@@ -109,6 +115,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _statusWatch;
     private readonly SystemMeters _meters = new();
     private readonly MediaService _media = new();
+    private (string? AppId, List<ISimpleAudioVolume> Volumes, long At) _appAudio;
     private readonly List<RegisteredHotkey> _hotkeys = new();
 
     private Process? _mixerProcess;
@@ -174,6 +181,7 @@ internal sealed class TrayApp : ApplicationContext
         _window.CheatSheetRequested += OnCheatSheetRequested;
         _window.MediaCommand += OnMediaCommand;
         _window.ForecastRequested += OnForecastRequested;
+        _window.TaskCloseRequested += OnTaskCloseRequested;
         _window.HotkeyPressed += OnHotkey;
         _window.AudioChanged += () => Restart(_audioDebounce);
         _window.ConfigChanged += () => Restart(_configDebounce);
@@ -202,6 +210,7 @@ internal sealed class TrayApp : ApplicationContext
             Hotspots = () => _panel?.Hotspots,
             MediaMessage = MessageWindow.WM_MEDIA,
             ForecastMessage = MessageWindow.WM_FORECAST,
+            CloseMessage = MessageWindow.WM_TASK_CLOSE,
         };
         _media.Start();
         ApplyHookSettings();
@@ -806,6 +815,9 @@ internal sealed class TrayApp : ApplicationContext
 
     private void StepVolume(int notches)
     {
+        if (_hook.WheelButton is { } button && StepAppVolume(button, notches))
+            return;
+
         int step = Math.Clamp(_config.Wheel.StepPercent, 1, 25);
 
         if (UsesOwnVolumePopup)
@@ -842,6 +854,68 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         SendAppCommand(Native.APPCOMMAND_VOLUME_MUTE);
+    }
+
+    /// <summary>
+    /// Changes the volume of the app whose button is under the wheel. Returns
+    /// false when that app has no sound, so the master volume changes instead.
+    /// </summary>
+    private bool StepAppVolume(TaskButton button, int notches)
+    {
+        try
+        {
+            // A scroll gesture sends many notches; the lookup is reused for it.
+            long now = Environment.TickCount64;
+            if (_appAudio.AppId != button.AppId || now - _appAudio.At > 1500)
+                _appAudio = (button.AppId, AppMatch.AudioOf(button), now);
+            else
+                _appAudio.At = now;
+
+            var sessions = _appAudio.Volumes;
+            if (sessions.Count == 0 || sessions[0].GetMasterVolume(out float level) != 0)
+                return false;
+
+            int step = Math.Clamp(_config.Wheel.StepPercent, 1, 25);
+            float target = Math.Clamp(MathF.Round(level * 100f) + notches * step, 0f, 100f) / 100f;
+            var context = Guid.Empty;
+            foreach (var session in sessions)
+                session.SetMasterVolume(target, ref context);
+
+            string name = button.DisplayName.Length > 0 ? button.DisplayName : "App";
+            _osd.ShowMessage(target <= 0f ? Glyphs.Mute : Glyphs.Volume, $"{name} {MathF.Round(target * 100f):0}%", target);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("App volume", ex);
+            _appAudio = default;
+            return false;
+        }
+    }
+
+    private void OnTaskCloseRequested()
+    {
+        if (_hook.CloseButton is not { } button)
+            return;
+
+        try
+        {
+            var windows = AppMatch.WindowsOf(button);
+            if (windows.Count == 0)
+            {
+                _osd.ShowMessage(Glyphs.Warning, $"Couldn't tell which windows are {button.DisplayName}'s");
+                return;
+            }
+
+            // The same request as the window's own close button, so apps can
+            // still ask to save first.
+            foreach (var window in windows)
+                Native.PostMessageW(window, Native.WM_SYSCOMMAND, Native.SC_CLOSE, 0);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Closing from the taskbar", ex);
+        }
     }
 
     private void ToggleMicMute()
@@ -923,6 +997,8 @@ internal sealed class TrayApp : ApplicationContext
         _hook.MixerModifiers = Hotkey.ParseModifierRule(_config.MixerClickModifiers);
         _hook.AnywhereKey = (int)Hotkey.HoldKeyFromName(_config.AnywhereKey);
         _hook.CheatSheetEnabled = _config.CheatSheet;
+        _hook.AppVolumeEnabled = _config.AppVolume;
+        _hook.CloseEnabled = _config.MiddleClickClose;
     }
 
     // An update found on its own installs quietly; the restart that follows is

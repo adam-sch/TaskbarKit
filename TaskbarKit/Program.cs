@@ -186,17 +186,27 @@ internal static class Cli
 
         nint[] taskbars = TaskbarLayout.FindTaskbars();
         var timer = Stopwatch.StartNew();
-        var occupied = TaskbarLayout.Scan(taskbars);
+        var scan = TaskbarLayout.Scan(taskbars);
         long firstMs = timer.ElapsedMilliseconds;
-        if (occupied == null)
+        if (scan == null)
         {
             Console.WriteLine("scan failed: nothing could be read from the taskbar");
             return 1;
         }
 
+        var occupied = scan.Occupied;
         timer.Restart();
         TaskbarLayout.Scan(taskbars);
         Console.WriteLine($"taskbars: {taskbars.Length}, buttons found: {occupied.Length}, first scan {firstMs} ms, repeat scan {timer.ElapsedMilliseconds} ms");
+
+        // What a middle click would close and what the wheel would turn, per app button.
+        foreach (var button in scan.Buttons)
+        {
+            timer.Restart();
+            int windows = AppMatch.WindowsOf(button).Count;
+            int sounds = AppMatch.AudioOf(button).Count;
+            Console.WriteLine($"  app \"{button.DisplayName}\" {(button.Running ? "running" : "pinned")}: {windows} window(s), {sounds} audio session(s), {timer.ElapsedMilliseconds} ms");
+        }
 
         // Merge touching buttons into runs so the output is readable.
         var runs = new List<(int Left, int Right)>();

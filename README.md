@@ -4,7 +4,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 
 - **Swap the audio output** between two or more devices with a hotkey or a click on the tray icon.
 - **Mute the microphone** with one key, with a red indicator on the taskbar while it's muted.
-- **Scroll over the taskbar** to change the volume; **middle-click** empty taskbar space to mute.
+- **Scroll over the taskbar** to change the volume, or over an app's button to change just that app; **middle-click** empty taskbar space to mute, or an app's button to close it.
 - **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range. Optionally also what's playing, the output device and volume, and CPU, memory and network use.
 - **Forecast on hover.** Rest the cursor on the panel's weather to see the next 12 hours and a note when rain is about to start or stop.
 - **Media controls on the panel.** Scroll over what's playing to skip tracks; middle-click it to play or pause.
@@ -43,6 +43,8 @@ These are the defaults. All of them can be changed in `config.json`.
 | Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere, or middle-click the tray icon |
 | Mute the microphone | Pause. A red microphone shows on the panel while it's muted |
 | Volume mixer | Ctrl or Shift + Backspace, or Ctrl or Shift + middle-click on the taskbar |
+| An app's volume | Scroll over its taskbar button while it's playing sound. Over any other button, scrolling changes the main volume |
+| Close an app | Middle-click its taskbar button. Every window in the group closes, as if you'd clicked each one's close button |
 | Skip track | Scroll over what's playing on the panel: down for next, up for previous |
 | Play or pause | Middle-click what's playing on the panel |
 | Forecast | Rest the cursor on the panel's weather |
@@ -70,6 +72,8 @@ These are the defaults. All of them can be changed in `config.json`.
 | `mixer` | `"classic"` | `"classic"` (per-app mixer window), `"flyout"` or `"settings"` |
 | `anywhereKey` | `"LCtrl"` | Held, it makes the wheel and middle button control the volume anywhere. `"none"` turns it off |
 | `middleClickMute` | `true` | Middle-click on empty taskbar space mutes |
+| `appVolume` | `true` | Scrolling over the button of an app that's playing sound changes that app's volume |
+| `middleClickClose` | `true` | Middle-clicking a running app's button closes its windows. On a pinned app that isn't running, middle-click still starts it |
 | `wheel.enabled` | `true` | Scrolling over the taskbar changes the volume |
 | `wheel.stepPercent` | `2` | Volume change per notch |
 | `wheel.mode` | `"native"` | `"native"` shows the Windows volume flyout; `"api"` shows TaskbarKit's own popup |

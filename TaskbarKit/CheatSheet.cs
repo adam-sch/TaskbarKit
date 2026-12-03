@@ -30,6 +30,7 @@ internal static class CheatSheet
     public static readonly Color MixerHue = Color.FromArgb(0xab, 0x8d, 0xff);
     public static readonly Color MicHue = Color.FromArgb(0xf5, 0xc2, 0x4c);
     public static readonly Color MediaHue = Color.FromArgb(0xe0, 0x7b, 0xd0);
+    public static readonly Color AppsHue = Color.FromArgb(0x8f, 0xd1, 0x6a);
 
     private static readonly Token Plus = new("+", TokenKind.Separator);
     private static readonly Token Or = new("/", TokenKind.Separator);
@@ -69,6 +70,12 @@ internal static class CheatSheet
             media.Add(new("panel, playing", [Mouse("Middle-click"), Then, new("play / pause", TokenKind.Text)]));
         }
 
+        var apps = new List<SheetRow>();
+        if (config.Wheel.Enabled && config.AppVolume)
+            apps.Add(new("app's button", [Mouse("Scroll"), Then, new("its volume", TokenKind.Text)]));
+        if (config.MiddleClickClose)
+            apps.Add(new("app's button", [Mouse("Middle-click"), Then, new("close", TokenKind.Text)]));
+
         var mixer = new List<SheetRow>();
         foreach (var combo in Combos(config.MixerHotkeys, ref usesEither))
             mixer.Add(new("anywhere", combo));
@@ -84,6 +91,7 @@ internal static class CheatSheet
             new("Microphone mute", MicHue, mic.ToArray()),
             new("Volume mixer", MixerHue, mixer.ToArray()),
             new("Media", MediaHue, media.ToArray()),
+            new("Apps", AppsHue, apps.ToArray()),
         };
         sections.RemoveAll(section => section.Rows.Length == 0);
 

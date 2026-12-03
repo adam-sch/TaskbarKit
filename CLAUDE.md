@@ -70,7 +70,8 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `Audio.cs`, `Switcher.cs` | Audio devices, volume and mute, the device swap |
 | `MouseHook.cs`, `Keyboard.cs` | Wheel and middle-click handling, the held-Alt watch for the cheat sheet, hotkey parsing, key state |
 | `CheatSheet.cs` | The cheat sheet: its content built from the settings, its drawing, its popup window |
-| `TaskbarLayout.cs` | Works out which parts of the taskbar are empty |
+| `TaskbarLayout.cs` | Works out which parts of the taskbar are empty, and which app button is where |
+| `AppMatch.cs` | Finds a taskbar button's windows and audio sessions |
 | `TaskbarPanel.cs` | The panel window that sits on the taskbar |
 | `PanelRenderer.cs` | Draws the clock, weather and status parts into the panel |
 | `SystemMeters.cs` | CPU, memory and network figures for the panel |
@@ -117,8 +118,9 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 - **Pause** mutes and unmutes the default microphone and the default one for calls. A red mic shows at the left of the panel while it is muted; the state is read once a second, so muting from elsewhere shows too.
 - **Keep this PC awake** in the tray menu (`"keepAwake"`) holds off sleep and the screen turning off.
 - **Modifier + Backspace**, or **modifier + middle-click on the taskbar**, opens the classic volume mixer.
-- **Wheel over the taskbar** changes the volume.
-- **Middle-click on empty taskbar space** mutes.
+- **Wheel over the taskbar** changes the volume. Over the button of an app that is playing sound it changes that app's volume instead (`appVolume`).
+- **Middle-click on empty taskbar space** mutes. On a running app's button it closes all that button's windows with `SC_CLOSE` (`middleClickClose`); on a pinned app that isn't running it is left alone, so Windows starts the app. "Running" comes from the button's name ("- 2 running windows"), which is English-only, so other languages leave middle-click alone.
+- **Matching a button to an app** (`AppMatch.cs`): the button's UIA `AutomationId` is "Appid: <id>". Windows match by their own app ID property, the process's packaged app ID, the exe path (for ids like "{known folder GUID}\path\app.exe"), or the exe's version-info name equal to the button's name; File Explorer is matched by window class. Audio sessions also match by exe path or a name that starts alike, since sound often comes from a helper process. `--taskbar-scan` prints what each button matches.
 - **Left Ctrl + wheel or middle-click anywhere** changes the volume or mutes. This key is provisional; the user wants to come back to it.
 - **Holding Alt on its own over empty taskbar space** for 0.3 s shows a cheat sheet of every control, built from `config.json`. It closes when Alt is released or another key is pressed, so Alt+Tab and other shortcuts are left alone. While it is open, the app presses an unassigned key (0xE8) so the app in front does not open its menu when Alt is released. The keyboard hook only watches and is only installed while the cursor is over the taskbar. `"cheatSheet": false` turns it off.
 - **Panel interaction.** The panel window ignores the mouse; the mouse hook does the work using the screen rectangles the panel publishes (`TaskbarPanel.Hotspots`). Scrolling over what's playing skips a track (one per gesture), a plain middle-click on it plays or pauses, and resting on the weather for 0.45 s opens the forecast card (`CardPopup`, shared with the cheat sheet).

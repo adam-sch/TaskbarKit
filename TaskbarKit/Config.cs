@@ -110,6 +110,12 @@ internal sealed class AppConfig
     /// <summary>Middle-clicking empty taskbar space toggles mute.</summary>
     public bool MiddleClickMute { get; set; } = true;
 
+    /// <summary>Scrolling over the button of an app that is playing sound changes that app's volume.</summary>
+    public bool AppVolume { get; set; } = true;
+
+    /// <summary>Middle-clicking a running app's taskbar button closes its windows.</summary>
+    public bool MiddleClickClose { get; set; } = true;
+
     /// <summary>Holding Alt on its own over empty taskbar space shows a cheat sheet of these controls.</summary>
     public bool CheatSheet { get; set; } = true;
 

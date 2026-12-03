@@ -17,6 +17,8 @@ internal static unsafe class Native
     public const int WM_MOUSEWHEEL = 0x020A;
     public const int WM_HOTKEY = 0x0312;
     public const int WM_APPCOMMAND = 0x0319;
+    public const uint WM_SYSCOMMAND = 0x0112;
+    public const nuint SC_CLOSE = 0xF060;
     public const int WM_APP = 0x8000;
     public const uint GA_ROOT = 2;
 
