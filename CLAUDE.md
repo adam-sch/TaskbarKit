@@ -72,7 +72,8 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `CheatSheet.cs` | The cheat sheet: its content built from the settings, its drawing, its popup window |
 | `TaskbarLayout.cs` | Works out which parts of the taskbar are empty |
 | `TaskbarPanel.cs` | The panel window that sits on the taskbar |
-| `PanelRenderer.cs` | Draws the clock and weather into the panel |
+| `PanelRenderer.cs` | Draws the clock, weather and status parts into the panel |
+| `SystemMeters.cs` | CPU, memory and network figures for the panel |
 | `Weather.cs`, `WeatherIcons.cs` | Open-Meteo readings, place lookup, weather icons |
 | `Glyphs.cs`, `OsdForm.cs` | Tray and popup icons, the on-screen popup |
 | `Native.cs` | Windows API declarations |
@@ -116,7 +117,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 - **Middle-click on empty taskbar space** mutes.
 - **Left Ctrl + wheel or middle-click anywhere** changes the volume or mutes. This key is provisional; the user wants to come back to it.
 - **Holding Alt on its own over empty taskbar space** for 0.3 s shows a cheat sheet of every control, built from `config.json`. It closes when Alt is released or another key is pressed, so Alt+Tab and other shortcuts are left alone. While it is open, the app presses an unassigned key (0xE8) so the app in front does not open its menu when Alt is released. The keyboard hook only watches and is only installed while the cursor is over the taskbar. `"cheatSheet": false` turns it off.
-- **The panel** shows the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
+- **The panel** shows, left to right: a red mic when muted, CPU and RAM use over network speed (`panel.showMeters`), the output device icon and volume (`panel.showVolume`), the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. Status parts are read once a second (`RefreshStatus` in `TrayApp.cs`, `SystemMeters.cs`). It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
 
 ## Per-account setup
 

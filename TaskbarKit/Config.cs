@@ -34,6 +34,12 @@ internal sealed class PanelConfig
 
     /// <summary>Size of everything in the panel. 1 is the designed size, 1.2 is a fifth larger.</summary>
     public double Scale { get; set; } = 1.0;
+
+    /// <summary>Show the output device and its volume.</summary>
+    public bool ShowVolume { get; set; } = true;
+
+    /// <summary>Show CPU and memory use and network speed.</summary>
+    public bool ShowMeters { get; set; } = true;
 }
 
 internal sealed class WeatherConfig

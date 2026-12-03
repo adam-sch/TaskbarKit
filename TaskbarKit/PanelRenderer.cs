@@ -8,8 +8,12 @@ namespace TaskbarKit;
 /// <summary>The weather half of the panel, already turned into the text it shows.</summary>
 internal sealed record WeatherView(WeatherKind Kind, bool IsDay, string Temperature, string Low, string High, float Position);
 
-/// <summary>State from the rest of the app that the panel shows next to the clock.</summary>
-internal sealed record PanelStatus(bool MicMuted)
+/// <summary>
+/// State from the rest of the app that the panel shows next to the clock: a
+/// muted microphone, the output device and its volume ("38%" or "Muted"), and
+/// the system meter. Null parts are left out.
+/// </summary>
+internal sealed record PanelStatus(bool MicMuted, string? AudioGlyph = null, string? Volume = null, MeterView? Meters = null)
 {
     public static readonly PanelStatus None = new(false);
 }
@@ -108,11 +112,31 @@ internal static class PanelRenderer
             items.Add(new Item(Measure(text, font), (g, x) => DrawText(g, text, font, color, x, baseline, format)));
         }
 
-        void Stack(string top, string bottom)
+        // Text that changes often takes the width of its widest form, so the
+        // panel doesn't shift about as the figures change.
+        void FixedText(string text, string widest, Font font, Color color)
+        {
+            float baseline = centre + CapHeight * font.Size / 2f;
+            items.Add(new Item(Math.Max(Measure(text, font), Measure(widest, font)), (g, x) => DrawText(g, text, font, color, x, baseline, format)));
+        }
+
+        void Glyph(string glyph, float dips, Color color)
+        {
+            int size = Math.Max(8, (int)MathF.Round(dips * scale));
+            items.Add(new Item(size, (g, x) =>
+                Glyphs.Draw(g, glyph, new RectangleF(MathF.Round(x), MathF.Round(centre - size / 2f), size, size), color)));
+        }
+
+        void Stack(string top, string bottom, string? widestTop = null, string? widestBottom = null)
         {
             float lineGap = 13f * scale;
             float first = centre - (lineGap - CapHeight * small.Size) / 2f;
-            items.Add(new Item(Math.Max(Measure(top, small), Measure(bottom, small)), (g, x) =>
+            float width = Math.Max(Measure(top, small), Measure(bottom, small));
+            if (widestTop != null)
+                width = Math.Max(width, Measure(widestTop, small));
+            if (widestBottom != null)
+                width = Math.Max(width, Measure(widestBottom, small));
+            items.Add(new Item(width, (g, x) =>
             {
                 DrawText(g, top, small, soft, x, first, format);
                 DrawText(g, bottom, small, softer, x, first + lineGap, format);
@@ -162,12 +186,30 @@ internal static class PanelRenderer
             }));
         }
 
+        var status = content.Status;
+
         // A muted microphone leads the panel, in red, so it is hard to miss.
-        if (content.Status.MicMuted)
+        if (status.MicMuted)
         {
-            int size = Math.Max(8, (int)MathF.Round(18f * scale));
-            items.Add(new Item(size, (g, x) =>
-                Glyphs.Draw(g, Glyphs.MicrophoneOff, new RectangleF(MathF.Round(x), MathF.Round(centre - size / 2f), size, size), MicMutedRed)));
+            Glyph(Glyphs.MicrophoneOff, 18f, MicMutedRed);
+            Gap(12);
+        }
+
+        if (status.Meters is { } meters)
+        {
+            Stack(meters.Load, meters.Network, SystemMeters.Widest.Load, SystemMeters.Widest.Network);
+            Gap(12);
+            Divider();
+            Gap(12);
+        }
+
+        if (status.AudioGlyph != null && status.Volume != null)
+        {
+            Glyph(status.AudioGlyph, 16f, soft);
+            Gap(6);
+            FixedText(status.Volume, "Muted", small, soft);
+            Gap(12);
+            Divider();
             Gap(12);
         }
 

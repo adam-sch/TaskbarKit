@@ -5,7 +5,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 - **Swap the audio output** between two or more devices with a hotkey or a click on the tray icon.
 - **Mute the microphone** with one key, with a red indicator on the taskbar while it's muted.
 - **Scroll over the taskbar** to change the volume; **middle-click** empty taskbar space to mute.
-- **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range.
+- **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range. Optionally also the output device and volume, and CPU, memory and network use.
 - **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
 
 It runs as its own program and does not inject anything into Explorer, so Windows updates that change the taskbar don't break it.
@@ -51,6 +51,8 @@ These are the defaults. All of them can be changed in `config.json`.
 |---|---|---|
 | `panel.enabled` | `true` | Show the clock and weather on the taskbar |
 | `panel.scale` | `1.0` | Size of the panel |
+| `panel.showVolume` | `true` | Show the output device and its volume on the panel |
+| `panel.showMeters` | `true` | Show CPU and memory use and network speed on the panel |
 | `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
 | `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
 | `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu |

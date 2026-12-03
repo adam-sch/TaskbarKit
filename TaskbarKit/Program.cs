@@ -273,10 +273,15 @@ internal static class Cli
         Color lightTaskbar = Color.FromArgb(238, 238, 238);
         var none = PanelStatus.None;
         var micMuted = none with { MicMuted = true };
+        var everything = new PanelStatus(true, Glyphs.Headphones, "38%", new MeterView("CPU 7%  RAM 41%", "↓ 1.2M  ↑ 64K"));
+        var speakers = new PanelStatus(false, Glyphs.Speakers, "100%", new MeterView("CPU 100%  RAM 93%", "↓ 48M  ↑ 2.5M"));
+        var muted = new PanelStatus(false, Glyphs.Mute, "Muted", null);
 
         PanelContent[] samples =
         [
-            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Clear, false, "52°", "41°", "58°", 0.65f), none),
+            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Clear, false, "52°", "41°", "58°", 0.65f), everything),
+            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Rain, false, "48°", "41°", "58°", 0.4f), speakers),
+            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Cloudy, true, "50°", "41°", "58°", 0.5f), muted),
             new("9:05", "AM", "Wednesday", "Sep 23", new WeatherView(WeatherKind.PartlyCloudy, true, "71°", "58°", "84°", 0.5f), micMuted),
             new("12:30", "PM", "Friday", "Jan 8", new WeatherView(WeatherKind.Snow, true, "−4°", "−11°", "3°", 0f), none),
             new("3:17", "PM", "Tuesday", "Dec 1", new WeatherView(WeatherKind.Thunder, true, "104°", "88°", "104°", 1f), none),

@@ -95,7 +95,8 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _configDebounce;
     private readonly System.Windows.Forms.Timer _mixerWait;
     private readonly System.Windows.Forms.Timer _mixerPlace;
-    private readonly System.Windows.Forms.Timer _micWatch;
+    private readonly System.Windows.Forms.Timer _statusWatch;
+    private readonly SystemMeters _meters = new();
     private readonly List<RegisteredHotkey> _hotkeys = new();
 
     private Process? _mixerProcess;
@@ -148,10 +149,11 @@ internal sealed class TrayApp : ApplicationContext
         _mixerPlace = new System.Windows.Forms.Timer { Interval = 30 };
         _mixerPlace.Tick += (_, _) => OnMixerPlaceTick();
 
-        // The microphone can also be muted from Windows, a headset button or an
-        // app, so its state is read once a second rather than only after the hotkey.
-        _micWatch = new System.Windows.Forms.Timer { Interval = 1000 };
-        _micWatch.Tick += (_, _) => RefreshMicState();
+        // The microphone and volume also change from Windows, headset buttons and
+        // other apps, so the panel's status is read once a second, along with
+        // the system meter, rather than only after TaskbarKit changes something.
+        _statusWatch = new System.Windows.Forms.Timer { Interval = 1000 };
+        _statusWatch.Tick += (_, _) => RefreshStatus(sampleMeters: true);
 
         _window.TaskbarWheel += OnTaskbarWheel;
         _window.TaskbarMiddleClick += ToggleMute;
@@ -189,8 +191,8 @@ internal sealed class TrayApp : ApplicationContext
         _weather.Changed += () => _panel.Weather = _weather.Current;
         ApplyPanelSettings();
         _panel.Start();
-        RefreshMicState();
-        _micWatch.Start();
+        RefreshStatus(sampleMeters: true);
+        _statusWatch.Start();
 
         _watcher = new FileSystemWatcher(Path.GetDirectoryName(ConfigStore.FilePath)!, Path.GetFileName(ConfigStore.FilePath))
         {
@@ -513,6 +515,7 @@ internal sealed class TrayApp : ApplicationContext
 
         SetTrayIcon(glyph);
         _tray.Text = text.Length > 120 ? text[..120] : text;
+        RefreshStatus();
     }
 
     private void SetTrayIcon(string glyph)
@@ -611,6 +614,24 @@ internal sealed class TrayApp : ApplicationContext
             SaveConfig();
         };
         _menu.Items.Add(panel);
+
+        if (_config.Panel.Enabled)
+        {
+            AddPanelOption("Volume and output device on the panel", () => _config.Panel.ShowVolume, on => _config.Panel.ShowVolume = on);
+            AddPanelOption("CPU, memory and network on the panel", () => _config.Panel.ShowMeters, on => _config.Panel.ShowMeters = on);
+        }
+
+        void AddPanelOption(string text, Func<bool> get, Action<bool> set)
+        {
+            var option = new ToolStripMenuItem(text) { Checked = get(), Padding = new Padding(16, 0, 0, 0) };
+            option.Click += (_, _) =>
+            {
+                set(!get());
+                SaveConfig();
+                RefreshStatus();
+            };
+            _menu.Items.Add(option);
+        }
 
         if (_config.Panel.Enabled)
             _menu.Items.Add(new ToolStripMenuItem(_weather.Status) { Enabled = false });
@@ -777,27 +798,43 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         _osd.ShowMessage(muted ? Glyphs.Microphone : Glyphs.MicrophoneOff, muted ? "Microphone on" : "Microphone muted");
-        RefreshMicState();
+        RefreshStatus();
     }
 
-    private void RefreshMicState()
+    /// <summary>
+    /// Reads what the panel shows besides the clock and weather: the
+    /// microphone, the output device and volume, and the system meter.
+    /// </summary>
+    private void RefreshStatus(bool sampleMeters = false)
     {
-        bool? muted;
         try
         {
-            muted = _audio.GetMicMute();
+            _micMuted = _audio.GetMicMute();
+
+            string? glyph = null;
+            string? volume = null;
+            if (_config.Panel.ShowVolume && _audio.GetDefaultOutput() is { } output && _audio.GetVolume() is float level)
+            {
+                var active = _audio.GetActiveOutputs();
+                bool muted = _audio.GetMute() == true;
+                glyph = muted ? Glyphs.Mute
+                    : Switcher.IsHeadphones(Switcher.FindRef(_config, output, active), output.Name) ? Glyphs.Headphones
+                    : Glyphs.Speakers;
+                volume = muted ? "Muted" : $"{MathF.Round(level * 100f):0}%";
+            }
+
+            var meters = _panel.Status.Meters;
+            if (!_config.Panel.ShowMeters)
+                meters = null;
+            else if (sampleMeters)
+                meters = _meters.Sample() ?? meters;
+
+            _panel.Status = new PanelStatus(_micMuted == true, glyph, volume, meters);
         }
         catch (Exception ex)
         {
-            Log.Error("Reading the microphone", ex);
-            muted = null;
+            Log.Error("Reading the panel status", ex);
         }
-
-        if (muted == _micMuted)
-            return;
-
-        _micMuted = muted;
-        _panel.Status = _panel.Status with { MicMuted = muted == true };
     }
 
     private void SendAppCommand(int command)
@@ -966,7 +1003,7 @@ internal sealed class TrayApp : ApplicationContext
             _configDebounce.Dispose();
             _mixerWait.Dispose();
             _mixerPlace.Dispose();
-            _micWatch.Dispose();
+            _statusWatch.Dispose();
             _mixerProcess?.Dispose();
             _audio.Dispose();
             _osd.Dispose();
