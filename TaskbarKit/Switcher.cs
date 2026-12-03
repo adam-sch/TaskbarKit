@@ -5,7 +5,7 @@ internal readonly record struct SwapResult(bool Ok, string Message, AudioDevice?
 /// <summary>Device matching and the swap itself, shared by the tray app and the command line.</summary>
 internal static class Switcher
 {
-    /// <summary>"HEADPHONES (2- ODAC-revB USB DAC)" becomes "HEADPHONES".</summary>
+    /// <summary>"Headphones (2- USB Audio DAC)" becomes "Headphones".</summary>
     public static string ShortName(string name)
     {
         int cut = name.IndexOf(" (", StringComparison.Ordinal);
