@@ -222,7 +222,7 @@ internal static class ConfigStore
 internal static class Log
 {
     private static readonly object Gate = new();
-    private static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "taskbarkit.log");
+    public static readonly string FilePath = Path.Combine(AppContext.BaseDirectory, "taskbarkit.log");
 
     public static void Error(string context, Exception? ex) => Write($"{context}: {ex}");
 

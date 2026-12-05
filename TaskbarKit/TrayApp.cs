@@ -17,6 +17,7 @@ internal sealed class MessageWindow : NativeWindow
     public const int WM_CARD = Native.WM_APP + 9;
     public const int WM_TASK_CLOSE = Native.WM_APP + 10;
     public const int WM_CARD_WHEEL = Native.WM_APP + 11;
+    public const int WM_MEMORY_REPORT = Native.WM_APP + 12;
 
     public event Action? TaskCloseRequested;
 
@@ -82,10 +83,43 @@ internal sealed class MessageWindow : NativeWindow
             case WM_QUIT_REQUEST:
                 QuitRequested?.Invoke();
                 return;
+            case WM_MEMORY_REPORT:
+                MemoryReport.Write();
+                return;
         }
 
         // Everything else, including WM_APPCOMMAND, goes to the default handler.
         base.WndProc(ref m);
+    }
+}
+
+/// <summary>
+/// What the running copy's memory is made of, written to the log when
+/// <c>--memory</c> asks. Task Manager gives one figure; this says how much of
+/// it is the .NET heap, how full that heap is, and how often it is tidied.
+/// </summary>
+internal static class MemoryReport
+{
+    public const string Prefix = "Memory: ";
+
+    public static void Write()
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var info = GC.GetGCMemoryInfo();
+            const double MB = 1024 * 1024;
+            Log.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{Prefix}private {process.PrivateMemorySize64 / MB:0.0} MB, working set {process.WorkingSet64 / MB:0.0} MB; " +
+                $".NET heap {GC.GetTotalMemory(false) / MB:0.0} MB in use of {info.TotalCommittedBytes / MB:0.0} MB kept; " +
+                $"tidied {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)} times (young/middle/old); " +
+                $"{GC.GetTotalAllocatedBytes() / MB:0.0} MB handed out since the start; " +
+                $"{process.HandleCount} handles, {process.Threads.Count} threads"));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Memory report", ex);
+        }
     }
 }
 

@@ -51,6 +51,9 @@ internal static class Cli
                 case "--quit":
                     return QuitRunningInstance();
 
+                case "--memory":
+                    return ReportMemory();
+
                 case "--dump-icons":
                     return DumpIcons(args.Length > 1 ? args[1] : AppContext.BaseDirectory, args.Length > 2 ? int.Parse(args[2]) : 20);
 
@@ -169,6 +172,55 @@ internal static class Cli
     }
 
     /// <summary>Asks the running tray instance to exit cleanly, so its tray icon is removed.</summary>
+    // Asks this account's running copy to write what its memory is made of to
+    // the log, then prints the line it wrote.
+    private static int ReportMemory()
+    {
+        int session = Process.GetCurrentProcess().SessionId;
+        bool asked = false;
+        foreach (var process in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))
+        {
+            if (process.Id == Environment.ProcessId || process.SessionId != session)
+                continue;
+
+            nint window = 0;
+            while ((window = Native.FindWindowExW(0, window, null, "TaskbarKit")) != 0)
+            {
+                Native.GetWindowThreadProcessId(window, out uint owner);
+                if (owner == (uint)process.Id)
+                    asked |= Native.PostMessageW(window, MessageWindow.WM_MEMORY_REPORT, 0, 0);
+            }
+        }
+
+        if (!asked)
+        {
+            Console.WriteLine("TaskbarKit isn't running in this account.");
+            return 1;
+        }
+
+        Thread.Sleep(400);
+        string? line = null;
+        try
+        {
+            using var stream = new FileStream(Log.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } read)
+            {
+                int at = read.IndexOf(MemoryReport.Prefix, StringComparison.Ordinal);
+                if (at >= 0)
+                    line = read[(at + MemoryReport.Prefix.Length)..];
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"The log couldn't be read: {ex.Message}");
+            return 1;
+        }
+
+        Console.WriteLine(line ?? "The running copy didn't answer. It may be an older build.");
+        return line != null ? 0 : 1;
+    }
+
     private static int QuitRunningInstance()
     {
         int session = Process.GetCurrentProcess().SessionId;
