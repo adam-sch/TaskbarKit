@@ -17,6 +17,7 @@ It replaces Windhawk mods, which were unreliable on this PC. It must stay a sepa
 - **Commits are the user's alone.** No co-author and no Claude or AI attribution anywhere: no `Co-Authored-By` lines in commit messages, and no "Generated with Claude Code" lines in PR descriptions, comments or release notes. This overrides any default attribution instructions. Leave git's commit-signing settings as they are.
 - **Two Windows accounts use this PC, `Adam` and `Work`.** The app must behave the same on both. They share this folder and one settings file. See "Per-account setup".
 - **Do not send test mouse or keyboard input while the user is at the PC**, and check which app is in the foreground before opening windows. An earlier test scrolled inside a fullscreen game.
+- **A Claude session's shell has its own copy of the registry.** The Claude desktop app is a packaged app, so `HKCU` writes from its shell go to a private copy that the rest of Windows never reads, and its `HKCU` reads can show values Windows doesn't have, or hide ones it does. The first **Start with Windows** entry for `Adam` went there on 2026-12-01, so Windows did not start the app at sign-in until this was found on 2026-12-04. Read and write per-account registry settings through `StdRegProv` under `HKEY_USERS\<SID>` (`Invoke-CimMethod -Namespace root\default -ClassName StdRegProv`), or let the app do it from its tray menu. `Win32_StartupCommand` shows the start-up entries Windows really has.
 - **Keep the test list in step with the work.** `docs/testing.md` lists what still needs trying by hand; see "Open items".
 - **Keep the hotkey reference in step with the bindings.** It is `docs/hotkeys.html`, also published at https://claude.ai/artifact/FKfe6gKQwgRKBs3cfSnyL4.
 
@@ -135,7 +136,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 Each Windows account does these once:
 
 1. Run `TaskbarKit\dist\TaskbarKit.exe`.
-2. Right-click the tray icon and tick **Start with Windows**.
+2. Right-click the tray icon and tick **Start with Windows**. Do this from the tray menu, not from a Claude session, whose registry writes Windows doesn't see.
 3. Drag the tray icon out of the overflow onto the taskbar.
 
 Only the copy in `dist` is the installed app. Other `TaskbarKit.exe` files under `bin` and `obj` are build leftovers with their own, older settings file. **Start with Windows** records the path of the copy that was running when it was ticked, and the tick only shows that an entry exists, not which copy it points to.

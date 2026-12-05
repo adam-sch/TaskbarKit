@@ -53,6 +53,7 @@ Each item says what to do, then what should happen.
 ## General
 
 - [ ] **Keep awake.** Tick **Keep this PC awake** and leave the PC past its sleep and screen-off times. → It stays awake and the screen stays on. Untick it and they work again.
+- [ ] **Starts at sign-in on `Adam`.** Sign out of `Adam` and back in. → The tray icon and the panel appear within a minute. The start-up entry only reached the right place on 2026-12-04 (see **Problems found**), so this has never been seen working on `Adam`.
 
 ## Installs and updates
 
@@ -69,4 +70,4 @@ Each item says what to do, then what should happen.
 
 ## Problems found
 
-Nothing yet.
+- **2026-12-04: the app didn't start when `Adam` signed in.** Fixed the same day. Its **Start with Windows** entry had been written from a Claude session on 2026-12-01, which put it in the Claude app's private copy of the registry, so Windows never saw it and never tried to start the app. The entry is now in the real registry, written through `StdRegProv`. Started by hand, the app ran normally. A Windows error message seen around the same time was not captured, and the event logs hold no crash record for the app; it is unexplained.
