@@ -112,13 +112,64 @@ internal static class MemoryReport
             Log.Write(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"{Prefix}private {process.PrivateMemorySize64 / MB:0.0} MB, working set {process.WorkingSet64 / MB:0.0} MB; " +
                 $".NET heap {GC.GetTotalMemory(false) / MB:0.0} MB in use of {info.TotalCommittedBytes / MB:0.0} MB kept; " +
-                $"tidied {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)} times (young/middle/old); " +
+                $"tidied {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)} times (young/middle/old), " +
+                $"{MemoryTidy.Count} of them asked for, longest {MemoryTidy.LongestMs:0.00} ms, last {MemoryTidy.LastMs:0.00} ms; " +
                 $"{GC.GetTotalAllocatedBytes() / MB:0.0} MB handed out since the start; " +
                 $"{process.HandleCount} handles, {process.Threads.Count} threads"));
         }
         catch (Exception ex)
         {
             Log.Error("Memory report", ex);
+        }
+    }
+}
+
+/// <summary>
+/// Tidies the app's memory in small, regular steps.
+///
+/// Left alone, the runtime tidies when its young generation is full, and it
+/// sizes that from the processor's cache: about 48 MB on a PC with a large
+/// one. This app makes so little garbage that filling it takes hours, and
+/// until then the garbage stays, along with every handle it holds on other
+/// processes. So the app asks for a small tidy each time a few megabytes
+/// have been handed out. That takes a fraction of a millisecond on a heap
+/// this size, where one tidy of 48 MB would not.
+/// </summary>
+internal static class MemoryTidy
+{
+    private const long EveryBytes = 4 * 1024 * 1024;
+
+    // Every so often the old generation too, alongside the app rather than
+    // by stopping it, so what lived a while and then died doesn't build up.
+    private const int FullEvery = 16;
+
+    private static long _tidiedAt;
+
+    public static int Count { get; private set; }
+    public static double LongestMs { get; private set; }
+    public static double LastMs { get; private set; }
+
+    /// <summary>Called once a second on the UI thread. Nearly always only reads a counter.</summary>
+    public static void Tick()
+    {
+        long handedOut = GC.GetTotalAllocatedBytes(false);
+        if (handedOut - _tidiedAt < EveryBytes)
+            return;
+
+        _tidiedAt = handedOut;
+        try
+        {
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            GC.Collect(1, GCCollectionMode.Forced, blocking: true);
+            LastMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            LongestMs = Math.Max(LongestMs, LastMs);
+
+            if (++Count % FullEvery == 0)
+                GC.Collect(2, GCCollectionMode.Forced, blocking: false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Tidying memory", ex);
         }
     }
 }
@@ -214,7 +265,11 @@ internal sealed class TrayApp : ApplicationContext
         // The meter is left alone while the panel is hidden, under a full-screen
         // app for one; the microphone state is still wanted for the tray menu.
         _statusWatch = new System.Windows.Forms.Timer { Interval = 1000 };
-        _statusWatch.Tick += (_, _) => RefreshStatus(sampleMeters: _panel is { Showing: true });
+        _statusWatch.Tick += (_, _) =>
+        {
+            RefreshStatus(sampleMeters: _panel is { Showing: true });
+            MemoryTidy.Tick();
+        };
 
         _window.TaskbarWheel += OnTaskbarWheel;
         _window.TaskbarMiddleClick += ToggleMute;
