@@ -76,6 +76,9 @@ internal static class Cli
                     return 0;
                 }
 
+                case "--top":
+                    return ShowTop(args.Length > 1 ? int.Parse(args[1]) : 5);
+
                 case "--dump-settings":
                     return DumpSettings(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
 
@@ -241,6 +244,81 @@ internal static class Cli
 
         return 0;
     }
+
+    /// <summary>
+    /// Prints the CPU load, each core, and the heaviest apps by CPU and by
+    /// memory once a second, then what a sample costs when taken back to back.
+    /// For checking the figures against Task Manager.
+    /// </summary>
+    private static int ShowTop(int seconds)
+    {
+        const int rows = 8;
+        const int runs = 300;
+        var sampler = new ProcessSampler();
+        sampler.Sample(rows);
+
+        for (int second = 0; second < seconds; second++)
+        {
+            Thread.Sleep(1000);
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            long started = Stopwatch.GetTimestamp();
+            var now = sampler.Sample(rows);
+            double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            if (now == null)
+            {
+                Console.WriteLine("Windows gave no process list");
+                return 1;
+            }
+
+            Console.WriteLine(FormattableString.Invariant(
+                $"CPU {now.CpuPercent:0.0}%   memory {Size(now.MemoryUsedBytes)} of {Size(now.MemoryTotalBytes)}   {now.ProcessCount} processes, {now.ThreadCount} threads, {now.HandleCount} handles   (sample: {ms:0.000} ms, {bytes} bytes)"));
+            Console.WriteLine("cores " + string.Join(" ", now.CoreLoads.Select(load => $"{Math.Round(load * 100),3:0}")));
+            Console.WriteLine($"{"by CPU",-50}by memory");
+            for (int i = 0; i < Math.Max(now.TopCpu.Length, now.TopMemory.Length); i++)
+                Console.WriteLine($"{TopRow(now.TopCpu, i),-50}{TopRow(now.TopMemory, i)}");
+            Console.WriteLine();
+        }
+
+        double slowest = 0;
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        long began = Stopwatch.GetTimestamp();
+        for (int i = 0; i < runs; i++)
+        {
+            long started = Stopwatch.GetTimestamp();
+            if (sampler.Sample(rows) == null)
+            {
+                Console.WriteLine("Windows gave no process list");
+                return 1;
+            }
+
+            slowest = Math.Max(slowest, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+
+        double each = Stopwatch.GetElapsedTime(began).TotalMilliseconds / runs;
+        allocated = (GC.GetAllocatedBytesForCurrentThread() - allocated) / runs;
+        Console.WriteLine(FormattableString.Invariant(
+            $"{runs} samples back to back: {each:0.000} ms and {allocated} bytes each, slowest {slowest:0.000} ms"));
+        return 0;
+    }
+
+    // "chrome (31)                 2.4%    3.21 GB"
+    private static string TopRow(ProcessLoad[] list, int row)
+    {
+        if (row >= list.Length)
+            return "";
+
+        var app = list[row];
+        string name = app.Count > 1 ? $"{app.Name} ({app.Count})" : app.Name;
+        if (name.Length > 26)
+            name = name[..26];
+
+        return FormattableString.Invariant($"{name,-26} {app.CpuPercent,5:0.0}%  {Size(app.MemoryBytes),10}");
+    }
+
+    private static string Size(long bytes) => bytes >= 1L << 30
+        ? FormattableString.Invariant($"{bytes / (double)(1L << 30):0.00} GB")
+        : FormattableString.Invariant($"{bytes / (double)(1L << 20):0.0} MB");
 
     /// <summary>
     /// Prints one weather reading, for the place given or else the configured
