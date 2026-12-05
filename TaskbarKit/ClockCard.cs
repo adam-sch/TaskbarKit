@@ -1,0 +1,201 @@
+using System.Globalization;
+
+namespace TaskbarKit;
+
+/// <summary>
+/// The card under the panel's clock: the time with seconds, the date in full,
+/// and a month calendar with week numbers. The wheel over the calendar, or the
+/// arrows, move it a month at a time.
+/// </summary>
+internal sealed class ClockCard : Card
+{
+    private int _monthOffset;
+    private string _drawnAt = "";
+
+    // Checked four times a second so the seconds turn over on time; the card
+    // is only drawn again when the second has changed.
+    public override int RefreshMs => 250;
+
+    public override void Opened() => _monthOffset = 0;
+
+    public override bool Tick() => Stamp(DateTime.Now) != _drawnAt;
+
+    public override CardImage Render(float scale)
+    {
+        var now = DateTime.Now;
+        _drawnAt = Stamp(now);
+        return Draw(now, _monthOffset, scale, offset => _monthOffset = Math.Clamp(offset, -1200, 1200));
+    }
+
+    private static string Stamp(DateTime now) => now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+
+    /// <param name="monthOffset">How many months the calendar is turned from the present one.</param>
+    /// <param name="turn">Called with a new offset when the calendar is turned. Null for a picture that answers nothing.</param>
+    public static CardImage Draw(DateTime now, int monthOffset, float scale, Action<int>? turn)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        var format = culture.DateTimeFormat;
+        using var fonts = new CardFonts(scale);
+
+        int pad = fonts.Px(14);
+        int cell = fonts.Px(30);
+        int weekColumn = fonts.Px(26);
+        int row = fonts.Px(26);
+        int width = pad * 2 + weekColumn + cell * 7;
+
+        using var c = new CardCanvas(width, fonts.Px(420), fonts);
+        int y = pad;
+
+        // The time. The AM or PM sits where the widest time would end, so it
+        // stays put as the digits change.
+        bool twelveHour = now.ToString("tt", culture).Length > 0;
+        string time = now.ToString(twelveHour ? "h:mm:ss" : "H:mm:ss", culture);
+        c.Text(time, fonts.Large, pad, y, Theme.Ink);
+        if (twelveHour)
+        {
+            string widest = string.Concat(time.Select(ch => char.IsDigit(ch) ? '0' : ch));
+            int after = pad + Math.Max(CardFonts.Width(time, fonts.Large), CardFonts.Width(widest, fonts.Large)) + fonts.Px(6);
+            int drop = fonts.LineHeight(fonts.Large) - fonts.LineHeight(fonts.Body) - fonts.Px(4);
+            c.Text(now.ToString("tt", culture), fonts.Body, after, y + drop, Theme.Ink2);
+        }
+
+        string utc = "UTC " + now.ToUniversalTime().ToString(twelveHour ? "h:mm tt" : "H:mm", culture);
+        c.TextRight(utc, fonts.Small, width - pad, y + fonts.Px(5), Theme.Ink3);
+        y += fonts.LineHeight(fonts.Large) + fonts.Px(2);
+
+        c.Text(CardFonts.Fit(now.ToString("D", culture), fonts.Body, width - 2 * pad), fonts.Body, pad, y, Theme.Ink2);
+        y += fonts.LineHeight(fonts.Body) + fonts.Px(3);
+
+        int daysInYear = culture.Calendar.GetDaysInYear(now.Year);
+        string facts = $"Week {WeekOf(now, culture)}  ·  Day {now.DayOfYear} of {daysInYear}";
+        c.Text(facts, fonts.Small, pad, y, Theme.Ink3);
+        y += fonts.LineHeight(fonts.Small) + fonts.Px(10);
+
+        c.Rule(pad, y, width - 2 * pad);
+        y += fonts.Px(8);
+
+        // The month, with arrows to turn it and a way back once it is turned.
+        var month = new DateTime(now.Year, now.Month, 1).AddMonths(monthOffset);
+        int calendarTop = y;
+        c.TextRow(month.ToString("MMMM yyyy", culture), fonts.Strong, pad, y, row, Theme.Ink);
+
+        int button = fonts.Px(24);
+        var next = new Rectangle(width - pad - button, y + (row - button) / 2, button, button);
+        var previous = new Rectangle(next.Left - button - fonts.Px(2), next.Top, button, button);
+        int glyph = fonts.Px(11);
+        c.Glyph(Glyphs.ChevronLeft, Centred(previous, glyph), Theme.Ink2);
+        c.Glyph(Glyphs.ChevronRight, Centred(next, glyph), Theme.Ink2);
+
+        Rectangle today = Rectangle.Empty;
+        if (monthOffset != 0)
+        {
+            int todayWidth = CardFonts.Width("Today", fonts.Small) + fonts.Px(14);
+            today = new Rectangle(previous.Left - todayWidth - fonts.Px(4), next.Top + fonts.Px(1), todayWidth, button - fonts.Px(2));
+            c.Fill(today, Theme.Raised, fonts.Px(5));
+            c.Back = Theme.Raised;
+            c.TextIn("Today", fonts.Small, today, Theme.Ink2);
+            c.Back = Theme.Surface;
+        }
+
+        y += row + fonts.Px(2);
+
+        // Day names, starting on the day the week starts on here.
+        int first = (int)format.FirstDayOfWeek;
+        int gridLeft = pad + weekColumn;
+        for (int i = 0; i < 7; i++)
+        {
+            string name = format.ShortestDayNames[(first + i) % 7];
+            c.TextCentred(name, fonts.Small, gridLeft + i * cell, cell, y, Theme.Ink3);
+        }
+
+        y += fonts.LineHeight(fonts.Small) + fonts.Px(4);
+
+        // Six weeks always, so the card keeps its size from month to month.
+        var day = month.AddDays(-((7 + (int)month.DayOfWeek - first) % 7));
+        int dot = fonts.Px(24);
+        for (int week = 0; week < 6; week++)
+        {
+            c.TextRow(WeekOf(day, culture).ToString(culture), fonts.Small, pad + fonts.Px(2), y, row, Theme.Dim);
+            for (int i = 0; i < 7; i++)
+            {
+                var box = new Rectangle(gridLeft + i * cell, y, cell, row);
+                string number = day.Day.ToString(culture);
+                if (day.Date == now.Date)
+                {
+                    c.Fill(new RectangleF(box.Left + (cell - dot) / 2f, box.Top + (row - dot) / 2f, dot, dot), Theme.Fill, dot / 2f);
+                    c.Back = Theme.Fill;
+                    c.TextIn(number, fonts.Strong, box, Theme.Surface);
+                    c.Back = Theme.Surface;
+                }
+                else
+                {
+                    bool weekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+                    Color ink = day.Month != month.Month ? Theme.Dim : weekend ? Theme.Ink2 : Theme.Ink;
+                    c.TextIn(number, fonts.Body, box, ink);
+                }
+
+                day = day.AddDays(1);
+            }
+
+            y += row;
+        }
+
+        if (turn != null)
+        {
+            // Wheel away from you for earlier months, towards you for later ones.
+            c.Hit(new Rectangle(0, calendarTop, width, y - calendarTop), wheel: notches => turn(monthOffset - notches));
+            c.Hit(previous, () => turn(monthOffset - 1));
+            c.Hit(next, () => turn(monthOffset + 1));
+            if (!today.IsEmpty)
+                c.Hit(today, () => turn(0));
+        }
+
+        return c.Finish(y + pad - fonts.Px(4));
+    }
+
+    private static int WeekOf(DateTime date, CultureInfo culture) =>
+        culture.Calendar.GetWeekOfYear(date, culture.DateTimeFormat.CalendarWeekRule, culture.DateTimeFormat.FirstDayOfWeek);
+
+    private static RectangleF Centred(Rectangle box, int size) =>
+        new(box.Left + (box.Width - size) / 2f, box.Top + (box.Height - size) / 2f, size, size);
+}
+
+/// <summary>
+/// The card under the red microphone, which only shows while the microphone
+/// is muted: what that means, the key that undoes it, and a button that does.
+/// </summary>
+internal sealed class MicCard(Func<string?> hotkey, Action unmute) : Card
+{
+    // Unmuting takes the red microphone off the panel, and the card with it.
+    public override CardImage Render(float scale) => Draw(hotkey(), scale, () =>
+    {
+        unmute();
+        Dismiss?.Invoke();
+    });
+
+    public static CardImage Draw(string? hotkey, float scale, Action? unmute)
+    {
+        using var fonts = new CardFonts(scale);
+        int pad = fonts.Px(14);
+        string note = hotkey != null ? $"{hotkey} turns it back on." : "Apps can't hear you.";
+        int width = pad * 2 + Math.Max(fonts.Px(210), CardFonts.Width(note, fonts.Body));
+
+        using var c = new CardCanvas(width, fonts.Px(160), fonts);
+        int y = pad;
+
+        int icon = fonts.Px(18);
+        int titleHeight = fonts.LineHeight(fonts.Title);
+        c.Glyph(Glyphs.MicrophoneOff, new RectangleF(pad, y + (titleHeight - icon) / 2f, icon, icon), Theme.Alert);
+        c.Text("Microphone muted", fonts.Title, pad + icon + fonts.Px(8), y, Theme.Ink);
+        y += titleHeight + fonts.Px(6);
+
+        c.Text(note, fonts.Body, pad, y, Theme.Ink2);
+        y += fonts.LineHeight(fonts.Body) + fonts.Px(12);
+
+        var button = new Rectangle(pad, y, width - 2 * pad, fonts.Px(28));
+        c.Button("Unmute", button, unmute);
+        y += button.Height;
+
+        return c.Finish(y + pad);
+    }
+}

@@ -25,6 +25,10 @@ internal static class Glyphs
     public const string Next = "";
     public const string Previous = "";
 
+    public const string ChevronLeft = "";
+    public const string ChevronRight = "";
+    public const string Settings = "";
+
     public static readonly string IconFontName = FontExists("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
     public static readonly string TextFontName = FontExists("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
 

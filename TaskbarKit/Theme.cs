@@ -1,0 +1,357 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
+namespace TaskbarKit;
+
+/// <summary>
+/// The colours every card and popup shares: neutral greys, so they sit under a
+/// dark taskbar without a tint of their own. Colour is kept for the few things
+/// that need attention.
+/// </summary>
+internal static class Theme
+{
+    public static readonly Color Surface = Color.FromArgb(0x1c, 0x1c, 0x1c);
+    public static readonly Color Raised = Color.FromArgb(0x29, 0x29, 0x29);
+    public static readonly Color Hover = Color.FromArgb(0x30, 0x30, 0x30);
+    public static readonly Color Edge = Color.FromArgb(0x3d, 0x3d, 0x3d);
+    public static readonly Color Line = Color.FromArgb(0x2e, 0x2e, 0x2e);
+    public static readonly Color Track = Color.FromArgb(0x38, 0x38, 0x38);
+
+    public static readonly Color Ink = Color.FromArgb(0xf2, 0xf2, 0xf2);
+    public static readonly Color Ink2 = Color.FromArgb(0xb8, 0xb8, 0xb8);
+    public static readonly Color Ink3 = Color.FromArgb(0x84, 0x84, 0x84);
+
+    /// <summary>Text that is there for completeness, such as next month's days in a calendar.</summary>
+    public static readonly Color Dim = Color.FromArgb(0x5c, 0x5c, 0x5c);
+
+    /// <summary>The filled part of a bar.</summary>
+    public static readonly Color Fill = Color.FromArgb(0xd6, 0xd6, 0xd6);
+
+    /// <summary>A bar or figure that is high enough to be worth a look.</summary>
+    public static readonly Color Warm = Color.FromArgb(0xe6, 0xb4, 0x50);
+
+    /// <summary>Something is off: a muted microphone, a missing device.</summary>
+    public static readonly Color Alert = Color.FromArgb(0xff, 0x5a, 0x5a);
+}
+
+/// <summary>The parts of the panel that can open a card, left to right.</summary>
+internal enum PanelPart
+{
+    None = 0,
+    Mic = 1,
+    Meters = 2,
+    Media = 3,
+    Volume = 4,
+    Clock = 5,
+    Weather = 6,
+}
+
+/// <summary>
+/// A place on a card that answers the mouse. <paramref name="Wheel"/> gets +1
+/// for a notch away from the user and -1 for a notch towards.
+/// <paramref name="Slide"/> makes the place a slider: it gets how far along
+/// its width the cursor is, from 0 to 1, on a press and while dragging.
+/// </summary>
+internal sealed record CardHit(Rectangle Bounds, Action? Click = null, Action<int>? Wheel = null, Action<double>? Slide = null);
+
+/// <summary>A drawn card: its picture and the places on it that answer the mouse.</summary>
+internal sealed class CardImage(Bitmap bitmap, IReadOnlyList<CardHit> hits) : IDisposable
+{
+    public Bitmap Bitmap { get; } = bitmap;
+
+    public IReadOnlyList<CardHit> Hits { get; } = hits;
+
+    public void Dispose() => Bitmap.Dispose();
+}
+
+/// <summary>
+/// Something a card window can show. A card draws itself when asked and does
+/// nothing at all while it is closed: whatever it needs to stay current is
+/// started in <see cref="Opened"/> and stopped in <see cref="Closed"/>.
+/// All of it runs on the UI thread.
+/// </summary>
+internal abstract class Card
+{
+    /// <summary>
+    /// Set by the window showing the card. Calling it draws the card again; it
+    /// may be called from any thread.
+    /// </summary>
+    public Action? Redraw { get; set; }
+
+    /// <summary>Set by the window showing the card. Calling it closes the card.</summary>
+    public Action? Dismiss { get; set; }
+
+    /// <summary>How often <see cref="Tick"/> is wanted while the card is open, in milliseconds. 0 for never.</summary>
+    public virtual int RefreshMs => 0;
+
+    /// <summary>False when there is nothing to show, so no card opens.</summary>
+    public virtual bool HasContent => true;
+
+    /// <summary>
+    /// Called every <see cref="RefreshMs"/> while the card is open. Returns
+    /// true when what the card shows has changed, so it is drawn again.
+    /// </summary>
+    public virtual bool Tick() => true;
+
+    public virtual void Opened()
+    {
+    }
+
+    public virtual void Closed()
+    {
+    }
+
+    /// <param name="scale">Device pixels per DIP: 1.25 at 120 DPI.</param>
+    public abstract CardImage Render(float scale);
+}
+
+/// <summary>The fonts cards are set in, at one scale.</summary>
+internal sealed class CardFonts : IDisposable
+{
+    public const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+
+    public readonly float Scale;
+    public readonly Font Title;
+    public readonly Font Body;
+    public readonly Font Strong;
+    public readonly Font Small;
+    public readonly Font Large;
+
+    public CardFonts(float scale)
+    {
+        Scale = scale;
+        string face = Glyphs.TextFontName;
+        Title = new Font(face, 13.5f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        Body = new Font(face, 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        Strong = new Font(face, 13f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        Small = new Font(face, 11.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        Large = new Font(face, 26f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+
+    private readonly Dictionary<Font, int> _heights = new();
+
+    public int Px(float dips) => (int)MathF.Round(dips * Scale);
+
+    /// <summary>The height of a line in one of these fonts, measured once.</summary>
+    public int LineHeight(Font font)
+    {
+        if (!_heights.TryGetValue(font, out int height))
+            _heights[font] = height = Height(font);
+        return height;
+    }
+
+    public static int Width(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, Flags).Width;
+
+    public static int Height(Font font) => TextRenderer.MeasureText("Ag", font, Size.Empty, Flags).Height;
+
+    /// <summary>Cuts text to a width, ending it with an ellipsis.</summary>
+    public static string Fit(string text, Font font, int width)
+    {
+        if (text.Length == 0 || Width(text, font) <= width)
+            return text;
+
+        // Halving finds the longest cut that fits without measuring every length.
+        int low = 0, high = text.Length - 1;
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+            if (Width(text[..middle].TrimEnd() + "…", font) <= width)
+                low = middle;
+            else
+                high = middle - 1;
+        }
+
+        return low == 0 ? "…" : text[..low].TrimEnd() + "…";
+    }
+
+    public void Dispose()
+    {
+        Title.Dispose();
+        Body.Dispose();
+        Strong.Dispose();
+        Small.Dispose();
+        Large.Dispose();
+    }
+}
+
+/// <summary>
+/// What a card is drawn on. It knows the theme, so every card ends up with the
+/// same bars, rules and text, and it collects the places that answer the mouse.
+/// </summary>
+internal sealed class CardCanvas : IDisposable
+{
+    private readonly List<CardHit> _hits = new();
+    private Bitmap? _bitmap;
+
+    public CardCanvas(int width, int height, CardFonts fonts)
+    {
+        Fonts = fonts;
+
+        // 24-bit: GDI text drawn on a 32-bit bitmap leaves its alpha at zero.
+        _bitmap = new Bitmap(Math.Max(1, width), Math.Max(1, height), PixelFormat.Format24bppRgb);
+        G = Graphics.FromImage(_bitmap);
+        G.Clear(Theme.Surface);
+        G.SmoothingMode = SmoothingMode.AntiAlias;
+        G.PixelOffsetMode = PixelOffsetMode.HighQuality;
+    }
+
+    public CardFonts Fonts { get; }
+
+    public Graphics G { get; }
+
+    public int Width => _bitmap!.Width;
+
+    public int Height => _bitmap!.Height;
+
+    /// <summary>The colour under the text being drawn; GDI needs it to smooth the letters.</summary>
+    public Color Back { get; set; } = Theme.Surface;
+
+    public int Px(float dips) => Fonts.Px(dips);
+
+    public void Text(string text, Font font, int x, int y, Color color) =>
+        TextRenderer.DrawText(G, text, font, new Point(x, y), color, Back, CardFonts.Flags);
+
+    public void TextRight(string text, Font font, int right, int y, Color color) =>
+        Text(text, font, right - CardFonts.Width(text, font), y, color);
+
+    public void TextCentred(string text, Font font, int x, int width, int y, Color color) =>
+        Text(text, font, x + (width - CardFonts.Width(text, font)) / 2, y, color);
+
+    /// <summary>Text centred both ways in a box.</summary>
+    public void TextIn(string text, Font font, Rectangle box, Color color) =>
+        TextRenderer.DrawText(G, text, font, box, color, Back,
+            CardFonts.Flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+    /// <summary>Text centred top to bottom in a row.</summary>
+    public void TextRow(string text, Font font, int x, int top, int height, Color color) =>
+        Text(text, font, x, top + (height - Fonts.LineHeight(font)) / 2, color);
+
+    /// <summary>Text centred top to bottom in a row, ending at <paramref name="right"/>.</summary>
+    public void TextRowRight(string text, Font font, int right, int top, int height, Color color) =>
+        TextRight(text, font, right, top + (height - Fonts.LineHeight(font)) / 2, color);
+
+    /// <summary>
+    /// The top of a card: its title, a quieter note at the right when there is
+    /// room for one, and a rule. Returns where the card's body starts.
+    /// </summary>
+    public int Header(string title, string? note, int pad, int y)
+    {
+        Text(title, Fonts.Title, pad, y, Theme.Ink);
+        if (!string.IsNullOrEmpty(note))
+        {
+            int room = Width - 2 * pad - CardFonts.Width(title, Fonts.Title) - Px(14);
+            if (room > Px(40))
+            {
+                int drop = Fonts.LineHeight(Fonts.Title) - Fonts.LineHeight(Fonts.Small) - Px(1);
+                TextRight(CardFonts.Fit(note, Fonts.Small, room), Fonts.Small, Width - pad, y + drop, Theme.Ink3);
+            }
+        }
+
+        y += Fonts.LineHeight(Fonts.Title) + Px(9);
+        Rule(pad, y, Width - 2 * pad);
+        return y + Px(9);
+    }
+
+    /// <summary>A small heading over a group of rows. Returns where the rows start.</summary>
+    public int Label(string text, int x, int y)
+    {
+        Text(text, Fonts.Small, x, y, Theme.Ink3);
+        return y + Fonts.LineHeight(Fonts.Small) + Px(4);
+    }
+
+    /// <summary>A raised button with its words in the middle.</summary>
+    public void Button(string text, Rectangle box, Action? click, Color? ink = null)
+    {
+        Fill(box, Theme.Raised, Px(5));
+        var before = Back;
+        Back = Theme.Raised;
+        TextIn(text, Fonts.Body, box, ink ?? Theme.Ink);
+        Back = before;
+        if (click != null)
+            Hit(box, click);
+    }
+
+    public void Rule(int x, int y, int width)
+    {
+        using var brush = new SolidBrush(Theme.Line);
+        G.FillRectangle(brush, x, y, width, Math.Max(1, Px(1)));
+    }
+
+    public void Fill(RectangleF box, Color color, float radius = 0)
+    {
+        using var brush = new SolidBrush(color);
+        if (radius <= 0)
+        {
+            G.FillRectangle(brush, box);
+            return;
+        }
+
+        using var path = Rounded(box, radius);
+        G.FillPath(brush, path);
+    }
+
+    public void Outline(RectangleF box, Color color, float radius, float width = 1f)
+    {
+        using var pen = new Pen(color, Math.Max(1f, width));
+        using var path = Rounded(new RectangleF(box.X + 0.5f, box.Y + 0.5f, box.Width - 1, box.Height - 1), radius);
+        G.DrawPath(pen, path);
+    }
+
+    /// <summary>A level from 0 to 1 as a rounded bar.</summary>
+    public void Bar(int x, int y, int width, int height, double value, Color? fill = null)
+    {
+        Fill(new RectangleF(x, y, width, height), Theme.Track, height / 2f);
+        float filled = (float)(width * Math.Clamp(value, 0, 1));
+        if (filled >= 1f)
+            Fill(new RectangleF(x, y, Math.Max(height, filled), height), fill ?? Theme.Fill, height / 2f);
+    }
+
+    public void Glyph(string glyph, RectangleF box, Color color) => Glyphs.Draw(G, glyph, box, color);
+
+    /// <summary>Marks a place that answers the mouse.</summary>
+    public void Hit(Rectangle bounds, Action? click = null, Action<int>? wheel = null, Action<double>? slide = null) =>
+        _hits.Add(new CardHit(bounds, click, wheel, slide));
+
+    /// <summary>
+    /// Hands over the finished card, cut off below <paramref name="height"/>
+    /// when one is given: a card can be drawn on a canvas taller than it turns
+    /// out to need. The canvas is done after this.
+    /// </summary>
+    public CardImage Finish(int height = 0)
+    {
+        G.Dispose();
+        var bitmap = _bitmap!;
+        _bitmap = null;
+
+        if (height > 0 && height < bitmap.Height)
+        {
+            var cut = bitmap.Clone(new Rectangle(0, 0, bitmap.Width, height), bitmap.PixelFormat);
+            bitmap.Dispose();
+            bitmap = cut;
+        }
+
+        return new CardImage(bitmap, _hits.ToArray());
+    }
+
+    public static GraphicsPath Rounded(RectangleF box, float radius)
+    {
+        float d = Math.Max(0.5f, Math.Min(radius * 2, Math.Min(box.Width, box.Height)));
+        var path = new GraphicsPath();
+        path.AddArc(box.X, box.Y, d, d, 180, 90);
+        path.AddArc(box.Right - d, box.Y, d, d, 270, 90);
+        path.AddArc(box.Right - d, box.Bottom - d, d, d, 0, 90);
+        path.AddArc(box.X, box.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    public void Dispose()
+    {
+        if (_bitmap != null)
+        {
+            G.Dispose();
+            _bitmap.Dispose();
+            _bitmap = null;
+        }
+    }
+}

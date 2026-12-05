@@ -22,13 +22,42 @@ internal sealed record HourForecast(DateTime Time, double Temperature, int Code,
     public WeatherKind Kind => WeatherSnapshot.KindOf(Code);
 }
 
+/// <summary>One day of the forecast. The date is the place's own calendar day.</summary>
+internal sealed record DayForecast(DateTime Date, double Low, double High, int Code, int RainChance)
+{
+    public WeatherKind Kind => WeatherSnapshot.KindOf(Code);
+}
+
 /// <summary>
 /// One reading: the temperature now and today's low and high, in the configured
-/// units, the next hours, and a line about rain on its way or stopping, if any.
+/// units, the next hours and days, and a line about rain on its way or
+/// stopping, if any. Everything beyond the first line is extra: the server
+/// leaving some of it out costs that detail and nothing else.
 /// </summary>
 internal sealed record WeatherSnapshot(double Temperature, double Low, double High, int Code, bool IsDay, DateTime FetchedUtc, string Place)
 {
     public IReadOnlyList<HourForecast> Hours { get; init; } = [];
+
+    /// <summary>Today and the days after it.</summary>
+    public IReadOnlyList<DayForecast> Days { get; init; } = [];
+
+    public double? FeelsLike { get; init; }
+
+    /// <summary>Wind speed, in <see cref="WindUnit"/>.</summary>
+    public double? Wind { get; init; }
+
+    /// <summary>Where the wind blows from, in degrees clockwise from north.</summary>
+    public double? WindFrom { get; init; }
+
+    public string WindUnit { get; init; } = "mph";
+
+    /// <summary>Relative humidity, in percent.</summary>
+    public int? Humidity { get; init; }
+
+    /// <summary>Today's sunrise and sunset, in this PC's local time.</summary>
+    public DateTime? Sunrise { get; init; }
+
+    public DateTime? Sunset { get; init; }
 
     /// <summary>Rain in each of the next quarter hours, in mm.</summary>
     public IReadOnlyList<(DateTime Time, double Amount)> Soon { get; init; } = [];
@@ -39,6 +68,40 @@ internal sealed record WeatherSnapshot(double Temperature, double Low, double Hi
     public string? RainNote => WeatherService.RainNote(WetNow, Soon, Hours);
 
     public WeatherKind Kind => KindOf(Code);
+
+    /// <summary>A WMO weather code in words.</summary>
+    public static string Describe(int code) => code switch
+    {
+        0 => "Clear",
+        1 => "Mostly clear",
+        2 => "Partly cloudy",
+        3 => "Overcast",
+        45 or 48 => "Fog",
+        51 or 53 or 55 => "Drizzle",
+        56 or 57 => "Freezing drizzle",
+        61 => "Light rain",
+        63 => "Rain",
+        65 => "Heavy rain",
+        66 or 67 => "Freezing rain",
+        71 => "Light snow",
+        73 => "Snow",
+        75 => "Heavy snow",
+        77 => "Snow grains",
+        80 or 81 => "Showers",
+        82 => "Heavy showers",
+        85 or 86 => "Snow showers",
+        95 => "Thunderstorm",
+        96 or 99 => "Thunderstorm with hail",
+        _ => "Cloudy",
+    };
+
+    /// <summary>A direction in degrees as one of eight compass points.</summary>
+    public static string Compass(double degrees)
+    {
+        string[] points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+        int index = (int)Math.Round(((degrees % 360) + 360) % 360 / 45.0) % 8;
+        return points[index];
+    }
 
     /// <summary>A WMO weather code, reduced to the handful of icons the panel has.</summary>
     public static WeatherKind KindOf(int code) => code switch
@@ -381,12 +444,12 @@ internal sealed class WeatherService : IDisposable
         string latitude = place.Latitude.ToString("0.####", CultureInfo.InvariantCulture);
         string longitude = place.Longitude.ToString("0.####", CultureInfo.InvariantCulture);
         string url = $"https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}"
-            + "&current=temperature_2m,weather_code,is_day,precipitation"
-            + "&daily=temperature_2m_max,temperature_2m_min"
+            + "&current=temperature_2m,weather_code,is_day,precipitation,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m"
+            + "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset"
             + "&hourly=temperature_2m,weather_code,is_day,precipitation_probability&forecast_hours=13"
             + "&minutely_15=precipitation&forecast_minutely_15=9"
-            + "&timezone=auto&forecast_days=1"
-            + (celsius ? "" : "&temperature_unit=fahrenheit");
+            + "&timezone=auto&forecast_days=7"
+            + (celsius ? "" : "&temperature_unit=fahrenheit&wind_speed_unit=mph");
 
         using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
         var root = doc.RootElement;
@@ -431,6 +494,62 @@ internal sealed class WeatherService : IDisposable
 
         bool wetNow = current.TryGetProperty("precipitation", out var now) && now.ValueKind == JsonValueKind.Number && now.GetDouble() > 0;
 
+        // The rest is detail for the weather card. Each piece is read on its
+        // own terms, so one that is missing or odd is simply left out.
+        static double? Number(JsonElement parent, string name, int index = -1)
+        {
+            if (!parent.TryGetProperty(name, out var value))
+                return null;
+            if (index >= 0)
+            {
+                if (value.ValueKind != JsonValueKind.Array || index >= value.GetArrayLength())
+                    return null;
+                value = value[index];
+            }
+
+            return value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+        }
+
+        var days = new List<DayForecast>();
+        DateTime? sunrise = null, sunset = null;
+        try
+        {
+            if (daily.TryGetProperty("time", out var dates) && dates.ValueKind == JsonValueKind.Array)
+            {
+                for (int i = 0; i < dates.GetArrayLength(); i++)
+                {
+                    if (Number(daily, "temperature_2m_min", i) is not double low || Number(daily, "temperature_2m_max", i) is not double high
+                        || !DateTime.TryParse(dates[i].GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                    {
+                        continue;
+                    }
+
+                    days.Add(new DayForecast(
+                        date.Date,
+                        low,
+                        high,
+                        (int)(Number(daily, "weather_code", i) ?? 3),
+                        (int)Math.Round(Number(daily, "precipitation_probability_max", i) ?? 0)));
+                }
+            }
+
+            if (daily.TryGetProperty("sunrise", out var rises) && rises.ValueKind == JsonValueKind.Array && rises.GetArrayLength() > 0
+                && rises[0].ValueKind == JsonValueKind.String)
+            {
+                sunrise = Local(rises[0]);
+            }
+
+            if (daily.TryGetProperty("sunset", out var sets) && sets.ValueKind == JsonValueKind.Array && sets.GetArrayLength() > 0
+                && sets[0].ValueKind == JsonValueKind.String)
+            {
+                sunset = Local(sets[0]);
+            }
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or ArgumentException)
+        {
+            // The card shows what was read before the odd value.
+        }
+
         return new WeatherSnapshot(
             Temperature: current.GetProperty("temperature_2m").GetDouble(),
             Low: daily.GetProperty("temperature_2m_min")[0].GetDouble(),
@@ -443,6 +562,14 @@ internal sealed class WeatherService : IDisposable
             Hours = hours.Take(12).ToList(),
             Soon = soon,
             WetNow = wetNow,
+            Days = days,
+            FeelsLike = Number(current, "apparent_temperature"),
+            Wind = Number(current, "wind_speed_10m"),
+            WindFrom = Number(current, "wind_direction_10m"),
+            WindUnit = celsius ? "km/h" : "mph",
+            Humidity = Number(current, "relative_humidity_2m") is double humidity ? (int)Math.Round(humidity) : null,
+            Sunrise = sunrise,
+            Sunset = sunset,
         };
     }
 

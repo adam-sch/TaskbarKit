@@ -14,14 +14,16 @@ internal sealed class MessageWindow : NativeWindow
     public const int WM_TASKBAR_MIXER = Native.WM_APP + 6;
     public const int WM_CHEAT_SHEET = Native.WM_APP + 7;
     public const int WM_MEDIA = Native.WM_APP + 8;
-    public const int WM_FORECAST = Native.WM_APP + 9;
+    public const int WM_CARD = Native.WM_APP + 9;
     public const int WM_TASK_CLOSE = Native.WM_APP + 10;
+    public const int WM_CARD_WHEEL = Native.WM_APP + 11;
 
     public event Action? TaskCloseRequested;
 
     public event Action<bool>? CheatSheetRequested;
     public event Action<int>? MediaCommand;
-    public event Action<bool>? ForecastRequested;
+    public event Action<int>? CardRequested;
+    public event Action<int>? CardWheel;
     public event Action<int>? TaskbarWheel;
     public event Action? TaskbarMiddleClick;
     public event Action? TaskbarMixerClick;
@@ -59,8 +61,11 @@ internal sealed class MessageWindow : NativeWindow
             case WM_MEDIA:
                 MediaCommand?.Invoke((int)m.WParam);
                 return;
-            case WM_FORECAST:
-                ForecastRequested?.Invoke(m.WParam != 0);
+            case WM_CARD:
+                CardRequested?.Invoke((int)m.WParam);
+                return;
+            case WM_CARD_WHEEL:
+                CardWheel?.Invoke((int)m.LParam);
                 return;
             case WM_TASK_CLOSE:
                 TaskCloseRequested?.Invoke();
@@ -104,7 +109,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly WeatherService _weather;
     private readonly OsdForm _osd;
     private readonly CardPopup _cheatSheet;
-    private readonly CardPopup _forecast;
+    private readonly CardPopup _cards;
     private readonly FileSystemWatcher _watcher;
     private readonly SelfUpdate _selfUpdate;
     private readonly Updater _updater;
@@ -144,8 +149,8 @@ internal sealed class TrayApp : ApplicationContext
         ApplyKeepAwake();
 
         _osd = new OsdForm();
-        _cheatSheet = new CardPopup();
-        _forecast = new CardPopup();
+        _cheatSheet = new CardPopup(interactive: false);
+        _cards = new CardPopup(interactive: true);
         _window = new MessageWindow();
         _hwnd = _window.Handle;
 
@@ -182,7 +187,8 @@ internal sealed class TrayApp : ApplicationContext
         _window.TaskbarMixerClick += OpenMixer;
         _window.CheatSheetRequested += OnCheatSheetRequested;
         _window.MediaCommand += OnMediaCommand;
-        _window.ForecastRequested += OnForecastRequested;
+        _window.CardRequested += OnCardRequested;
+        _window.CardWheel += OnCardWheel;
         _window.TaskCloseRequested += OnTaskCloseRequested;
         _window.HotkeyPressed += OnHotkey;
         _window.AudioChanged += () => Restart(_audioDebounce);
@@ -211,7 +217,14 @@ internal sealed class TrayApp : ApplicationContext
         {
             Hotspots = () => _panel?.Hotspots,
             MediaMessage = MessageWindow.WM_MEDIA,
-            ForecastMessage = MessageWindow.WM_FORECAST,
+            CardMessage = MessageWindow.WM_CARD,
+            CardWheelMessage = MessageWindow.WM_CARD_WHEEL,
+            CardBounds = () => _cards.ScreenBounds,
+            HoverChanged = part =>
+            {
+                if (_panel is { } panel)
+                    panel.Hover = part;
+            },
             CloseMessage = MessageWindow.WM_TASK_CLOSE,
         };
         _media.Start();
@@ -407,24 +420,55 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
-    private void OnForecastRequested(bool show)
-    {
-        var weather = _weather.Current;
-        if (!show || weather == null || weather.Hours.Count == 0)
-        {
-            _forecast.Hide();
-            return;
-        }
+    // ---- Cards ------------------------------------------------------------
 
+    /// <summary>
+    /// Shows the card of the panel part the cursor is resting on, or takes the
+    /// card down for part 0. The mouse watcher decides when; this decides what.
+    /// </summary>
+    private void OnCardRequested(int part)
+    {
         try
         {
-            Native.GetCursorPos(out var cursor);
-            _forecast.ShowAt(scale => ForecastRenderer.Render(weather, scale), new Point(cursor.X, cursor.Y));
+            var anchor = _panel.Hotspots?.Of((PanelPart)part) ?? Rectangle.Empty;
+            var card = part == 0 || anchor.IsEmpty || !_config.Panel.ShowCards ? null : CardFor((PanelPart)part);
+            if (card == null || !card.HasContent)
+            {
+                _cards.HideCard();
+                return;
+            }
+
+            _cards.ShowCard(card, anchor);
         }
         catch (Exception ex)
         {
-            Log.Error("Showing the forecast", ex);
+            Log.Error("Showing a card", ex);
+            _cards.HideCard();
         }
+    }
+
+    private void OnCardWheel(int delta)
+    {
+        if (Native.GetCursorPos(out var cursor))
+            _cards.WheelAt(new Point(cursor.X, cursor.Y), delta);
+    }
+
+    // A card is made when it opens and dropped when it closes, so a closed
+    // card holds on to nothing.
+    private Card? CardFor(PanelPart part) => part switch
+    {
+        PanelPart.Mic => new MicCard(() => _micHotkeyLabel, ToggleMicMute),
+        PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, ToggleMicMute, () => _micHotkeyLabel, OpenMixer)),
+        PanelPart.Clock => new ClockCard(),
+        PanelPart.Weather => new WeatherCard(() => _weather.Current),
+        _ => null,
+    };
+
+    private void SwitchOutput(AudioDevice device)
+    {
+        if (!_audio.SetDefaultOutput(device.Id, _config.SwitchCommunicationsDevice))
+            _osd.ShowMessage(Glyphs.Warning, $"Couldn't switch to {Switcher.ShortName(device.Name)}");
+        RefreshTray();
     }
 
     // ---- Cheat sheet ------------------------------------------------------
@@ -433,15 +477,22 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (!show || !_config.CheatSheet)
         {
-            _cheatSheet.Hide();
+            _cheatSheet.HideCard();
             return;
         }
 
         try
         {
+            // One card at a time: the sheet is the larger of the two.
+            _cards.HideCard();
+
             Native.GetCursorPos(out var cursor);
             var content = CheatSheet.Build(_config);
-            _cheatSheet.ShowAt(scale => CheatSheetRenderer.Render(content, scale), new Point(cursor.X, cursor.Y));
+            var card = new PictureCard(scale => CheatSheetRenderer.Render(content, scale));
+
+            // Tall enough that the sheet clears the cursor where the taskbar
+            // keeps no space of its own.
+            _cheatSheet.ShowCard(card, new Rectangle(cursor.X, cursor.Y - 24, 1, 48));
         }
         catch (Exception ex)
         {
@@ -733,6 +784,7 @@ internal sealed class TrayApp : ApplicationContext
             AddPanelOption("Volume and output device on the panel", () => _config.Panel.ShowVolume, on => _config.Panel.ShowVolume = on);
             AddPanelOption("CPU, memory and network on the panel", () => _config.Panel.ShowMeters, on => _config.Panel.ShowMeters = on);
             AddPanelOption("What's playing on the panel", () => _config.Panel.ShowMedia, on => _config.Panel.ShowMedia = on);
+            AddPanelOption("Cards when the cursor rests on the panel", () => _config.Panel.ShowCards, on => _config.Panel.ShowCards = on);
         }
 
         void AddPanelOption(string text, Func<bool> get, Action<bool> set)
@@ -742,6 +794,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 set(!get());
                 SaveConfig();
+                ApplyHookSettings();
                 RefreshStatus();
             };
             _menu.Items.Add(option);
@@ -1043,6 +1096,7 @@ internal sealed class TrayApp : ApplicationContext
         _hook.CheatSheetEnabled = _config.CheatSheet;
         _hook.AppVolumeEnabled = _config.AppVolume;
         _hook.CloseEnabled = _config.MiddleClickClose;
+        _hook.CardsEnabled = _config.Panel.Enabled && _config.Panel.ShowCards;
     }
 
     // An update found on its own installs quietly; the restart that follows is
@@ -1175,7 +1229,7 @@ internal sealed class TrayApp : ApplicationContext
             _selfUpdate.Dispose();
             _updater.Dispose();
             _media.Dispose();
-            _forecast.Dispose();
+            _cards.Dispose();
             _watcher.Dispose();
             _hook.Dispose();
             _weather.Dispose();

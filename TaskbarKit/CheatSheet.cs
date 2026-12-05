@@ -14,7 +14,7 @@ internal readonly record struct Token(string Text, TokenKind Kind);
 
 internal sealed record SheetRow(string Where, Token[] How);
 
-internal sealed record SheetSection(string Title, Color Hue, SheetRow[] Rows);
+internal sealed record SheetSection(string Title, SheetRow[] Rows);
 
 internal sealed record SheetContent(SheetSection[] Sections, string[] Notes);
 
@@ -24,14 +24,6 @@ internal sealed record SheetContent(SheetSection[] Sections, string[] Notes);
 /// </summary>
 internal static class CheatSheet
 {
-    public static readonly Color SwapHue = Color.FromArgb(0x3e, 0xc9, 0xb4);
-    public static readonly Color VolumeHue = Color.FromArgb(0x74, 0xa4, 0xff);
-    public static readonly Color MuteHue = Color.FromArgb(0xff, 0x8b, 0x74);
-    public static readonly Color MixerHue = Color.FromArgb(0xab, 0x8d, 0xff);
-    public static readonly Color MicHue = Color.FromArgb(0xf5, 0xc2, 0x4c);
-    public static readonly Color MediaHue = Color.FromArgb(0xe0, 0x7b, 0xd0);
-    public static readonly Color AppsHue = Color.FromArgb(0x8f, 0xd1, 0x6a);
-
     private static readonly Token Plus = new("+", TokenKind.Separator);
     private static readonly Token Or = new("/", TokenKind.Separator);
     private static readonly Token Then = new("→", TokenKind.Separator);
@@ -85,13 +77,13 @@ internal static class CheatSheet
 
         var sections = new List<SheetSection>
         {
-            new("Swap output", SwapHue, swap.ToArray()),
-            new("Volume", VolumeHue, volume.ToArray()),
-            new("Mute", MuteHue, mute.ToArray()),
-            new("Microphone mute", MicHue, mic.ToArray()),
-            new("Volume mixer", MixerHue, mixer.ToArray()),
-            new("Media", MediaHue, media.ToArray()),
-            new("Apps", AppsHue, apps.ToArray()),
+            new("Swap output", swap.ToArray()),
+            new("Volume", volume.ToArray()),
+            new("Mute", mute.ToArray()),
+            new("Microphone mute", mic.ToArray()),
+            new("Volume mixer", mixer.ToArray()),
+            new("Media", media.ToArray()),
+            new("Apps", apps.ToArray()),
         };
         sections.RemoveAll(section => section.Rows.Length == 0);
 
@@ -102,8 +94,8 @@ internal static class CheatSheet
             notes.Add($"Volume: {VolumeStep(config)}% per notch");
         if (string.Equals((config.Mixer ?? "classic").Trim(), "classic", StringComparison.OrdinalIgnoreCase))
             notes.Add("Mixer: the same action closes it");
-        if (config.Panel.Enabled)
-            notes.Add("Rest on the weather for the forecast");
+        if (config.Panel.Enabled && config.Panel.ShowCards)
+            notes.Add("Rest on a panel item for its card");
         notes.Add("Shown while Alt is held over empty taskbar");
 
         return new SheetContent(sections.ToArray(), notes.ToArray());
@@ -310,13 +302,13 @@ internal static class CheatSheet
 /// <summary>Draws a <see cref="SheetContent"/> as a dark card, two columns of sections over a line of notes.</summary>
 internal static class CheatSheetRenderer
 {
-    public static readonly Color Background = Color.FromArgb(0x18, 0x1c, 0x24);
-    private static readonly Color Ink = Color.FromArgb(0xe9, 0xed, 0xf3);
-    private static readonly Color Ink2 = Color.FromArgb(0xa9, 0xb3, 0xc2);
-    private static readonly Color Ink3 = Color.FromArgb(0x7a, 0x85, 0x96);
-    private static readonly Color Line = Color.FromArgb(0x29, 0x30, 0x39);
-    private static readonly Color KeyFill = Color.FromArgb(0x22, 0x28, 0x34);
-    private static readonly Color KeyEdge = Color.FromArgb(0x43, 0x4c, 0x5b);
+    private static readonly Color Background = Theme.Surface;
+    private static readonly Color Ink = Theme.Ink;
+    private static readonly Color Ink2 = Theme.Ink2;
+    private static readonly Color Ink3 = Theme.Ink3;
+    private static readonly Color Line = Theme.Line;
+    private static readonly Color KeyFill = Theme.Raised;
+    private static readonly Color KeyEdge = Theme.Edge;
 
     private const TextFormatFlags Flags =
         TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
@@ -333,12 +325,12 @@ internal static class CheatSheetRenderer
         public Fonts(float s)
         {
             string face = Glyphs.TextFontName;
-            Title = new Font(face, 18f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-            Heading = new Font(face, 16f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-            Where = new Font(face, 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-            Key = new Font(face, 14.5f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-            Mouse = new Font(face, 14.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-            Note = new Font(face, 13f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Title = new Font(face, 15f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+            Heading = new Font(face, 13.5f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+            Where = new Font(face, 12.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Key = new Font(face, 13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+            Mouse = new Font(face, 13f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Note = new Font(face, 12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
         }
 
         public void Dispose()
@@ -358,14 +350,14 @@ internal static class CheatSheetRenderer
         float s = scale;
         using var fonts = new Fonts(s);
 
-        int pad = Px(22, s);
-        int columnGap = Px(36, s);
-        int sectionGap = Px(18, s);
-        int headingGap = Px(8, s);
-        int whereGap = Px(14, s);
-        int tokenGap = Px(6, s);
-        int chipHeight = TextHeight(fonts.Key) + Px(10, s);
-        int rowHeight = chipHeight + Px(8, s);
+        int pad = Px(18, s);
+        int columnGap = Px(30, s);
+        int sectionGap = Px(14, s);
+        int headingGap = Px(6, s);
+        int whereGap = Px(12, s);
+        int tokenGap = Px(5, s);
+        int chipHeight = TextHeight(fonts.Key) + Px(8, s);
+        int rowHeight = chipHeight + Px(7, s);
         int headingHeight = TextHeight(fonts.Heading);
         const string title = "TaskbarKit controls";
         int titleHeight = TextHeight(fonts.Title);
@@ -384,7 +376,7 @@ internal static class CheatSheetRenderer
             int height = 0;
             foreach (var section in columns[c])
             {
-                width = Math.Max(width, Px(16, s) + Measure(section.Title, fonts.Heading));
+                width = Math.Max(width, Measure(section.Title, fonts.Heading));
                 foreach (var row in section.Rows)
                     width = Math.Max(width, whereWidths[c] + whereGap + TokensWidth(row.How, fonts, s, tokenGap));
                 height += (height > 0 ? sectionGap : 0) + headingHeight + headingGap + section.Rows.Length * rowHeight;
@@ -421,10 +413,7 @@ internal static class CheatSheetRenderer
             int y = top;
             foreach (var section in columns[c])
             {
-                int square = Px(9, s);
-                using (var hue = new SolidBrush(section.Hue))
-                    FillRounded(g, hue, new RectangleF(x, y + (headingHeight - square) / 2f, square, square), Px(2, s));
-                DrawText(g, section.Title, fonts.Heading, x + Px(16, s), y, Ink);
+                DrawText(g, section.Title, fonts.Heading, x, y, Ink);
                 y += headingHeight + headingGap;
 
                 foreach (var row in section.Rows)
@@ -467,8 +456,8 @@ internal static class CheatSheetRenderer
 
     private static int TokenWidth(Token token, Fonts fonts, float s) => token.Kind switch
     {
-        TokenKind.Key => Measure(token.Text, fonts.Key) + Px(18, s),
-        TokenKind.Mouse => Measure(token.Text, fonts.Mouse) + Px(24, s),
+        TokenKind.Key => Measure(token.Text, fonts.Key) + Px(16, s),
+        TokenKind.Mouse => Measure(token.Text, fonts.Mouse) + Px(20, s),
         TokenKind.Separator => Measure(token.Text, fonts.Mouse),
         _ => Measure(token.Text, fonts.Key),
     };
@@ -486,7 +475,7 @@ internal static class CheatSheetRenderer
                 case TokenKind.Key:
                 {
                     // A key has depth: a darker edge that is thicker underneath.
-                    float radius = Px(6, s);
+                    float radius = Px(5, s);
                     int edge = Math.Max(1, Px(1, s));
                     using (var edgeBrush = new SolidBrush(KeyEdge))
                         FillRounded(g, edgeBrush, box, radius);
@@ -569,110 +558,4 @@ internal static class CheatSheetRenderer
     }
 
     private static int Px(float dips, float scale) => (int)MathF.Round(dips * scale);
-}
-
-/// <summary>
-/// A card next to the taskbar, such as the cheat sheet or the forecast:
-/// topmost, click-through, and never takes focus.
-/// </summary>
-internal sealed class CardPopup : Form
-{
-    private Bitmap? _image;
-
-    public CardPopup()
-    {
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None;
-        BackColor = CheatSheetRenderer.Background;
-        DoubleBuffered = true;
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            var cp = base.CreateParams;
-            cp.ExStyle |= Native.WS_EX_TOPMOST | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT;
-            return cp;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        int round = Native.DWMWCP_ROUND;
-        Native.DwmSetWindowAttribute(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
-    }
-
-    /// <summary>
-    /// Shows the card next to the taskbar, centred on the cursor.
-    /// <paramref name="render"/> draws it for the monitor's scale (device pixels per DIP).
-    /// </summary>
-    public void ShowAt(Func<float, Bitmap> render, Point cursor)
-    {
-        var point = new Native.POINT { X = cursor.X, Y = cursor.Y };
-        nint monitor = Native.MonitorFromPoint(point, Native.MONITOR_DEFAULTTONEAREST);
-        float scale = Native.GetDpiForMonitor(monitor, Native.MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0 ? dpi / 96f : 1f;
-
-        var image = render(scale);
-        _image?.Dispose();
-        _image = image;
-
-        // On whichever edge the taskbar is docked, just inside the work area.
-        var screen = Screen.FromPoint(cursor);
-        Rectangle bounds = screen.Bounds;
-        Rectangle work = screen.WorkingArea;
-        int margin = (int)MathF.Round(12 * scale);
-        int width = image.Width;
-        int height = image.Height;
-
-        int y;
-        if (work.Top > bounds.Top)
-            y = work.Top + margin;
-        else if (work.Bottom < bounds.Bottom)
-            y = work.Bottom - height - margin;
-        else
-            y = cursor.Y < bounds.Top + bounds.Height / 2 ? cursor.Y + margin * 3 : cursor.Y - height - margin * 3;
-
-        int x = Math.Clamp(cursor.X - width / 2, work.Left + margin, Math.Max(work.Left + margin, work.Right - width - margin));
-        y = Math.Clamp(y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - height));
-
-        Bounds = new Rectangle(x, y, width, height);
-        Invalidate();
-        if (!Visible)
-            Show();
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        // The sheet is drawn for the monitor it opens on. Without this, moving
-        // onto a monitor with different scaling would resize it.
-        if (m.Msg == Native.WM_DPICHANGED)
-            return;
-
-        base.WndProc(ref m);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        if (_image != null)
-            e.Graphics.DrawImageUnscaled(_image, 0, 0);
-    }
-
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        if (_image == null)
-            base.OnPaintBackground(e);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-            _image?.Dispose();
-        base.Dispose(disposing);
-    }
 }

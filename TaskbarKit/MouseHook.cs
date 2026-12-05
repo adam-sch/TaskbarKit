@@ -27,11 +27,24 @@ internal sealed unsafe class MouseHook : IDisposable
     private const long LayoutRefreshMs = 500;
     private const long MiddleButtonTimeoutMs = 5000;
     private const long CheatSheetDelayMs = 300;
-    private const long ForecastDelayMs = 450;
+
+    // Resting on a panel part opens its card after the first delay. With a
+    // card already open, moving to another part swaps cards after the second,
+    // and the card stays up for the third after the cursor leaves it, which
+    // is long enough to cross the gap between the taskbar and the card.
+    private const long CardOpenDelayMs = 400;
+    private const long CardSwitchDelayMs = 120;
+    private const long CardCloseDelayMs = 300;
+
+    // How far past the card's edge still counts as on it, in pixels.
+    private const int CardReachPx = 12;
 
     // One skip per scroll gesture: notches closer together than this belong to the same one.
     private const long SkipGestureMs = 600;
     private const int VK_MENU = 0x12;
+    private const int VK_LBUTTON = 0x01;
+    private const int VK_RBUTTON = 0x02;
+    private const int VK_MBUTTON = 0x04;
 
     public const int MediaNext = 1;
     public const int MediaPrevious = 2;
@@ -78,8 +91,12 @@ internal sealed unsafe class MouseHook : IDisposable
     private long _altDownAt;
     private bool _cheatSheetShown;
     private long _lastMediaWheelAt;
-    private long _weatherHoverSince;
-    private bool _forecastShown;
+    private PanelPart _hoverPart;
+    private long _hoverSince;
+    private PanelPart _cardPart;
+    private long _cardLeftAt;
+    private PanelPart _litPart;
+    private volatile bool _cardsEnabled = true;
 
     /// <param name="cheatSheetMessage">Posted with wParam 1 to show the cheat sheet and 0 to hide it.</param>
     public MouseHook(nint targetWindow, uint wheelMessage, uint middleClickMessage, uint mixerClickMessage, uint cheatSheetMessage, TaskbarLayout layout)
@@ -92,14 +109,33 @@ internal sealed unsafe class MouseHook : IDisposable
         _layout = layout;
     }
 
-    /// <summary>Where the panel's media and weather parts are. Set before Start.</summary>
+    /// <summary>Where the panel's parts are. Set before Start.</summary>
     public Func<PanelHotspots?>? Hotspots { get; init; }
 
     /// <summary>Posted with MediaNext, MediaPrevious or MediaPlayPause in wParam. Set before Start.</summary>
     public uint MediaMessage { get; init; }
 
-    /// <summary>Posted with wParam 1 to show the forecast and 0 to hide it. Set before Start.</summary>
-    public uint ForecastMessage { get; init; }
+    /// <summary>
+    /// Posted with the <see cref="PanelPart"/> whose card to show in wParam, or
+    /// 0 to take the card down. Set before Start.
+    /// </summary>
+    public uint CardMessage { get; init; }
+
+    /// <summary>Posted for a wheel turn over the open card, with the turn in lParam. Set before Start.</summary>
+    public uint CardWheelMessage { get; init; }
+
+    /// <summary>Where the open card is on screen, or an empty rectangle. Called on the hook thread. Set before Start.</summary>
+    public Func<Rectangle>? CardBounds { get; init; }
+
+    /// <summary>Called on the hook thread when the panel part under the cursor changes. Set before Start.</summary>
+    public Action<PanelPart>? HoverChanged { get; init; }
+
+    /// <summary>Resting on a panel part opens its card.</summary>
+    public bool CardsEnabled
+    {
+        get => _cardsEnabled;
+        set => _cardsEnabled = value;
+    }
 
     /// <summary>Posted for a plain middle click on a running app's button. See <see cref="CloseButton"/>. Set before Start.</summary>
     public uint CloseMessage { get; init; }
@@ -231,7 +267,8 @@ internal sealed unsafe class MouseHook : IDisposable
         // The rectangle test is the cheap one and fails nearly always. The
         // window test after it keeps the hooks out while a full-screen app
         // covers the taskbar, where the cursor can sit in that strip for hours.
-        bool overTaskbar = taskbarWanted && Native.GetCursorPos(out var pt) && IsInsideTaskbarRect(pt, now) && IsTaskbarAt(pt);
+        bool cursorKnown = Native.GetCursorPos(out var pt);
+        bool overTaskbar = taskbarWanted && cursorKnown && IsInsideTaskbarRect(pt, now) && IsTaskbarAt(pt);
 
         // A swallowed middle press must be matched by its release, so stay
         // armed until it arrives, but not forever if it never does.
@@ -244,7 +281,10 @@ internal sealed unsafe class MouseHook : IDisposable
             _fullScreenInFront = IsFullScreenAppInFront();
         }
 
-        if (overTaskbar || IsAnywhereKeyActive())
+        // The wheel over an open card is the card's, so the hook stays in there too.
+        bool overCard = PollCards(now, cursorKnown, pt, overTaskbar);
+
+        if (overTaskbar || overCard || IsAnywhereKeyActive())
         {
             _lastWantedAt = now;
             if (_hook == 0)
@@ -264,44 +304,121 @@ internal sealed unsafe class MouseHook : IDisposable
         }
 
         PollCheatSheet(now, overTaskbar, cheatSheet);
-        PollForecast(now);
 
-        bool quiet = _fullScreenInFront && !overTaskbar && _hook == 0 && _keyboardHook == 0 && !_forecastShown;
+        bool quiet = _fullScreenInFront && !overTaskbar && _hook == 0 && _keyboardHook == 0 && _cardPart == PanelPart.None;
         SetPollInterval(quiet ? QuietPollIntervalMs : PollIntervalMs);
     }
 
-    // ---- Forecast ---------------------------------------------------------
+    // ---- Cards ------------------------------------------------------------
 
-    private void PollForecast(long now)
+    /// <summary>
+    /// Follows the cursor over the panel's parts: lights the one under it,
+    /// opens its card after a rest, and takes the card down once the cursor
+    /// has left both. Returns true while the cursor is on the open card.
+    /// </summary>
+    private bool PollCards(long now, bool cursorKnown, Native.POINT pt, bool overTaskbar)
     {
-        if (ForecastMessage == 0)
-            return;
+        if (CardMessage == 0)
+            return false;
 
-        var weather = Hotspots?.Invoke()?.Weather ?? Rectangle.Empty;
-        bool over = !weather.IsEmpty
-            && Native.GetCursorPos(out var pt)
-            && weather.Contains(pt.X, pt.Y)
-            && IsTaskbarAt(pt);
-
-        if (!over)
+        var spots = _cardsEnabled ? Hotspots?.Invoke() : null;
+        if (spots == null)
         {
-            _weatherHoverSince = 0;
-            if (_forecastShown)
-            {
-                _forecastShown = false;
-                Native.PostMessageW(_targetWindow, ForecastMessage, 0, 0);
-            }
-            return;
+            // Cards are turned off, or the panel is hidden, under a full-screen
+            // app for one. A card must not be left hanging over what covered it.
+            if (_cardPart != PanelPart.None)
+                CloseCard();
+            _hoverPart = PanelPart.None;
+            Light(PanelPart.None);
+            return false;
         }
 
-        if (_weatherHoverSince == 0)
-            _weatherHoverSince = now;
-        else if (!_forecastShown && now - _weatherHoverSince >= ForecastDelayMs)
+        var over = PanelPart.None;
+        bool onCard = false;
+        bool nearCard = false;
+        if (cursorKnown)
         {
-            _forecastShown = true;
-            Native.PostMessageW(_targetWindow, ForecastMessage, 1, 0);
+            if (spots.Panel.Contains(pt.X, pt.Y) && (overTaskbar || IsTaskbarAt(pt)))
+                over = spots.At(pt.X, pt.Y);
+
+            if (over == PanelPart.None && _cardPart != PanelPart.None && CardBounds?.Invoke() is { IsEmpty: false } card)
+            {
+                onCard = card.Contains(pt.X, pt.Y);
+                card.Inflate(CardReachPx, CardReachPx);
+                nearCard = card.Contains(pt.X, pt.Y);
+            }
+        }
+
+        if (over != _hoverPart)
+        {
+            _hoverPart = over;
+            _hoverSince = now;
+        }
+
+        if (_cardPart == PanelPart.None)
+        {
+            // Not while a button is down: that is something being dragged past.
+            if (over != PanelPart.None && now - _hoverSince >= CardOpenDelayMs && !IsMouseButtonDown())
+                OpenCard(over);
+        }
+        else if (over == _cardPart || nearCard)
+        {
+            _cardLeftAt = 0;
+        }
+        else if (over != PanelPart.None)
+        {
+            if (now - _hoverSince >= CardSwitchDelayMs)
+                OpenCard(over);
+        }
+        else if (_cardLeftAt == 0)
+        {
+            _cardLeftAt = Math.Max(1, now);
+        }
+        else if (now - _cardLeftAt >= CardCloseDelayMs)
+        {
+            CloseCard();
+        }
+
+        // The part stays lit while the cursor is on its card.
+        Light(over != PanelPart.None ? over : _cardPart);
+        return onCard;
+    }
+
+    private void OpenCard(PanelPart part)
+    {
+        _cardPart = part;
+        _cardLeftAt = 0;
+        Native.PostMessageW(_targetWindow, CardMessage, (nuint)(int)part, 0);
+    }
+
+    private void CloseCard()
+    {
+        _cardPart = PanelPart.None;
+        _cardLeftAt = 0;
+        Native.PostMessageW(_targetWindow, CardMessage, 0, 0);
+    }
+
+    private void Light(PanelPart part)
+    {
+        if (part == _litPart)
+            return;
+
+        _litPart = part;
+        try
+        {
+            HoverChanged?.Invoke(part);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Lighting a panel part", ex);
         }
     }
+
+    private static bool IsMouseButtonDown() =>
+        Native.GetAsyncKeyState(VK_LBUTTON) < 0 || Native.GetAsyncKeyState(VK_RBUTTON) < 0 || Native.GetAsyncKeyState(VK_MBUTTON) < 0;
+
+    private bool IsOverCard(Native.POINT pt) =>
+        _cardPart != PanelPart.None && CardWheelMessage != 0 && CardBounds?.Invoke() is { IsEmpty: false } card && card.Contains(pt.X, pt.Y);
 
     private bool IsOverMedia(Native.POINT pt)
     {
@@ -498,6 +615,15 @@ internal sealed unsafe class MouseHook : IDisposable
             {
                 case Native.WM_MOUSEWHEEL:
                 {
+                    // Over an open card the wheel belongs to whatever is under
+                    // it there: a volume bar, the calendar's month.
+                    if (IsOverCard(data->pt))
+                    {
+                        int turn = (short)(data->mouseData >> 16);
+                        Native.PostMessageW(_targetWindow, CardWheelMessage, 0, turn);
+                        return 1;
+                    }
+
                     bool anywhere = IsAnywhereKeyActive();
 
                     // Over what's playing, the wheel skips tracks: down for the

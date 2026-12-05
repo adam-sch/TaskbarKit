@@ -19,22 +19,23 @@ internal sealed record PanelStatus(bool MicMuted, string? AudioGlyph = null, str
 }
 
 /// <summary>
-/// Where the parts of a rendered panel that answer the mouse lie, as distances
-/// from its left edge in pixels. A part that isn't shown has zero width.
+/// Where one part of a rendered panel lies, as distances from the panel's left
+/// edge in pixels. Only parts that are shown get one.
 /// </summary>
-internal readonly record struct PanelRegions(float MediaLeft, float MediaRight, float WeatherLeft, float WeatherRight);
+internal readonly record struct PanelSpan(PanelPart Part, float Left, float Right);
 
 /// <summary>
 /// Everything the panel shows, as text. Two contents that compare equal draw
 /// the same picture, which is how the panel knows when it has nothing to redraw.
+/// <paramref name="Hover"/> is the part under the cursor, which is drawn lit.
 /// </summary>
-internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather, PanelStatus Status)
+internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather, PanelStatus Status, PanelPart Hover = PanelPart.None)
 {
     // An old reading is worse than none: after this long the weather half is
     // left out until a fresh one arrives.
     private static readonly TimeSpan WeatherGoesStaleAfter = TimeSpan.FromHours(2);
 
-    public static PanelContent Create(DateTime now, WeatherSnapshot? weather, PanelStatus? status = null)
+    public static PanelContent Create(DateTime now, WeatherSnapshot? weather, PanelStatus? status = null, PanelPart hover = PanelPart.None)
     {
         var culture = CultureInfo.CurrentCulture;
         return new PanelContent(
@@ -43,7 +44,8 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
             now.ToString("dddd", culture),
             now.ToString("MMM d", culture),
             View(weather),
-            status ?? PanelStatus.None);
+            status ?? PanelStatus.None,
+            hover);
     }
 
     private static WeatherView? View(WeatherSnapshot? weather)
@@ -79,6 +81,10 @@ internal static class PanelRenderer
     // How much of the font size a capital letter or a digit takes up in Segoe UI.
     private const float CapHeight = 0.70f;
 
+    // How far, in DIPs, the highlight of the part under the cursor reaches past
+    // that part on each side. It fits inside the gap that separates two parts.
+    private const float HighlightPad = 7f;
+
     // Reads as "off" on both a dark and a light taskbar.
     private static readonly Color MicMutedRed = Color.FromArgb(0xff, 0x4d, 0x4d);
 
@@ -92,7 +98,7 @@ internal static class PanelRenderer
     public static Bitmap Render(PanelContent content, int height, float scale, bool lightTaskbar) =>
         Render(content, height, scale, lightTaskbar, out _);
 
-    public static Bitmap Render(PanelContent content, int height, float scale, bool lightTaskbar, out PanelRegions regions)
+    public static Bitmap Render(PanelContent content, int height, float scale, bool lightTaskbar, out PanelSpan[] spans)
     {
         Color ink = lightTaskbar ? Color.Black : Color.White;
         Color soft = Color.FromArgb(190, ink);
@@ -138,6 +144,13 @@ internal static class PanelRenderer
 
         void Stack(string top, string bottom, string? widestTop = null, string? widestBottom = null)
         {
+            // One line on its own sits in the middle, not above an empty one.
+            if (bottom.Length == 0 && widestBottom == null)
+            {
+                Text(top, small, soft);
+                return;
+            }
+
             float lineGap = 13f * scale;
             float first = centre - (lineGap - CapHeight * small.Size) / 2f;
             float width = Math.Max(Measure(top, small), Measure(bottom, small));
@@ -197,30 +210,45 @@ internal static class PanelRenderer
 
         var status = content.Status;
 
+        // Each part remembers which items are its own, so the mouse can be
+        // matched to it and the part under the cursor can be lit.
+        var parts = new List<(PanelPart Part, int From, int To)>();
+        void Part(PanelPart part, Action build)
+        {
+            int from = items.Count;
+            build();
+            parts.Add((part, from, items.Count));
+        }
+
+        // The panel starts with room for the first part's highlight.
+        Gap(HighlightPad);
+
         // A muted microphone leads the panel, in red, so it is hard to miss.
         if (status.MicMuted)
         {
-            Glyph(Glyphs.MicrophoneOff, 18f, MicMutedRed);
-            Gap(12);
-        }
-
-        if (status.Meters is { } meters)
-        {
-            Stack(meters.Load, meters.Network, SystemMeters.Widest.Load, SystemMeters.Widest.Network);
+            Part(PanelPart.Mic, () => Glyph(Glyphs.MicrophoneOff, 18f, MicMutedRed));
             Gap(12);
             Divider();
             Gap(12);
         }
 
-        int mediaFrom = -1, mediaTo = -1;
+        if (status.Meters is { } meters)
+        {
+            Part(PanelPart.Meters, () => Stack(meters.Load, meters.Network, SystemMeters.Widest.Load, SystemMeters.Widest.Network));
+            Gap(12);
+            Divider();
+            Gap(12);
+        }
+
         if (status.Media is { } media)
         {
-            mediaFrom = items.Count;
-            Glyph(media.Playing ? Glyphs.MusicNote : Glyphs.Pause, 16f, soft);
-            Gap(8);
-            float most = 170f * scale;
-            Stack(Fit(media.Title, small, most), Fit(media.Artist, small, most));
-            mediaTo = items.Count;
+            Part(PanelPart.Media, () =>
+            {
+                Glyph(media.Playing ? Glyphs.MusicNote : Glyphs.Pause, 16f, soft);
+                Gap(8);
+                float most = 170f * scale;
+                Stack(Fit(media.Title, small, most), Fit(media.Artist, small, most));
+            });
             Gap(12);
             Divider();
             Gap(12);
@@ -242,56 +270,81 @@ internal static class PanelRenderer
 
         if (status.AudioGlyph != null && status.Volume != null)
         {
-            Glyph(status.AudioGlyph, 16f, soft);
-            Gap(6);
-            FixedText(status.Volume, "Muted", small, soft);
+            Part(PanelPart.Volume, () =>
+            {
+                Glyph(status.AudioGlyph, 16f, soft);
+                Gap(6);
+                FixedText(status.Volume, "Muted", small, soft);
+            });
             Gap(12);
             Divider();
             Gap(12);
         }
 
-        Text(content.Time, big, ink);
-        if (content.Meridiem.Length > 0)
+        Part(PanelPart.Clock, () =>
         {
-            Gap(4);
-            Text(content.Meridiem, small, soft);
-        }
+            Text(content.Time, big, ink);
+            if (content.Meridiem.Length > 0)
+            {
+                Gap(4);
+                Text(content.Meridiem, small, soft);
+            }
 
-        Gap(10);
-        Stack(content.Day, content.Date);
+            Gap(10);
+            Stack(content.Day, content.Date);
+        });
 
-        int weatherFrom = -1, weatherTo = -1;
         if (content.Weather is { } weather)
         {
             Gap(12);
             Divider();
             Gap(12);
-            weatherFrom = items.Count;
-            Icon(weather);
-            Gap(8);
-            Text(weather.Temperature, big, ink);
-            Gap(14);
-            Text(weather.Low, small, softer);
-            Gap(7);
-            RangeBar(weather.Position);
-            Gap(7);
-            Text(weather.High, small, softer);
-            weatherTo = items.Count;
+            Part(PanelPart.Weather, () =>
+            {
+                Icon(weather);
+                Gap(8);
+                Text(weather.Temperature, big, ink);
+                Gap(14);
+                Text(weather.Low, small, softer);
+                Gap(7);
+                RangeBar(weather.Position);
+                Gap(7);
+                Text(weather.High, small, softer);
+            });
         }
 
-        Gap(2);
+        // Room for the last part's highlight.
+        Gap(HighlightPad);
 
-        float Edge(int index) => items.Take(index).Sum(item => item.Width);
-        regions = new PanelRegions(
-            mediaFrom < 0 ? 0 : Edge(mediaFrom), mediaFrom < 0 ? 0 : Edge(mediaTo),
-            weatherFrom < 0 ? 0 : Edge(weatherFrom), weatherFrom < 0 ? 0 : Edge(weatherTo));
+        var edges = new float[items.Count + 1];
+        for (int i = 0; i < items.Count; i++)
+            edges[i + 1] = edges[i] + items[i].Width;
 
-        int total = Math.Max(1, (int)MathF.Ceiling(items.Sum(item => item.Width)));
+        spans = parts.Select(p => new PanelSpan(p.Part, edges[p.From], edges[p.To])).ToArray();
+
+        int total = Math.Max(1, (int)MathF.Ceiling(edges[^1]));
         var bitmap = new Bitmap(total, Math.Max(1, height), PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bitmap))
         {
             g.Clear(Color.Transparent);
             Prepare(g);
+
+            // The part under the cursor is lit from behind, the way the
+            // taskbar lights its own buttons.
+            foreach (var span in spans)
+            {
+                if (span.Part != content.Hover || span.Part == PanelPart.None)
+                    continue;
+
+                float pad = HighlightPad * scale;
+                float inset = MathF.Round(4f * scale);
+                var box = new RectangleF(
+                    MathF.Round(span.Left - pad), inset,
+                    MathF.Round(span.Right - span.Left + 2 * pad), height - 2 * inset);
+                using var lit = new SolidBrush(Color.FromArgb(lightTaskbar ? 22 : 30, ink));
+                using var shape = CardCanvas.Rounded(box, 4f * scale);
+                g.FillPath(lit, shape);
+            }
 
             float x = 0f;
             foreach (var item in items)

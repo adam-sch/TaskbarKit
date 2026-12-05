@@ -1,0 +1,122 @@
+using System.Drawing.Imaging;
+
+namespace TaskbarKit;
+
+/// <summary>
+/// Draws every card with made-up contents, so their look can be checked
+/// without the screen: each to a file of its own, and all together on one
+/// sheet. Nothing here reads the PC's devices, apps or settings, so the
+/// pictures are safe to show anyone.
+/// </summary>
+internal static class CardPreviews
+{
+    /// <param name="scaleText">Device pixels per DIP as text, such as "1.25". That is also the default.</param>
+    public static int Dump(string directory, string? scaleText)
+    {
+        float scale = float.TryParse(scaleText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float given)
+            ? Math.Clamp(given, 0.5f, 4f)
+            : 1.25f;
+
+        Directory.CreateDirectory(directory);
+        var cards = new List<(string Name, CardImage Image)>();
+        foreach (var (name, draw) in Samples())
+        {
+            var image = draw(scale);
+            cards.Add((name, image));
+            string file = Path.Combine(directory, $"card-{name}.png");
+            image.Bitmap.Save(file, ImageFormat.Png);
+            Console.WriteLine($"{file}  {image.Bitmap.Width}x{image.Bitmap.Height}  {image.Hits.Count} place(s) that answer the mouse");
+        }
+
+        // The sheet: cards side by side on a backdrop the colour of a dark desktop.
+        int gap = (int)(24 * scale);
+        int width = gap + cards.Sum(card => card.Image.Bitmap.Width + gap);
+        int height = gap * 2 + cards.Max(card => card.Image.Bitmap.Height);
+        using (var sheet = new Bitmap(width, height, PixelFormat.Format24bppRgb))
+        {
+            using (var g = Graphics.FromImage(sheet))
+            {
+                g.Clear(Color.FromArgb(0x0c, 0x0c, 0x0c));
+                int x = gap;
+                foreach (var (_, image) in cards)
+                {
+                    g.DrawImageUnscaled(image.Bitmap, x, gap);
+                    using var edge = new Pen(Theme.Edge);
+                    g.DrawRectangle(edge, x - 1, gap - 1, image.Bitmap.Width + 1, image.Bitmap.Height + 1);
+                    x += image.Bitmap.Width + gap;
+                }
+            }
+
+            string path = Path.Combine(directory, "cards-preview.png");
+            sheet.Save(path, ImageFormat.Png);
+            Console.WriteLine(path);
+        }
+
+        foreach (var (_, image) in cards)
+            image.Dispose();
+        return 0;
+    }
+
+    private static IEnumerable<(string Name, Func<float, CardImage> Draw)> Samples()
+    {
+        var now = new DateTime(2026, 3, 14, 21, 42, 7);
+        yield return ("clock", scale => ClockCard.Draw(now, 0, scale, null));
+        yield return ("clock-turned", scale => ClockCard.Draw(now, 2, scale, _ => { }));
+        yield return ("weather", scale => WeatherCard.Draw(SampleWeather(), scale));
+        yield return ("volume", scale => VolumeCard.Draw(SampleVolume(), scale, null));
+        yield return ("mic", scale => MicCard.Draw("Pause", scale, null));
+    }
+
+    private static VolumeModel SampleVolume() => new(
+        "Headphones",
+        Glyphs.Headphones,
+        0.38f,
+        false,
+        [
+            new VolumeModel.Output("Headphones", "USB Audio DAC", true, true),
+            new VolumeModel.Output("Speakers", "High Definition Audio Device", false, false),
+            new VolumeModel.Output("Monitor", "Display Audio", false, false),
+        ],
+        [
+            new VolumeModel.App("Web Browser", null, 0.8f, false, true),
+            new VolumeModel.App("Music Player", null, 0.45f, false, true),
+            new VolumeModel.App("A Game With A Long Name", null, 1f, true, false),
+            new VolumeModel.App("Voice Chat", null, 0.6f, false, false),
+        ],
+        false,
+        "Pause");
+
+    private static WeatherSnapshot SampleWeather()
+    {
+        var start = DateTime.Now;
+        start = new DateTime(start.Year, start.Month, start.Day, start.Hour, 0, 0);
+        int[] codes = [2, 2, 3, 61, 63, 63, 80, 3, 2, 1, 0, 0];
+        double[] temperatures = [52, 51, 49, 48, 47, 46, 46, 45, 44, 43, 42, 41];
+        int[] chances = [10, 20, 45, 70, 85, 80, 55, 30, 15, 5, 0, 0];
+        var hours = new List<HourForecast>();
+        for (int i = 0; i < 12; i++)
+            hours.Add(new HourForecast(start.AddHours(i), temperatures[i], codes[i], start.AddHours(i).Hour is >= 7 and < 18, chances[i]));
+
+        int[] dayCodes = [63, 3, 2, 0, 71, 95, 45];
+        double[] lows = [41, 38, 36, 33, 28, 35, 39];
+        double[] highs = [58, 55, 57, 61, 34, 49, 52];
+        int[] dayChances = [85, 30, 10, 0, 60, 75, 20];
+        var days = new List<DayForecast>();
+        for (int i = 0; i < 7; i++)
+            days.Add(new DayForecast(start.Date.AddDays(i), lows[i], highs[i], dayCodes[i], dayChances[i]));
+
+        return new WeatherSnapshot(52, 41, 58, 2, false, DateTime.UtcNow.AddMinutes(-8), "Springfield, Illinois")
+        {
+            Hours = hours,
+            Days = days,
+            Soon = [(DateTime.Now.AddMinutes(-5), 0), (DateTime.Now.AddMinutes(10), 0), (DateTime.Now.AddMinutes(25), 0.4)],
+            FeelsLike = 49,
+            Wind = 8,
+            WindFrom = 315,
+            WindUnit = "mph",
+            Humidity = 62,
+            Sunrise = start.Date.AddHours(7).AddMinutes(12),
+            Sunset = start.Date.AddHours(16).AddMinutes(31),
+        };
+    }
+}

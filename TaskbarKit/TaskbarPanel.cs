@@ -1,6 +1,49 @@
 namespace TaskbarKit;
 
 /// <summary>
+/// Where the panel and each of its parts are on screen, in pixels. A part's
+/// rectangle reaches halfway to its neighbours, so there is no dead space
+/// between two parts. Made afresh whenever the panel moves or changes.
+/// </summary>
+internal sealed class PanelHotspots
+{
+    private readonly (PanelPart Part, Rectangle Bounds)[] _parts;
+
+    public PanelHotspots(Rectangle panel, (PanelPart Part, Rectangle Bounds)[] parts)
+    {
+        Panel = panel;
+        _parts = parts;
+    }
+
+    public Rectangle Panel { get; }
+
+    public Rectangle Media => Of(PanelPart.Media);
+
+    /// <summary>The part's rectangle, or an empty one when the part isn't shown.</summary>
+    public Rectangle Of(PanelPart part)
+    {
+        foreach (var (candidate, bounds) in _parts)
+        {
+            if (candidate == part)
+                return bounds;
+        }
+
+        return Rectangle.Empty;
+    }
+
+    public PanelPart At(int x, int y)
+    {
+        foreach (var (part, bounds) in _parts)
+        {
+            if (bounds.Contains(x, y))
+                return part;
+        }
+
+        return PanelPart.None;
+    }
+}
+
+/// <summary>
 /// A display-only panel drawn over the taskbar, just left of the tray. It
 /// shows the clock and the weather; what they look like is PanelRenderer's
 /// business, this class owns the window.
@@ -18,9 +61,6 @@ namespace TaskbarKit;
 /// thread of its own that does nothing but paint and can never keep the
 /// taskbar waiting.
 /// </summary>
-/// <summary>The panel's parts that answer the mouse, in screen pixels. Empty when not shown.</summary>
-internal sealed record PanelHotspots(Rectangle Media, Rectangle Weather);
-
 internal sealed class TaskbarPanel : IDisposable
 {
     // Short enough that the panel is gone within a frame or two of a
@@ -50,6 +90,7 @@ internal sealed class TaskbarPanel : IDisposable
     private volatile PanelStatus _status = PanelStatus.None;
     private volatile PanelHotspots? _hotspots;
     private volatile bool _showing;
+    private volatile int _hover;
 
     // The fields below are only touched on the panel thread.
     private PanelWindow? _window;
@@ -58,7 +99,7 @@ internal sealed class TaskbarPanel : IDisposable
     private uint _timerMs;
     private Bitmap? _frame;
     private PanelContent? _shown;
-    private PanelRegions _regions;
+    private PanelSpan[] _spans = [];
     private (int Height, float Scale, bool Light) _frameKey;
     private long _lastMinute = -1;
     private Native.RECT _bounds;
@@ -105,10 +146,24 @@ internal sealed class TaskbarPanel : IDisposable
     }
 
     /// <summary>
-    /// Where the media and weather parts are on screen right now, or null while
-    /// the panel is hidden. Read from any thread.
+    /// Where the panel's parts are on screen right now, or null while the
+    /// panel is hidden. Read from any thread.
     /// </summary>
     public PanelHotspots? Hotspots => _hotspots;
+
+    /// <summary>The part under the cursor, which is drawn lit. Set from any thread.</summary>
+    public PanelPart Hover
+    {
+        get => (PanelPart)_hover;
+        set
+        {
+            if (_hover != (int)value)
+            {
+                _hover = (int)value;
+                RequestRefresh();
+            }
+        }
+    }
 
     /// <summary>
     /// True while the panel is on screen. False when it is turned off, or
@@ -262,10 +317,7 @@ internal sealed class TaskbarPanel : IDisposable
             Push(handle, _frame, bounds.Left, bounds.Top);
             _bounds = bounds;
 
-            Rectangle Span(float left, float right) => right <= left
-                ? Rectangle.Empty
-                : Rectangle.FromLTRB(bounds.Left + (int)left, bounds.Top, bounds.Left + (int)MathF.Ceiling(right), bounds.Bottom);
-            _hotspots = new PanelHotspots(Span(_regions.MediaLeft, _regions.MediaRight), Span(_regions.WeatherLeft, _regions.WeatherRight));
+            _hotspots = MakeHotspots(bounds, _spans);
         }
 
         if (!_visible)
@@ -274,6 +326,26 @@ internal sealed class TaskbarPanel : IDisposable
             _visible = true;
             _showing = true;
         }
+    }
+
+    /// <summary>
+    /// Turns the drawn parts into screen rectangles. Each one is widened to the
+    /// middle of the gap on either side, and the outer two to the panel's ends.
+    /// </summary>
+    private static PanelHotspots MakeHotspots(Native.RECT bounds, PanelSpan[] spans)
+    {
+        var parts = new (PanelPart, Rectangle)[spans.Length];
+        int width = bounds.Right - bounds.Left;
+        for (int i = 0; i < spans.Length; i++)
+        {
+            float left = i == 0 ? 0 : (spans[i - 1].Right + spans[i].Left) / 2f;
+            float right = i == spans.Length - 1 ? width : (spans[i].Right + spans[i + 1].Left) / 2f;
+            int from = Math.Clamp((int)MathF.Round(left), 0, width);
+            int to = Math.Clamp((int)MathF.Round(right), from, width);
+            parts[i] = (spans[i].Part, Rectangle.FromLTRB(bounds.Left + from, bounds.Top, bounds.Left + to, bounds.Bottom));
+        }
+
+        return new PanelHotspots(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), parts);
     }
 
     private void Hide(nint handle)
@@ -304,11 +376,11 @@ internal sealed class TaskbarPanel : IDisposable
         _stale = false;
         _lastMinute = minute;
 
-        var content = PanelContent.Create(now, _weather, _status);
+        var content = PanelContent.Create(now, _weather, _status, (PanelPart)_hover);
         if (_frame != null && key == _frameKey && content.Equals(_shown))
             return false;
 
-        var frame = PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out _regions);
+        var frame = PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out _spans);
         _frame?.Dispose();
         _frame = frame;
         _frameKey = key;

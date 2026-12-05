@@ -55,7 +55,8 @@ internal sealed class SettingsForm : Form
         ShowInTaskbar = true;
         ClientSize = new Size(620, 660);
         MinimumSize = new Size(560, 480);
-        using (var icon = Glyphs.RenderIcon(Glyphs.Speakers, 32, CheatSheet.SwapHue))
+        // A grey that reads on a dark title bar and on a light one.
+        using (var icon = Glyphs.RenderIcon(Glyphs.Speakers, 32, Color.FromArgb(0x9c, 0x9c, 0x9c)))
             Icon = (Icon)icon.Clone();
 
         var tabs = Tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
@@ -231,6 +232,7 @@ internal sealed class SettingsForm : Form
         Check(page, "Show what's playing", _config.Panel.ShowMedia, on => _config.Panel.ShowMedia = on);
         Check(page, "Show the output device and volume", _config.Panel.ShowVolume, on => _config.Panel.ShowVolume = on);
         Check(page, "Show CPU, memory and network", _config.Panel.ShowMeters, on => _config.Panel.ShowMeters = on);
+        Check(page, "Open a card when the cursor rests on a part of the panel", _config.Panel.ShowCards, on => _config.Panel.ShowCards = on);
         Number(page, "Size", (decimal)Math.Clamp(_config.Panel.Scale, 0.5, 3.0), 0.5m, 3.0m, 0.1m, value => _config.Panel.Scale = (double)value, decimals: 1);
 
         Heading(page, "Weather");
@@ -290,8 +292,8 @@ internal sealed class SettingsForm : Form
             Text = "Open config.json",
             AutoSize = true,
             Margin = new Padding(3, 14, 3, 3),
-            LinkColor = CheatSheet.VolumeHue,
-            ActiveLinkColor = CheatSheet.VolumeHue,
+            LinkColor = SystemColors.ControlText,
+            ActiveLinkColor = SystemColors.ControlText,
         };
         file.LinkClicked += (_, _) =>
         {

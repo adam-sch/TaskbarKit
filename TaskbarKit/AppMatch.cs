@@ -347,16 +347,28 @@ internal interface ISimpleAudioVolume
     [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
 }
 
+/// <summary>One app's audio session on one output. <paramref name="Active"/> means it is making sound now.</summary>
+internal sealed record AudioSession(uint ProcessId, bool Active, ISimpleAudioVolume Volume);
+
 /// <summary>Every app's audio session on every active output, with the process it belongs to.</summary>
 internal static class AudioSessions
 {
     private const uint DeviceStateActive = 0x1;
     private const uint ClsCtxAll = 23;
+    private const int SessionActive = 1;
     private const int SessionExpired = 2;
 
     public static List<(uint ProcessId, ISimpleAudioVolume Volume)> All()
     {
         var found = new List<(uint, ISimpleAudioVolume)>();
+        foreach (var session in Snapshot())
+            found.Add((session.ProcessId, session.Volume));
+        return found;
+    }
+
+    public static List<AudioSession> Snapshot()
+    {
+        var found = new List<AudioSession>();
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
         if (enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceStateActive, out var devices) != 0)
             return found;
@@ -390,7 +402,7 @@ internal static class AudioSessions
                 }
 
                 if (session is ISimpleAudioVolume volume)
-                    found.Add((pid, volume));
+                    found.Add(new AudioSession(pid, state == SessionActive, volume));
             }
         }
 

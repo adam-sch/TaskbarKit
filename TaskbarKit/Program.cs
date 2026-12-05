@@ -79,6 +79,9 @@ internal static class Cli
                 case "--dump-settings":
                     return DumpSettings(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
 
+                case "--dump-cards":
+                    return CardPreviews.Dump(args.Length > 1 ? args[1] : AppContext.BaseDirectory, args.Length > 2 ? args[2] : null);
+
                 case "--dump-forecast":
                     return DumpForecast(args.Length > 1 ? args[1] : AppContext.BaseDirectory, args.Length > 2 ? args[2] : null);
 
@@ -371,11 +374,14 @@ internal static class Cli
         Console.WriteLine($"hours: {reading.Hours.Count}  rain: {reading.RainNote ?? "(none)"}");
         foreach (var hour in reading.Hours)
             Console.WriteLine($"  {hour.Time:ddd h tt}  {hour.Temperature:0}  {hour.Kind}  {hour.RainChance}%");
+        foreach (var day in reading.Days)
+            Console.WriteLine($"  {day.Date:ddd MMM d}  {day.Low:0} to {day.High:0}  {day.Kind}  {day.RainChance}%");
+        Console.WriteLine($"feels like: {reading.FeelsLike:0.#}  wind: {reading.Wind:0.#} {reading.WindUnit} from {reading.WindFrom:0}  humidity: {reading.Humidity}%  sun: {reading.Sunrise:t} to {reading.Sunset:t}");
 
         Directory.CreateDirectory(directory);
-        using var image = ForecastRenderer.Render(reading, 1.25f);
+        using var image = WeatherCard.Draw(reading, 1.25f);
         string path = Path.Combine(directory, "forecast-preview.png");
-        image.Save(path, ImageFormat.Png);
+        image.Bitmap.Save(path, ImageFormat.Png);
         Console.WriteLine(path);
         return 0;
     }

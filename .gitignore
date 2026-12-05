@@ -10,3 +10,6 @@ TaskbarKit/dist/
 .vs/
 *.user
 Thumbs.db
+
+# Claude Code session files
+.claude/

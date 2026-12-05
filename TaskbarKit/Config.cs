@@ -43,6 +43,9 @@ internal sealed class PanelConfig
 
     /// <summary>Show what's playing. Scrolling over it skips tracks; a middle click plays or pauses.</summary>
     public bool ShowMedia { get; set; } = true;
+
+    /// <summary>Resting the cursor on a part of the panel opens a card with more about it.</summary>
+    public bool ShowCards { get; set; } = true;
 }
 
 internal sealed class WeatherConfig
