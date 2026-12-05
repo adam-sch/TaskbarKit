@@ -65,6 +65,8 @@ internal static class CardPreviews
         yield return ("clock", scale => ClockCard.Draw(now, 0, scale, null));
         yield return ("clock-turned", scale => ClockCard.Draw(now, 2, scale, _ => { }));
         yield return ("weather", scale => WeatherCard.Draw(SampleWeather(), scale));
+        yield return ("media", scale => MediaCard.Draw(SampleMedia(SampleCover()), scale, null));
+        yield return ("media-paused", scale => MediaCard.Draw(SampleMedia(null) with { Playing = false, Title = "A Talk With a Long Title That Runs On to a Second Line and Then Further Still", Album = "", Duration = TimeSpan.FromMinutes(83), Position = TimeSpan.FromMinutes(21.4), CanPrevious = false }, scale, null));
         yield return ("volume", scale => VolumeCard.Draw(SampleVolume(), scale, null));
         yield return ("mic", scale => MicCard.Draw("Pause", scale, null));
     }
@@ -91,6 +93,37 @@ internal static class CardPreviews
         ];
         var snapshot = new SystemSnapshot(18.6, cores, byCpu, byMemory, (long)(17.4 * (1L << 30)), (long)(61.7 * (1L << 30)), 314, 6104, 173_873);
         return new SystemModel(snapshot, "↓ 1.2M  ↑ 64K", new TimeSpan(3, 4, 12, 0));
+    }
+
+    private static MediaModel SampleMedia(Bitmap? cover) => new(
+        "Night Drive",
+        "The Example Band",
+        "Roads at Dusk",
+        "Music Player",
+        Playing: true,
+        Position: TimeSpan.FromSeconds(83),
+        Duration: TimeSpan.FromSeconds(214),
+        cover,
+        CanPrevious: true,
+        CanNext: true,
+        CanPlayPause: true,
+        CanSeek: true);
+
+    // A made-up cover: a dusk sky over a road. The preview run ends before it would need disposing.
+    private static Bitmap SampleCover()
+    {
+        var cover = new Bitmap(200, 200);
+        using var g = Graphics.FromImage(cover);
+        using (var sky = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, 200, 200), Color.FromArgb(0x2b, 0x2f, 0x4a), Color.FromArgb(0xd9, 0x7b, 0x4f), 90f))
+            g.FillRectangle(sky, 0, 0, 200, 200);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var sun = new SolidBrush(Color.FromArgb(0xf4, 0xd5, 0x8a)))
+            g.FillEllipse(sun, 70, 96, 60, 60);
+        using (var ground = new SolidBrush(Color.FromArgb(0x1b, 0x1b, 0x22)))
+            g.FillRectangle(ground, 0, 132, 200, 68);
+        using (var road = new SolidBrush(Color.FromArgb(0x3a, 0x3a, 0x44)))
+            g.FillPolygon(road, [new Point(92, 132), new Point(108, 132), new Point(170, 200), new Point(30, 200)]);
+        return cover;
     }
 
     private static VolumeModel SampleVolume() => new(

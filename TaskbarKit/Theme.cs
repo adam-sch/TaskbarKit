@@ -52,7 +52,7 @@ internal enum PanelPart
 /// <paramref name="Slide"/> makes the place a slider: it gets how far along
 /// its width the cursor is, from 0 to 1, on a press and while dragging.
 /// </summary>
-internal sealed record CardHit(Rectangle Bounds, Action? Click = null, Action<int>? Wheel = null, Action<double>? Slide = null);
+internal sealed record CardHit(Rectangle Bounds, Action? Click = null, Action<int>? Wheel = null, Action<double>? Slide = null, bool Round = false);
 
 /// <summary>A drawn card: its picture and the places on it that answer the mouse.</summary>
 internal sealed class CardImage(Bitmap bitmap, IReadOnlyList<CardHit> hits) : IDisposable
@@ -162,6 +162,40 @@ internal sealed class CardFonts : IDisposable
         }
 
         return low == 0 ? "…" : text[..low].TrimEnd() + "…";
+    }
+
+    /// <summary>
+    /// Breaks text between words into lines no wider than a width, at most
+    /// <paramref name="most"/> of them. What is left over ends the last line,
+    /// cut with an ellipsis.
+    /// </summary>
+    public static List<string> Wrap(string text, Font font, int width, int most)
+    {
+        var lines = new List<string>();
+        string[] words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string line = "";
+        for (int i = 0; i < words.Length; i++)
+        {
+            string longer = line.Length == 0 ? words[i] : line + " " + words[i];
+            if (line.Length == 0 || Width(longer, font) <= width)
+            {
+                line = longer;
+                continue;
+            }
+
+            if (lines.Count >= most - 1)
+            {
+                line = line + " " + string.Join(' ', words[i..]);
+                break;
+            }
+
+            lines.Add(Fit(line, font, width));
+            line = words[i];
+        }
+
+        if (line.Length > 0)
+            lines.Add(Fit(line, font, width));
+        return lines;
     }
 
     public void Dispose()
@@ -306,11 +340,23 @@ internal sealed class CardCanvas : IDisposable
             Fill(new RectangleF(x, y, Math.Max(height, filled), height), fill ?? Theme.Fill, height / 2f);
     }
 
+    /// <summary>
+    /// The round handle of a slider, ringed in the card's colour so it reads
+    /// against the bar on either side of it.
+    /// </summary>
+    public void Knob(int left, int right, int centreY, float level, int size, Color color)
+    {
+        float x = left + Math.Clamp(level, 0f, 1f) * (right - left);
+        x = Math.Clamp(x, left + size / 2f, right - size / 2f);
+        Fill(new RectangleF(x - size / 2f - 2, centreY - size / 2f - 2, size + 4, size + 4), Back, size);
+        Fill(new RectangleF(x - size / 2f, centreY - size / 2f, size, size), color, size / 2f);
+    }
+
     public void Glyph(string glyph, RectangleF box, Color color) => Glyphs.Draw(G, glyph, box, color);
 
-    /// <summary>Marks a place that answers the mouse.</summary>
-    public void Hit(Rectangle bounds, Action? click = null, Action<int>? wheel = null, Action<double>? slide = null) =>
-        _hits.Add(new CardHit(bounds, click, wheel, slide));
+    /// <summary>Marks a place that answers the mouse. <paramref name="round"/> lights it as a circle, for a round button.</summary>
+    public void Hit(Rectangle bounds, Action? click = null, Action<int>? wheel = null, Action<double>? slide = null, bool round = false) =>
+        _hits.Add(new CardHit(bounds, click, wheel, slide, round));
 
     /// <summary>
     /// Hands over the finished card, cut off below <paramref name="height"/>

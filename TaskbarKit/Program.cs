@@ -409,7 +409,7 @@ internal static class Cli
         Console.WriteLine($"position: {details.Position:h\\:mm\\:ss\\.fff} as of {(details.PositionAsOfUtc == default ? "(not reported)" : details.PositionAsOfUtc.ToString("yyyy-MM-dd HH:mm:ss.fff") + " UTC")}");
         Console.WriteLine($"position now: {details.PositionAt(DateTime.UtcNow):h\\:mm\\:ss\\.fff}");
         Console.WriteLine($"duration: {details.Duration:h\\:mm\\:ss\\.fff}");
-        Console.WriteLine($"controls: previous {YesNo(details.CanPrevious)}, next {YesNo(details.CanNext)}, play/pause {YesNo(details.CanPlayPause)}");
+        Console.WriteLine($"controls: previous {YesNo(details.CanPrevious)}, next {YesNo(details.CanNext)}, play/pause {YesNo(details.CanPlayPause)}, seek {YesNo(details.CanSeek)}");
 
         if (art == null)
         {
@@ -439,7 +439,7 @@ internal static class Cli
             // handler only starts the read and the line is printed when the
             // read is done.
             int changes = 0;
-            Action onChanged = () =>
+            Action<bool> onChanged = _ =>
             {
                 int count = Interlocked.Increment(ref changes);
                 double at = timer.Elapsed.TotalSeconds;

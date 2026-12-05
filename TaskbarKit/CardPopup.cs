@@ -266,10 +266,11 @@ internal sealed class CardPopup : Form
         // The place under the cursor is lit, like a button on the taskbar.
         if (_hot >= 0 && _hot < image.Hits.Count)
         {
-            var box = image.Hits[_hot].Bounds;
+            var hit = image.Hits[_hot];
+            var box = hit.Bounds;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var lit = new SolidBrush(Color.FromArgb(22, Color.White));
-            using var shape = CardCanvas.Rounded(box, 5f * _scale);
+            using var shape = CardCanvas.Rounded(box, hit.Round ? Math.Min(box.Width, box.Height) / 2f : 5f * _scale);
             e.Graphics.FillPath(lit, shape);
         }
     }

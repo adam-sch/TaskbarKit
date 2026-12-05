@@ -47,7 +47,8 @@ internal sealed record MediaDetails(
     Bitmap? Art,
     bool CanPrevious,
     bool CanNext,
-    bool CanPlayPause)
+    bool CanPlayPause,
+    bool CanSeek = false)
 {
     /// <summary>
     /// Where playback has got to at the given moment: the last reported
@@ -96,13 +97,14 @@ internal sealed class MediaService : IDisposable
     /// <summary>What is playing or paused now, or null when no app has a media session. Read from any thread.</summary>
     public MediaView? Current => _current;
 
-    private event Action? Listeners;
+    private event Action<bool>? Listeners;
 
     /// <summary>
     /// Raised when anything <see cref="ReadDetailsAsync"/> reports may have
     /// changed: another session became the current one, or the current one
     /// changed its title or picture, its playing state or controls, or its
-    /// position. It says nothing about what changed, and comes on whatever
+    /// position. The argument is true when only the position moved, which
+    /// leaves the title and the picture as they were. It comes on whatever
     /// thread Windows reports on, never the UI thread.
     /// <para>
     /// Listen only while something on screen needs it. Position reports are
@@ -111,7 +113,7 @@ internal sealed class MediaService : IDisposable
     /// does no more than it did before this event existed.
     /// </para>
     /// </summary>
-    public event Action? Changed
+    public event Action<bool>? Changed
     {
         add
         {
@@ -155,6 +157,16 @@ internal sealed class MediaService : IDisposable
     public void Next() => Send(session => session.TrySkipNextAsync());
 
     public void Previous() => Send(session => session.TrySkipPreviousAsync());
+
+    /// <summary>
+    /// Moves playback to a point counted from the start of the track. An app
+    /// that doesn't allow it leaves playback where it was.
+    /// </summary>
+    public void Seek(TimeSpan position) => Send(session =>
+    {
+        var start = session.GetTimelineProperties()?.StartTime ?? TimeSpan.Zero;
+        return session.TryChangePlaybackPositionAsync((start + position).Ticks);
+    });
 
     private void Send(Func<GlobalSystemMediaTransportControlsSession, global::Windows.Foundation.IAsyncOperation<bool>> command)
     {
@@ -202,32 +214,32 @@ internal sealed class MediaService : IDisposable
         }
 
         _ = ReadAsync(session);
-        RaiseChanged();
+        RaiseChanged(positionOnly: false);
     }
 
     private void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
     {
         _ = ReadAsync(sender);
-        RaiseChanged();
+        RaiseChanged(positionOnly: false);
     }
 
     private void OnPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
     {
         _ = ReadAsync(sender);
-        RaiseChanged();
+        RaiseChanged(positionOnly: false);
     }
 
     // Comes each time the app tells Windows its position, and how often that
     // is, is up to the app. Chrome playing a video sent none in a minute: it
     // gives a position and a time once and leaves the rest to the clock. A
     // test app that reported every second raised this every second.
-    private void OnTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args) => RaiseChanged();
+    private void OnTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args) => RaiseChanged(positionOnly: true);
 
-    private void RaiseChanged()
+    private void RaiseChanged(bool positionOnly)
     {
         try
         {
-            Listeners?.Invoke();
+            Listeners?.Invoke(positionOnly);
         }
         catch (Exception ex)
         {
@@ -272,7 +284,14 @@ internal sealed class MediaService : IDisposable
         }
     }
 
-    private async Task ReadAsync(GlobalSystemMediaTransportControlsSession? session)
+    // A session in the middle of changing track can refuse a read for a
+    // moment ("the device is not ready", "the call failed"). Left at that, the
+    // panel would keep the old title until the next change, so the read is
+    // tried again twice before anything is written to the log.
+    private const int ReadRetries = 2;
+    private const int ReadRetryDelayMs = 350;
+
+    private async Task ReadAsync(GlobalSystemMediaTransportControlsSession? session, int attempt = 0)
     {
         if (session == null)
         {
@@ -280,6 +299,7 @@ internal sealed class MediaService : IDisposable
             return;
         }
 
+        bool retry = false;
         try
         {
             var properties = await session.TryGetMediaPropertiesAsync();
@@ -292,9 +312,23 @@ internal sealed class MediaService : IDisposable
             if (_session?.SourceAppUserModelId == session.SourceAppUserModelId)
                 _current = title.Length > 0 ? new MediaView(title, artist, playing) : null;
         }
+        catch (COMException) when (attempt < ReadRetries)
+        {
+            retry = true;
+        }
         catch (Exception ex)
         {
-            Log.Error("Reading what is playing", ex);
+            LogOnce($"Reading what is playing (0x{ex.HResult:X8})", ex);
+        }
+
+        if (retry)
+        {
+            await Task.Delay(ReadRetryDelayMs).ConfigureAwait(false);
+
+            // Only for the session that is still the current one; a new
+            // session has had a read of its own.
+            if (ReferenceEquals(Volatile.Read(ref _session), session))
+                await ReadAsync(session, attempt + 1).ConfigureAwait(false);
         }
     }
 
@@ -411,7 +445,8 @@ internal sealed class MediaService : IDisposable
             Art: null,
             CanPrevious: controls?.IsPreviousEnabled ?? false,
             CanNext: controls?.IsNextEnabled ?? false,
-            CanPlayPause: controls != null && (controls.IsPlayPauseToggleEnabled || (playing ? controls.IsPauseEnabled : controls.IsPlayEnabled)));
+            CanPlayPause: controls != null && (controls.IsPlayPauseToggleEnabled || (playing ? controls.IsPauseEnabled : controls.IsPlayEnabled)),
+            CanSeek: duration > TimeSpan.Zero && (controls?.IsPlaybackPositionEnabled ?? false));
         return new TextDetails(details, wantArt ? properties.Thumbnail : null);
     }
 

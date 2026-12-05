@@ -335,7 +335,7 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         int barRight = right - figure;
         int thick = fonts.Px(6);
         c.Bar(barLeft, y + (big - thick) / 2, barRight - barLeft, thick, model.Level, model.Muted ? Theme.Ink3 : Theme.Fill);
-        Knob(c, barLeft, barRight, y + big / 2, model.Level, fonts.Px(12), model.Muted ? Theme.Ink3 : Theme.Ink);
+        c.Knob(barLeft, barRight, y + big / 2, model.Level, fonts.Px(12), model.Muted ? Theme.Ink3 : Theme.Ink);
         c.TextRowRight(model.Muted ? "Muted" : $"{Percent(model.Level)}%", fonts.Strong, right, y, big, model.Muted ? Theme.Ink3 : Theme.Ink);
 
         if (actions != null)
@@ -419,7 +419,7 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
                 c.TextRow(CardFonts.Fit(app.Name, fonts.Body, nameWidth), fonts.Body, x, y, row, ink);
 
                 c.Bar(appBarLeft, y + (row - slim) / 2, barRight - appBarLeft, slim, app.Level, quiet ? Theme.Ink3 : Theme.Fill);
-                Knob(c, appBarLeft, barRight, y + row / 2, app.Level, fonts.Px(10), quiet ? Theme.Ink3 : Theme.Ink);
+                c.Knob(appBarLeft, barRight, y + row / 2, app.Level, fonts.Px(10), quiet ? Theme.Ink3 : Theme.Ink);
                 c.TextRowRight(app.Muted ? "Muted" : $"{Percent(app.Level)}%", fonts.Small, right, y, row, app.Muted ? Theme.Ink3 : Theme.Ink2);
 
                 if (actions != null)
@@ -465,15 +465,6 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         return c.Finish(y + pad);
     }
 
-    // The round handle of a slider, ringed in the card's colour so it reads
-    // against the bar on either side of it.
-    private static void Knob(CardCanvas c, int left, int right, int centreY, float level, int size, Color color)
-    {
-        float x = left + Math.Clamp(level, 0f, 1f) * (right - left);
-        x = Math.Clamp(x, left + size / 2f, right - size / 2f);
-        c.Fill(new RectangleF(x - size / 2f - 2, centreY - size / 2f - 2, size + 4, size + 4), Theme.Surface, size);
-        c.Fill(new RectangleF(x - size / 2f, centreY - size / 2f, size, size), color, size / 2f);
-    }
 }
 
 /// <summary>
