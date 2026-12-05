@@ -5,6 +5,7 @@ A Windows tray app that adds these things to the taskbar:
 - a hotkey that swaps between two audio devices,
 - volume control with the mouse wheel over the taskbar,
 - a clock and weather panel drawn on the taskbar,
+- a card under each part of that panel, opened by resting the cursor on the part,
 - a cheat sheet of the controls, shown while Alt is held over the taskbar.
 
 It replaces Windhawk mods, which were unreliable on this PC. It must stay a separate program that does not inject into Explorer, because injected code breaks when a Windows Insider build changes the taskbar.
@@ -19,6 +20,7 @@ It replaces Windhawk mods, which were unreliable on this PC. It must stay a sepa
 - **Do not send test mouse or keyboard input while the user is at the PC**, and check which app is in the foreground before opening windows. An earlier test scrolled inside a fullscreen game.
 - **A Claude session's shell has its own copy of the registry.** The Claude desktop app is a packaged app, so `HKCU` writes from its shell go to a private copy that the rest of Windows never reads, and its `HKCU` reads can show values Windows doesn't have, or hide ones it does. The first **Start with Windows** entry for `Adam` went there on 2026-12-01, so Windows did not start the app at sign-in until this was found on 2026-12-04. Read and write per-account registry settings through `StdRegProv` under `HKEY_USERS\<SID>` (`Invoke-CimMethod -Namespace root\default -ClassName StdRegProv`), or let the app do it from its tray menu. `Win32_StartupCommand` shows the start-up entries Windows really has.
 - **Keep the test list in step with the work.** `docs/testing.md` lists what still needs trying by hand; see "Open items".
+- **Testing with input from a session.** With the user away, a session can move the mouse, scroll, click and press keys through `SendInput`. Aim keys and clicks at a window the session opened itself, never at the user's apps, and stop when Windows reports input the session didn't send. Three things to know: the keyboard hook ignores injected keys, so Alt for the cheat sheet can't be test-pressed (post `WM_CHEAT_SHEET` to the app's "TaskbarKit" window with 1 to show it and 0 to hide it); the app's windows are titled "TaskbarKit panel", "TaskbarKit card", "TaskbarKit cheat sheet" and "TaskbarKit popup", so a test can find them; and a process started hidden has its first window hidden too.
 - **Keep the hotkey reference in step with the bindings.** It is `docs/hotkeys.html`, also published at https://claude.ai/artifact/FKfe6gKQwgRKBs3cfSnyL4.
 
 ## The PC
@@ -67,19 +69,23 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `Program.cs` | Entry point, single-instance check, command-line modes |
 | `SelfUpdate.cs` | Restarts a running copy when a rebuild replaces its file |
 | `Updater.cs` | Installs new GitHub releases by themselves |
-| `TrayApp.cs` | Tray icon and menu, hotkeys, start with Windows; wires the parts together |
+| `TrayApp.cs` | Tray icon and menu, hotkeys, start with Windows; wires the parts together. Also `MemoryTidy` and `MemoryReport` |
 | `Config.cs` | Settings classes, loading and hot reload, the log |
 | `Audio.cs`, `Switcher.cs` | Audio devices, volume and mute, the device swap |
 | `MouseHook.cs`, `Keyboard.cs` | Wheel and middle-click handling, the held-Alt watch for the cheat sheet, hotkey parsing, key state |
-| `CheatSheet.cs` | The cheat sheet: its content built from the settings, its drawing, and `CardPopup`, the popup it shares with the forecast |
+| `CheatSheet.cs` | The cheat sheet: its content built from the settings, and its drawing |
+| `Theme.cs` | The greys and fonts everything but the panel is drawn in, `Card` (what every card is), and `CardCanvas`, which cards are drawn on |
+| `CardPopup.cs` | The window that shows whichever card is open and passes it clicks, drags and the wheel. A second one shows the cheat sheet |
+| `ClockCard.cs`, `WeatherCard.cs`, `VolumeCard.cs`, `MediaCard.cs`, `SystemCard.cs` | The cards. `ClockCard.cs` also holds the muted-microphone card |
+| `ProcessSampler.cs` | Per-core load and the heaviest apps, for the System card |
+| `CardPreviews.cs` | Draws and times every card from made-up contents |
 | `SettingsForm.cs` | The settings window and its hotkey recorder; opens by itself on a first run (no config.json yet) |
 | `TaskbarLayout.cs` | Works out which parts of the taskbar are empty, and which app button is where |
 | `AppMatch.cs` | Finds a taskbar button's windows and audio sessions |
 | `TaskbarPanel.cs` | The panel window that sits on the taskbar |
 | `PanelRenderer.cs` | Draws the clock, weather and status parts into the panel |
 | `SystemMeters.cs` | CPU, memory and network figures for the panel |
-| `Media.cs` | What's playing, and play, pause and skip, through Windows' media session API |
-| `Forecast.cs` | Draws the 12-hour forecast card |
+| `Media.cs` | What's playing, and play, pause, skip and seek, through Windows' media session API; the details and cover for the Media card |
 | `Weather.cs`, `WeatherIcons.cs` | Open-Meteo readings, place lookup, weather icons |
 | `Glyphs.cs`, `OsdForm.cs` | Tray and popup icons, the on-screen popup |
 | `Native.cs` | Windows API declarations |
@@ -107,8 +113,13 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--weather [place]` | Looks up a place and prints its reading |
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
 | `--media` | Prints what's playing |
+| `--dump-media <dir> [pixels] [seconds]` | Prints everything known about what's playing and writes its cover to `media-art.png`. With seconds, then lists each change Windows reports for that long |
+| `--dump-cards <dir> [scale]` | Draws every card from made-up contents to `card-<name>.png`, and all of them to `cards-preview.png`. Nothing personal is in them |
+| `--bench-cards [scale]` | Prints how long each card takes to draw |
+| `--top [seconds]` | Prints processor load core by core and the heaviest apps, as the System card reads them |
+| `--memory` | Asks the running copy to write its memory, handle and thread counts to the log, and prints that line |
 | `--dump-settings <dir>` | Draws every page of the settings window, off screen and without focus, to `settings-preview.png` |
-| `--dump-forecast <dir> [place]` | Fetches a live forecast and writes the card to `forecast-preview.png` |
+| `--dump-forecast <dir> [place]` | Fetches a live forecast and writes the Weather card to `forecast-preview.png` |
 | `--dump-cheatsheet <dir>` | Writes the cheat sheet for the current settings to `cheatsheet-preview.png` |
 | `--dump-icons <dir>` | Writes the tray icons as images |
 | `--taskbar-scan` | Prints what the app sees on the taskbar |
@@ -127,7 +138,17 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 - **Matching a button to an app** (`AppMatch.cs`): the button's UIA `AutomationId` is "Appid: <id>". Windows match by their own app ID property, the process's packaged app ID, the exe path (for ids like "{known folder GUID}\path\app.exe"), or the exe's version-info name equal to the button's name; File Explorer is matched by window class. Audio sessions also match by exe path or a name that starts alike, since sound often comes from a helper process. `--taskbar-scan` prints what each button matches.
 - **Left Ctrl + wheel or middle-click anywhere** changes the volume or mutes. This key is provisional; the user wants to come back to it. It is ignored while a full-screen app is in front, which the user decided on 2026-12-05 so that the mouse hook never goes in during a game. "Full-screen" means the window in front covers its whole screen and has neither a title bar nor a sizing frame, and is not the desktop (`MouseHook.IsFullScreenAppInFront`). A maximised window keeps its frame, so it doesn't count; a game's window may itself be maximised, so that alone can't be the test. A full-screen video counts too.
 - **Holding Alt on its own over empty taskbar space** for 0.3 s shows a cheat sheet of every control, built from `config.json`. It closes when Alt is released or another key is pressed, so Alt+Tab and other shortcuts are left alone. While it is open, the app presses an unassigned key (0xE8) so the app in front does not open its menu when Alt is released. The keyboard hook only watches and is only installed while the cursor is over the taskbar. `"cheatSheet": false` turns it off.
-- **Panel interaction.** The panel window ignores the mouse; the mouse hook does the work using the screen rectangles the panel publishes (`TaskbarPanel.Hotspots`). Scrolling over what's playing skips a track (one per gesture), a plain middle-click on it plays or pauses, and resting on the weather for 0.45 s opens the forecast card (`CardPopup`, shared with the cheat sheet).
+- **Panel interaction.** The panel window ignores the mouse; the mouse hook does the work using the screen rectangles the panel publishes (`TaskbarPanel.Hotspots`). Scrolling over what's playing skips a track (one per gesture), and a plain middle-click on it plays or pauses.
+- **Cards.** Resting the cursor on a part of the panel for 0.4 s lights that part and opens its card under it; with a card open, sliding to another part swaps cards after 0.12 s, and the card closes 0.3 s after the cursor has left both the part and the card. `MouseHook.PollCards` decides this on the hook thread and posts to the UI thread, where one window (`CardPopup`) shows whichever card is open. A card object is made when it opens and dropped when it closes, so nothing is kept or read between openings. Cards answer clicks, drags on sliders, and the wheel; the mouse hook hands the wheel over while the cursor is on a card. A slider being dragged keeps its card open wherever the drag wanders. A card and the cheat sheet never show together. Where the taskbar hides itself, a card stays while the cursor is on it. `panel.showCards` and the tray menu turn them off. The cards:
+  - **Weather** (`WeatherCard.cs`): now, the next 12 hours, 7 days, and the rain note, from the reading the app already holds.
+  - **Clock** (`ClockCard.cs`): time with seconds, the date, and a calendar the wheel or arrows turn.
+  - **Volume** (`VolumeCard.cs`): main volume, outputs to switch between (the swap list first), a slider per app with sound, the microphone, and buttons for the mixer and Sound settings. Rows keep their place while the card is open, so nothing moves from under the cursor.
+  - **Media** (`MediaCard.cs`): cover, title, artist, album, progress with seek, and previous, play or pause, next. It reads when it opens and when Windows reports a change. A seek is sent once the drag comes to rest, not at every step of it.
+  - **System** (`SystemCard.cs`): per-core load, memory, network, and the heaviest apps, read once a second on a worker thread while the card is open.
+  - **Microphone** (in `ClockCard.cs`): under the red mic, with a button to unmute.
+- **Everything but the panel is drawn in one set of dark greys** (`Theme.cs`): the cards, the cheat sheet and the popup. The user asked for neutral greys, not blue, on 2026-12-05.
+- **Closing an app from its button checks the taskbar again first.** The hook's map of the buttons can be 4 seconds old while the cursor rests, so `OnTaskCloseRequested` re-reads it and drops the click unless the same running app is still under it. A dropped click is written to the log. The first wheel notch over a button re-reads the map too (`StepVolume`), and uses what is there now.
+- **Times follow the PC's clock setting** in the cards: 24-hour where Windows is set to it (`Theme.TwelveHour`). The panel's own clock is always 12-hour with AM or PM.
 - **Media** comes from Windows' media session API (WinRT). The project projects only the few namespaces it needs, through `Microsoft.Windows.CsWinRT` with `CsWinRTIncludes` and the PC's own Windows metadata, so the exe stays about 1 MB; the full Windows SDK projection would add 24 MB.
 - **The panel** shows, left to right: a red mic when muted, CPU and RAM use over network speed (`panel.showMeters`), what's playing (`panel.showMedia`), the output device icon and volume (`panel.showVolume`), the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. Status parts are read once a second (`RefreshStatus` in `TrayApp.cs`, `SystemMeters.cs`); the meter is not read while the panel is hidden. It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
 
@@ -136,12 +157,20 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 The user plays games on this PC and will not put up with stutter. The app must cost next to nothing while it sits there, and new work must not change that.
 
 - **Measure with `measure.ps1`** in the repo root. It only reads, and reports processor time from exact cycle counts, the handle count every 5 seconds, memory, and each thread's share. Task Manager's figures miss most of this app's work, because its threads wake briefly on timers.
-- **Measured on 2026-12-05 with a full-screen game in front:** about 0.6 ms of work a second, or 0.06% of one core, and a steady 690 handles. That is 0.24 ms for the panel's thread, 0.22 for the mouse watcher and 0.15 for the main thread. Before that day's changes the same case cost over 1% and the handle count climbed by 10 a second. With the game covering the taskbar but another app in front, it is about 1.7 ms a second, since the mouse watcher is back to its normal pace. The cost with the panel showing has not been measured since the changes.
+- **Measured on 2026-12-05**, in milliseconds of processor time a second (10 ms is 1% of one core):
+  - **A full-screen app in front: 0.5**, or 0.05% of one core, with the handle count steady (a full-screen test window; 0.6 with a real game earlier that day). That is 0.19 for the mouse watcher, 0.17 for the panel's thread and 0.13 for the main thread. Before that day's changes this case cost over 1% and the handle count climbed by 10 a second. With the game covering the taskbar but another app in front, it is about 1.7, since the mouse watcher is back to its normal pace.
+  - **The desktop, panel showing, cursor elsewhere: 2.9.** Panel 1.5, mouse watcher 1.1, main thread 0.2.
+  - **Cursor resting on the taskbar: 4.7.** The mouse watcher rises to 1.5 with its hook in, and reading the taskbar's buttons adds 1.2. That reading cost 9.6 before it slowed down for a resting cursor.
+  - **A card held open, in all:** Weather 4.7 (it adds nothing), Clock 7, Media 8, Sound 10, System 11.5. Up to 2 of each figure was one-off compiling in the first minutes after a start.
+  - **Drawing a card** takes 1 to 5 ms (`--bench-cards`).
 - **What runs all the time:** the mouse watcher's check (`MouseHook.Poll`, every 30 ms, or every 250 ms while a full-screen app is in front), the panel's tick (every 50 ms while it shows, every 250 ms while it is hidden), and the status read once a second. A check costs 40 to 60 millionths of a second, nearly all of it the thread waking up rather than the work it does, so fewer wake-ups save more than cheaper ones.
 - **The low-level hooks are the part that can hold up a game.** While one is in, every mouse or key event in Windows waits for this app to pass it on. They are only in while the cursor is on a taskbar that is really showing at that point, or while the anywhere key is held with no full-screen app in front.
 - **Nothing is looked up afresh on a timer.** `AudioService` keeps the device objects and the device list until Windows reports a device change, and `SystemMeters` keeps the network adapters until Windows reports a network change. The meter is not read, and nothing is drawn, while the panel is hidden.
+- **Reading the taskbar's buttons is the dearest thing the app does**, about 5 ms each time, through UI Automation. It is done every half second only while the cursor is in use on the taskbar (it moved, clicked, scrolled or Alt went down in the last 1.5 s), and every 4 seconds while it rests there. Anything that acts on the map and can't afford an old one reads it again first (`TaskbarLayout.EnsureFresh`).
+- **COM objects made for one reading are let go of by hand** (`Marshal.ReleaseComObject`, as in `AudioSessions.Release`), not left for the garbage collector. Each is an open handle until then.
 - **Cards and popups are drawn when they open**, never ahead of time. A new one should fetch what it shows when the cursor arrives, or use what the app already holds.
 - **The garbage collector** is set to `SustainedLowLatency` in `Program.cs`, so tidying memory doesn't stop the hook thread.
+- **The app tidies its own memory** (`MemoryTidy` in `TrayApp.cs`). The runtime waits until its young generation is full, and sizes that from the processor's cache: about 48 MB on this PC, which this app takes hours to fill. Until then nothing was tidied at all, and private memory climbed from 23 MB to 90 MB over an hour of opening cards. So after every 4 MB handed out the app asks for a small tidy, which takes about 0.9 ms (the longest seen was 1.9 ms). Opening every card 60 times now leaves private memory at 29 to 36 MB. `--memory` prints the running copy's figures, including how many tidies there have been and how long they took; Task Manager can't tell uncollected garbage from a leak.
 
 ## Per-account setup
 
@@ -164,3 +193,5 @@ Claude sessions and Claude's saved notes are stored per Windows account, so a se
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.
+- **The panel's own cost on the desktop.** Its thread wakes every 50 ms while the panel shows, which is 1.5 of the 2.9 ms a second the app costs there. Waking only when something changes would remove most of that. Not done; it costs nothing in a game, where the panel is hidden.
+- **A click on a button just after the taskbar changed.** With the cursor resting on a button, a window opening or closing elsewhere moves the buttons, and for up to 4 seconds a middle-click there is dropped rather than risk closing the wrong app. The next click works. Seen in testing on 2026-12-05; a person moving onto the button doesn't meet it.

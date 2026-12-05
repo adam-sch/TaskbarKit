@@ -6,52 +6,52 @@
      trigger it, tiled in as many columns as the width allows so no cell is
      ever empty. Two footnote tables sit side by side underneath. */
   :root {
-    --bg: #f2f4f8;
+    --bg: #f3f3f3;
     --surface: #ffffff;
-    --ink: #161b25;
-    --ink-2: #4d5768;
-    --ink-3: #7f8a9b;
-    --line: #dde2ea;
+    --ink: #1b1b1b;
+    --ink-2: #555555;
+    --ink-3: #858585;
+    --line: #e0e0e0;
     --key: #ffffff;
-    --key-edge: #bcc5d2;
-    --swap: #0c8a7a;
-    --volume: #2b6be0;
+    --key-edge: #c4c4c4;
+    --swap: #2e8b57;
+    --volume: #a86f00;
     --mute: #d04a34;
-    --mixer: #7450d4;
+    --mixer: #7a7a7a;
     --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
     --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
     --font-key: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #11141a;
-      --surface: #181c24;
-      --ink: #e9edf3;
-      --ink-2: #a9b3c2;
-      --ink-3: #7a8596;
-      --line: #293039;
-      --key: #222834;
-      --key-edge: #434c5b;
-      --swap: #3ec9b4;
-      --volume: #74a4ff;
-      --mute: #ff8b74;
-      --mixer: #ab8dff;
+      --bg: #141414;
+      --surface: #1c1c1c;
+      --ink: #f2f2f2;
+      --ink-2: #b8b8b8;
+      --ink-3: #848484;
+      --line: #2e2e2e;
+      --key: #292929;
+      --key-edge: #3d3d3d;
+      --swap: #7fcf9a;
+      --volume: #e6b450;
+      --mute: #ff5a5a;
+      --mixer: #b8b8b8;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #11141a;
-    --surface: #181c24;
-    --ink: #e9edf3;
-    --ink-2: #a9b3c2;
-    --ink-3: #7a8596;
-    --line: #293039;
-    --key: #222834;
-    --key-edge: #434c5b;
-    --swap: #3ec9b4;
-    --volume: #74a4ff;
-    --mute: #ff8b74;
-    --mixer: #ab8dff;
+    --bg: #141414;
+    --surface: #1c1c1c;
+    --ink: #f2f2f2;
+    --ink-2: #b8b8b8;
+    --ink-3: #848484;
+    --line: #2e2e2e;
+    --key: #292929;
+    --key-edge: #3d3d3d;
+    --swap: #7fcf9a;
+    --volume: #e6b450;
+    --mute: #ff5a5a;
+    --mixer: #b8b8b8;
     color-scheme: dark;
   }
 
@@ -220,7 +220,7 @@
       <span>Mixer: same action closes it</span>
       <span>Hold <kbd>Alt</kbd> on empty taskbar: this list, on screen</span>
       <span>On the panel's now playing: <kbd class="mouse">Scroll</kbd> skips, <kbd class="mouse">Middle-click</kbd> plays / pauses</span>
-      <span>Rest on the panel's weather: 12-hour forecast</span>
+      <span>Rest on any part of the panel: its card opens under it</span>
       <span>On an app's button: <kbd class="mouse">Scroll</kbd> its volume (if playing), <kbd class="mouse">Middle-click</kbd> close</span>
     </div>
   </header>

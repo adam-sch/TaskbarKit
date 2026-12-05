@@ -4,15 +4,19 @@ Everything here has been built and checked only with the command-line preview mo
 
 Each item says what to do, then what should happen.
 
+Items marked "by test input" were passed on 2026-12-05 by a Claude session sending real mouse and key input while nobody was at the PC. They are ticked, but a person hasn't tried them.
+
 ## Hotkeys and keys
 
-- [ ] **Mute the mic.** Press Pause. → A popup says "Microphone muted" and a red mic appears at the left of the panel. Press Pause again to get "Microphone on", and the red mic goes away.
+- [x] **Mute the mic.** Press Pause. → A popup says "Microphone muted" and a red mic appears at the left of the panel. Press Pause again to get "Microphone on", and the red mic goes away. By test input, with Ctrl+Alt+F10: the red mic came and went, and the window in front didn't get the keys. Pause itself wasn't pressed.
+- [x] **Swap and mixer hotkeys.** Press Ctrl+F13, then again; press Shift+Backspace, then again. → The output swaps and swaps back; the mixer opens and closes. By test input.
 - [ ] **Mic muted elsewhere.** Mute the mic in Windows' sound settings or with a headset button. → The red mic appears within about a second.
 - [ ] **New-install hotkeys.** On a new install, on a keyboard without F13, press Ctrl+Alt+F11, then Ctrl+Alt+F12, then Ctrl+Alt+F10. → The output swaps, the volume mixer opens, then the mic mutes. Ctrl+Backspace still deletes the previous word in a text box.
-- [ ] **Cheat sheet.** Hold Alt on its own over empty taskbar space. → After about 0.3 s the cheat sheet opens below the taskbar. Let go and it closes.
+- [ ] **Cheat sheet.** Hold Alt on its own over empty taskbar space. → After about 0.3 s the cheat sheet opens below the taskbar. Let go and it closes. Not possible by test input, because the app ignores keys that a program sends. On 2026-12-05 the sheet was shown in place by sending the app its own message, and it drew correctly in the dark greys.
 - [ ] **Cheat sheet leaves shortcuts alone.** Alt+Tab while the cursor is over the taskbar. → It switches windows as normal, and no cheat sheet appears.
-- [ ] **Left Ctrl in a full-screen game.** In a full-screen game, hold Left Ctrl and scroll, then middle-click. → The game gets both, and the volume doesn't change. Switch to the desktop and do the same. → The volume changes, at most a quarter of a second after leaving the game. Partly passed on 2026-12-05: with a borderless full-screen game in front, `--status` reported "full-screen app in front: yes". The scroll itself has not been tried.
-- [ ] **Left Ctrl with a maximised window.** Maximise a window on a screen that has no taskbar, hold Left Ctrl and scroll. → The volume changes. A maximised window is not a full-screen one.
+- [ ] **Left Ctrl in a full-screen game.** In a full-screen game, hold Left Ctrl and scroll, then middle-click. → The game gets both, and the volume doesn't change. Switch to the desktop and do the same. → The volume changes, at most a quarter of a second after leaving the game. Passed by test input with a borderless full-screen window in place of a game: the window got the scroll and the click, the volume stayed, the panel hid, and an open card closed. With a real game in front, `--status` reported "full-screen app in front: yes"; the scroll in a real game has not been tried.
+- [x] **Left Ctrl on the desktop.** With an ordinary window in front, hold Left Ctrl and scroll, then middle-click twice. → The volume changes, then mutes and unmutes, and the window gets neither. By test input.
+- [x] **Left Ctrl with a maximised window.** Maximise a window on a screen that has no taskbar, hold Left Ctrl and scroll. → The volume changes. A maximised window is not a full-screen one. By test input.
 - [ ] **Left Ctrl over a full-screen video.** Play a video full screen, or press F11 in a browser, hold Left Ctrl and scroll. → The volume doesn't change. This follows from the rule for games; note it under **Problems found** if it should work there.
 - [ ] **Another screen's taskbar during a game.** On a PC with a taskbar on a second screen, with a full-screen game in front, move to that taskbar and scroll. → The volume changes, at most a quarter of a second after the cursor arrives.
 - [ ] **No menus after the cheat sheet.** With File Explorer, then Word or Excel, in front, hold Alt over the taskbar until the sheet opens, then let go. → The app's menu bar or key tips don't open.
@@ -31,20 +35,41 @@ Each item says what to do, then what should happen.
 - [ ] **Meter across a network change.** Switch between Wi-Fi and Ethernet, or connect a VPN, while something downloads. → The ↓/↑ figures carry on within a second or two, with no huge figure at the moment of the change.
 - [ ] **Back from a full-screen app.** Play a full-screen game for a few minutes, then switch to the desktop. → The panel is back within about a quarter of a second, and the meter reads sensibly from its second update on.
 - [ ] **Explorer restart.** Restart Windows Explorer from Task Manager. → The panel comes back with the taskbar.
-- [ ] **What's playing.** Play something in Spotify, a browser or another player. → Its title and artist show on the panel, with a note icon while playing and a pause icon when paused.
+- [ ] **What's playing.** Play something in Spotify, a browser or another player. → Its title and artist show on the panel, with a note icon while playing and a pause icon when paused. Seen on 2026-12-05 with a private browser window, which gives no real title.
 - [ ] **Skip by scrolling.** Scroll down once over what's playing. → It skips to the next track, once per scroll, however many notches. Scrolling up goes to the previous track.
 - [ ] **Play and pause.** Middle-click what's playing. → It pauses. Middle-click again and it plays.
 - [ ] **Details of what's playing.** While Spotify or another player plays a track with a cover, run `TaskbarKit.exe --dump-media <folder>`. Pause the track and run it again. → The title, artist, album and app name are right, the position matches the player's and stops moving when paused, and `media-art.png` in the folder is the track's cover. Checked on 2026-12-05 only with a browser tab that gave no real title or cover, and with a test app.
-- [ ] **Forecast on hover.** Rest the cursor on the panel's weather for half a second. → The 12-hour forecast opens. Move away and it closes.
-- [ ] **Rain note.** On a day with rain coming, open the forecast. → A blue line says something like "Rain in about 20 min" or "Rain stopping in about 15 min".
-- [ ] **Light taskbar.** Switch Windows to light mode. → The panel draws in black and stays readable.
+- [ ] **Light taskbar.** Switch Windows to light mode. → The panel draws in black and stays readable. The cards stay dark.
 - [ ] **Turning parts off.** Untick each panel part in the tray menu. → That part disappears, and the rest of the panel moves along.
+
+## Cards
+
+- [x] **Open, swap and close.** Rest the cursor on each part of the panel. → After 0.4 s the part lights and its card opens under it. Slide to another part and the card swaps. Move away and it closes after 0.3 s. By test input, 60 rounds of all five cards in a row: memory and handles stayed level.
+- [x] **Media card.** With something playing, open the card under what's playing. Click play or pause, click the progress bar, then drag it. → It pauses and plays; the position jumps to the click, also while paused; a drag moves it once, when the drag comes to rest. By test input with a browser video.
+- [ ] **Media card, the rest.** With Spotify or another player that has covers and a queue: → The cover, title, artist and album are the track's. Previous and next change the track, and the card follows.
+- [x] **Sound card.** Open the card under the volume. Drag the main slider, click the speaker to mute, switch output and back, drag an app's slider, click an app's name to mute it, click the microphone row, and try both buttons. → Each does what it says, and the figure on the taskbar follows. By test input; that the taskbar figure follows at once, rather than a second later, was not checked by eye.
+- [ ] **Sound card rows hold still.** With two apps listed, drag one app's slider while the other starts or stops playing. → The rows don't change places during the drag, and only the app being dragged changes.
+- [x] **A drag that leaves the card.** Start dragging a slider and wander off the card with the button held. → The card stays open until the button is let go. By test input.
+- [x] **Clock card.** Open the card under the time and scroll over the calendar. → The month turns. By test input. The arrows and the way back to today haven't been clicked.
+- [x] **Microphone card.** Mute the mic, then rest on the red mic. → A card says it is muted, and its button unmutes. By test input.
+- [ ] **System card.** Open the card under the meters. → Each core, memory, network and the heaviest apps update once a second. **Task Manager** at the bottom opens Task Manager. The card has been seen updating; the button hasn't been clicked, because Task Manager runs as administrator and a test session can't close it again.
+- [ ] **Weather card on a wet day.** On a day with rain coming, open the card under the weather. → A line says something like "Rain in about 20 min" or "Rain stopping in about 15 min".
+- [x] **Cards off.** Untick **Cards when the cursor rests on the panel** in the tray menu, or set `panel.showCards` to false. → An open card closes, and none opens. Turn it back on and they work again. By test input, through the settings file.
+- [x] **Cards under a full-screen app.** With a card open, bring a full-screen app to the front. → The card closes with the panel, and resting where the panel was opens nothing. By test input.
+- [ ] **Cards on a taskbar that hides itself.** Turn on "Automatically hide the taskbar", open a card and move onto it. → The card stays while the cursor is on it, though the taskbar slides away.
+- [ ] **24-hour clock.** Set Windows to a 24-hour time format. → The Clock card shows 24-hour time with no AM or PM, and the Weather card's hours read 14, 15, 16.
+- [ ] **Card and cheat sheet.** Hold Alt over empty taskbar space, then slide onto the panel with Alt still held. → No card opens over the sheet. On 2026-12-05 this held with the sheet shown by message rather than by Alt.
+
+## Taskbar
+
+- [x] **Wheel and middle-click on empty space.** Scroll over empty taskbar space, then middle-click twice. → The volume moves a step each notch, then mutes and unmutes. By test input.
+- [x] **Mixer by click.** Hold Shift and middle-click empty taskbar space, or an app's button. → The volume mixer opens, and nothing closes. By test input.
 
 ## Taskbar buttons
 
-- [ ] **One app's volume.** While Chrome or Spotify plays, scroll over its taskbar button. → A popup names the app and its volume, and only that app gets louder or quieter.
+- [x] **One app's volume.** While Chrome or Spotify plays, scroll over its taskbar button. → A popup names the app and its volume, and only that app gets louder or quieter. By test input with Chrome, on the first notch after arriving.
 - [ ] **Buttons without sound.** Scroll over the button of an app that isn't playing anything. → The main volume changes, as before.
-- [ ] **Close one window.** Middle-click the button of an app with one window, such as Notepad. → The window closes. Unsaved work prompts first.
+- [x] **Close one window.** Middle-click the button of an app with one window, such as Notepad. → The window closes. Unsaved work prompts first. By test input with Character Map; the prompt for unsaved work wasn't tried.
 - [ ] **Close a group.** Middle-click a button with several windows, such as File Explorer. → All of its windows close.
 - [ ] **Pinned app that isn't running.** Middle-click it. → Windows starts it, as before.
 - [ ] **Modifier + middle-click on a button.** Hold Ctrl and middle-click an app's button. → The volume mixer opens, and nothing closes.
@@ -74,10 +99,12 @@ Each item says what to do, then what should happen.
 
 ## Other setups
 
-- [ ] **Taskbar at the bottom.** → The panel, cheat sheet, forecast and popups all appear on the right edge, just above the taskbar.
+- [ ] **Taskbar at the bottom.** → The panel, cheat sheet, cards and popups all appear on the right edge, just above the taskbar. A card opens above its part, not under it.
 - [ ] **100% and 150% scaling.** → The panel and the cards are sharp and the right size.
 - [ ] **Small screen with many app buttons.** → The panel doesn't cover any buttons.
 
 ## Problems found
+
+- **2026-12-05: a middle-click on a button was dropped.** Not fixed; it is the safe side of a trade-off. With the cursor resting on a button, the volume mixer was opened and closed, which moved the buttons. A middle-click in the next few seconds was dropped and logged ("the taskbar had changed"), because the app's picture of the taskbar was up to 4 seconds old and it won't close windows on an old one. Moving the cursor onto the button first, as a person does, makes the app look again, and the click then closed the window.
 
 - **2026-12-04: the app didn't start when `Adam` signed in.** Fixed the same day. Its **Start with Windows** entry had been written from a Claude session on 2026-12-01, which put it in the Claude app's private copy of the registry, so Windows never saw it and never tried to start the app. The entry is now in the real registry, written through `StdRegProv`. Started by hand, the app ran normally. A Windows error message seen around the same time was not captured, and the event logs hold no crash record for the app; it is unexplained.

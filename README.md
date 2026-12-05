@@ -6,7 +6,12 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 - **Mute the microphone** with one key, with a red indicator on the taskbar while it's muted.
 - **Scroll over the taskbar** to change the volume, or over an app's button to change just that app; **middle-click** empty taskbar space to mute, or an app's button to close it.
 - **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range. Optionally also what's playing, the output device and volume, and CPU, memory and network use.
-- **Forecast on hover.** Rest the cursor on the panel's weather to see the next 12 hours and a note when rain is about to start or stop.
+- **A card under each part of the panel.** Rest the cursor on a part and a card opens under it:
+  - **Weather:** the conditions now, the next 12 hours, the week ahead, and a note when rain is about to start or stop.
+  - **Clock:** the time with seconds, the date in full, and a month calendar with week numbers that the wheel or the arrows turn.
+  - **Volume:** a slider for the main volume, the outputs to switch between, a slider for each app that has sound, the microphone, and buttons for the mixer and Sound settings.
+  - **What's playing:** the cover, title, artist and album, a progress bar you can click or drag where the app allows it, and previous, play or pause, and next.
+  - **Meter:** the processor core by core, memory, network speed, and the apps using the most processor and memory.
 - **Media controls on the panel.** Scroll over what's playing to skip tracks; middle-click it to play or pause.
 - **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
 
@@ -43,7 +48,8 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | Close an app | Middle-click its taskbar button. Every window in the group closes, as if you'd clicked each one's close button |
 | Skip track | Scroll over what's playing on the panel: down for next, up for previous |
 | Play or pause | Middle-click what's playing on the panel |
-| Forecast | Rest the cursor on the panel's weather |
+| Open a part's card | Rest the cursor on that part of the panel. Move away and it closes |
+| Use a card | Click its buttons and rows, drag its sliders, or scroll over a slider or the calendar |
 | Cheat sheet | Hold Alt over empty taskbar space |
 
 ## Settings
@@ -57,6 +63,7 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `panel.showVolume` | `true` | Show the output device and its volume on the panel |
 | `panel.showMeters` | `true` | Show CPU and memory use and network speed on the panel |
 | `panel.showMedia` | `true` | Show what's playing on the panel, with scroll to skip and middle-click to play or pause |
+| `panel.showCards` | `true` | Open a card when the cursor rests on a part of the panel. Also in the tray menu |
 | `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
 | `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
 | `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu |
