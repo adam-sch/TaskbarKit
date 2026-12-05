@@ -458,6 +458,7 @@ internal sealed class TrayApp : ApplicationContext
     private Card? CardFor(PanelPart part) => part switch
     {
         PanelPart.Mic => new MicCard(() => _micHotkeyLabel, ToggleMicMute),
+        PanelPart.Meters => new SystemCard(() => _panel.Status.Meters?.Network),
         PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, ToggleMicMute, () => _micHotkeyLabel, OpenMixer)),
         PanelPart.Clock => new ClockCard(),
         PanelPart.Weather => new WeatherCard(() => _weather.Current),

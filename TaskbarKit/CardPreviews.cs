@@ -60,11 +60,37 @@ internal static class CardPreviews
     private static IEnumerable<(string Name, Func<float, CardImage> Draw)> Samples()
     {
         var now = new DateTime(2026, 3, 14, 21, 42, 7);
+        yield return ("system", scale => SystemCard.Draw(SampleSystem(), scale, null));
+        yield return ("system-starting", scale => SystemCard.Draw(new SystemModel(null, "↓ 0K  ↑ 0K", TimeSpan.FromMinutes(42)), scale, null));
         yield return ("clock", scale => ClockCard.Draw(now, 0, scale, null));
         yield return ("clock-turned", scale => ClockCard.Draw(now, 2, scale, _ => { }));
         yield return ("weather", scale => WeatherCard.Draw(SampleWeather(), scale));
         yield return ("volume", scale => VolumeCard.Draw(SampleVolume(), scale, null));
         yield return ("mic", scale => MicCard.Draw("Pause", scale, null));
+    }
+
+    private static SystemModel SampleSystem()
+    {
+        double[] cores = [0.34, 0.12, 0.05, 0.02, 0.61, 0.18, 0.08, 0.03, 0.97, 0.22, 0.04, 0.01, 0.15, 0.06, 0.02, 0.0];
+        ProcessLoad[] byCpu =
+        [
+            new("A Game", 9.4, 6_200L << 20, 1),
+            new("browser", 2.3, 2_900L << 20, 31),
+            new("Music Player", 0.6, 410L << 20, 4),
+            new("dwm", 0.4, 118L << 20, 1),
+            new("A Very Long Process Name Indeed", 0.2, 96L << 20, 1),
+        ];
+        ProcessLoad[] byMemory =
+        [
+            new("A Game", 9.4, 6_200L << 20, 1),
+            new("browser", 2.3, 2_900L << 20, 31),
+            new("Memory Compression", 0, 960L << 20, 1),
+            new("Voice Chat", 0, 480L << 20, 6),
+            new("Music Player", 0.6, 410L << 20, 4),
+            new("svchost", 0.1, 300L << 20, 90),
+        ];
+        var snapshot = new SystemSnapshot(18.6, cores, byCpu, byMemory, (long)(17.4 * (1L << 30)), (long)(61.7 * (1L << 30)), 314, 6104, 173_873);
+        return new SystemModel(snapshot, "↓ 1.2M  ↑ 64K", new TimeSpan(3, 4, 12, 0));
     }
 
     private static VolumeModel SampleVolume() => new(
