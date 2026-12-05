@@ -57,6 +57,36 @@ internal static class CardPreviews
         return 0;
     }
 
+    /// <summary>
+    /// Times the drawing of each card: how long one takes once the code is
+    /// warm, and how much memory it asks for. A card that ticks is drawn
+    /// again that often while it is open, so this is what an open card costs.
+    /// </summary>
+    public static int Bench(string? scaleText)
+    {
+        float scale = float.TryParse(scaleText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float given)
+            ? Math.Clamp(given, 0.5f, 4f)
+            : 1.25f;
+
+        const int Runs = 200;
+        Console.WriteLine($"each card drawn {Runs} times at scale {scale.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        foreach (var (name, draw) in Samples())
+        {
+            for (int i = 0; i < 30; i++)
+                draw(scale).Dispose();
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < Runs; i++)
+                draw(scale).Dispose();
+            timer.Stop();
+            long bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / Runs;
+            Console.WriteLine($"  {name,-16} {timer.Elapsed.TotalMilliseconds / Runs,6:0.00} ms  {bytes / 1024.0,7:0.0} KB managed");
+        }
+
+        return 0;
+    }
+
     private static IEnumerable<(string Name, Func<float, CardImage> Draw)> Samples()
     {
         var now = new DateTime(2026, 3, 14, 21, 42, 7);

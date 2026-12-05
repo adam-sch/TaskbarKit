@@ -212,30 +212,79 @@ internal sealed class CardFonts : IDisposable
 /// What a card is drawn on. It knows the theme, so every card ends up with the
 /// same bars, rules and text, and it collects the places that answer the mouse.
 /// </summary>
-internal sealed class CardCanvas : IDisposable
+internal sealed unsafe class CardCanvas : IDisposable
 {
     private readonly List<CardHit> _hits = new();
-    private Bitmap? _bitmap;
+    private nint _dc;
+    private nint _section;
+    private nint _previous;
+    private nint _pixels;
+    private bool _finished;
 
+    // The card is drawn into a block of pixels that Windows' own drawing can
+    // reach directly. The text is set by Windows, and on an ordinary Bitmap
+    // every piece of text has the whole picture copied out to Windows and
+    // back, which made a card with fifty pieces of text take five times as
+    // long to draw.
     public CardCanvas(int width, int height, CardFonts fonts)
     {
         Fonts = fonts;
+        Width = Math.Max(1, width);
+        Height = Math.Max(1, height);
 
-        // 24-bit: GDI text drawn on a 32-bit bitmap leaves its alpha at zero.
-        _bitmap = new Bitmap(Math.Max(1, width), Math.Max(1, height), PixelFormat.Format24bppRgb);
-        G = Graphics.FromImage(_bitmap);
-        G.Clear(Theme.Surface);
-        G.SmoothingMode = SmoothingMode.AntiAlias;
-        G.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        nint screen = Native.GetDC(0);
+        try
+        {
+            _dc = Native.CreateCompatibleDC(screen);
+        }
+        finally
+        {
+            Native.ReleaseDC(0, screen);
+        }
+
+        // Top-down rows of four bytes a pixel. The fourth is not used: text
+        // set by Windows leaves it at zero, so the finished card ignores it.
+        var header = new Native.BITMAPINFOHEADER
+        {
+            biSize = (uint)sizeof(Native.BITMAPINFOHEADER),
+            biWidth = Width,
+            biHeight = -Height,
+            biPlanes = 1,
+            biBitCount = 32,
+        };
+
+        if (_dc != 0)
+            _section = Native.CreateDIBSection(_dc, ref header, 0, out _pixels, 0, 0);
+
+        if (_dc == 0 || _section == 0 || _pixels == 0)
+        {
+            Release();
+            throw new InvalidOperationException($"No drawing surface of {Width} by {Height} could be made.");
+        }
+
+        _previous = Native.SelectObject(_dc, _section);
+        try
+        {
+            G = Graphics.FromHdc(_dc);
+            G.Clear(Theme.Surface);
+            G.SmoothingMode = SmoothingMode.AntiAlias;
+            G.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        }
+        catch
+        {
+            G?.Dispose();
+            Release();
+            throw;
+        }
     }
 
     public CardFonts Fonts { get; }
 
     public Graphics G { get; }
 
-    public int Width => _bitmap!.Width;
+    public int Width { get; }
 
-    public int Height => _bitmap!.Height;
+    public int Height { get; }
 
     /// <summary>The colour under the text being drawn; GDI needs it to smooth the letters.</summary>
     public Color Back { get; set; } = Theme.Surface;
@@ -365,18 +414,61 @@ internal sealed class CardCanvas : IDisposable
     /// </summary>
     public CardImage Finish(int height = 0)
     {
-        G.Dispose();
-        var bitmap = _bitmap!;
-        _bitmap = null;
+        if (_finished)
+            throw new InvalidOperationException("The canvas has already been handed over.");
 
-        if (height > 0 && height < bitmap.Height)
+        _finished = true;
+        G.Dispose();
+        Native.GdiFlush();
+
+        // The rows that are wanted are copied into a picture of their own,
+        // which no longer needs the canvas.
+        int tall = height > 0 ? Math.Min(height, Height) : Height;
+        var bitmap = new Bitmap(Width, tall, PixelFormat.Format32bppRgb);
+        try
         {
-            var cut = bitmap.Clone(new Rectangle(0, 0, bitmap.Width, height), bitmap.PixelFormat);
+            var data = bitmap.LockBits(new Rectangle(0, 0, Width, tall), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                long row = (long)Width * 4;
+                for (int y = 0; y < tall; y++)
+                    Buffer.MemoryCopy((byte*)_pixels + y * row, (byte*)data.Scan0 + (long)y * data.Stride, row, row);
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
+            }
+        }
+        catch
+        {
             bitmap.Dispose();
-            bitmap = cut;
+            throw;
+        }
+        finally
+        {
+            Release();
         }
 
         return new CardImage(bitmap, _hits.ToArray());
+    }
+
+    private void Release()
+    {
+        if (_dc != 0)
+        {
+            if (_previous != 0)
+                Native.SelectObject(_dc, _previous);
+            Native.DeleteDC(_dc);
+            _dc = 0;
+            _previous = 0;
+        }
+
+        if (_section != 0)
+        {
+            Native.DeleteObject(_section);
+            _section = 0;
+            _pixels = 0;
+        }
     }
 
     public static GraphicsPath Rounded(RectangleF box, float radius)
@@ -393,11 +485,11 @@ internal sealed class CardCanvas : IDisposable
 
     public void Dispose()
     {
-        if (_bitmap != null)
+        if (!_finished)
         {
+            _finished = true;
             G.Dispose();
-            _bitmap.Dispose();
-            _bitmap = null;
+            Release();
         }
     }
 }

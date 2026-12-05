@@ -88,6 +88,9 @@ internal static class Cli
                 case "--dump-settings":
                     return DumpSettings(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
 
+                case "--bench-cards":
+                    return CardPreviews.Bench(args.Length > 1 ? args[1] : null);
+
                 case "--dump-cards":
                     return CardPreviews.Dump(args.Length > 1 ? args[1] : AppContext.BaseDirectory, args.Length > 2 ? args[2] : null);
 
