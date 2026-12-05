@@ -114,7 +114,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
 | `--media` | Prints what's playing |
 | `--dump-media <dir> [pixels] [seconds]` | Prints everything known about what's playing and writes its cover to `media-art.png`. With seconds, then lists each change Windows reports for that long |
-| `--dump-cards <dir> [scale]` | Draws every card from made-up contents to `card-<name>.png`, and all of them to `cards-preview.png`. Nothing personal is in them |
+| `--dump-cards <dir> [scale]` | Draws every card from made-up contents to `card-<name>.png`, and all of them to `cards-preview.png`. Nothing personal is in them. The README's picture, `docs/cards.png`, is five of these at scale 1.25 put side by side; make it again when a card's look changes |
 | `--bench-cards [scale]` | Prints how long each card takes to draw |
 | `--top [seconds]` | Prints processor load core by core and the heaviest apps, as the System card reads them |
 | `--memory` | Asks the running copy to write its memory, handle and thread counts to the log, and prints that line |

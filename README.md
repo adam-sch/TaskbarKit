@@ -17,6 +17,8 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 
 It runs as its own program and does not inject anything into Explorer, so Windows updates that change the taskbar don't break it.
 
+![The five cards, drawn with made-up contents](docs/cards.png)
+
 ## Install
 
 Run this in PowerShell:
