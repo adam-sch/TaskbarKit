@@ -21,6 +21,11 @@ internal static class Program
 
         SelfUpdate.RemoveMovedAsideCopies();
 
+        // The app's own memory is small, and a pause while it is tidied would
+        // hold up the mouse while the hook is in. This asks for the tidying to
+        // be done alongside the app rather than by stopping it.
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Log.Error("UI thread", e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Unhandled", e.ExceptionObject as Exception);

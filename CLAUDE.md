@@ -60,7 +60,7 @@ Every running copy checks the latest release a minute after starting and every 6
 
 ## Files
 
-All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1`, `install.ps1`, `README.md` (the public description, including every setting) and `.github\workflows\release.yml`.
+All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1`, `install.ps1`, `measure.ps1` (what the running app costs; see "Running light"), `README.md` (the public description, including every setting) and `.github\workflows\release.yml`.
 
 | File | What it holds |
 |---|---|
@@ -129,7 +129,19 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 - **Holding Alt on its own over empty taskbar space** for 0.3 s shows a cheat sheet of every control, built from `config.json`. It closes when Alt is released or another key is pressed, so Alt+Tab and other shortcuts are left alone. While it is open, the app presses an unassigned key (0xE8) so the app in front does not open its menu when Alt is released. The keyboard hook only watches and is only installed while the cursor is over the taskbar. `"cheatSheet": false` turns it off.
 - **Panel interaction.** The panel window ignores the mouse; the mouse hook does the work using the screen rectangles the panel publishes (`TaskbarPanel.Hotspots`). Scrolling over what's playing skips a track (one per gesture), a plain middle-click on it plays or pauses, and resting on the weather for 0.45 s opens the forecast card (`CardPopup`, shared with the cheat sheet).
 - **Media** comes from Windows' media session API (WinRT). The project projects only the few namespaces it needs, through `Microsoft.Windows.CsWinRT` with `CsWinRTIncludes` and the PC's own Windows metadata, so the exe stays about 1 MB; the full Windows SDK projection would add 24 MB.
-- **The panel** shows, left to right: a red mic when muted, CPU and RAM use over network speed (`panel.showMeters`), what's playing (`panel.showMedia`), the output device icon and volume (`panel.showVolume`), the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. Status parts are read once a second (`RefreshStatus` in `TrayApp.cs`, `SystemMeters.cs`). It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
+- **The panel** shows, left to right: a red mic when muted, CPU and RAM use over network speed (`panel.showMeters`), what's playing (`panel.showMedia`), the output device icon and volume (`panel.showVolume`), the time, day and date, a weather icon, the temperature, and a bar from the day's low to its high. Status parts are read once a second (`RefreshStatus` in `TrayApp.cs`, `SystemMeters.cs`); the meter is not read while the panel is hidden. It sits left of the tray, lets clicks pass through, and hides when a fullscreen app covers the taskbar. Weather comes from Open-Meteo, which needs no key.
+
+## Running light
+
+The user plays games on this PC and will not put up with stutter. The app must cost next to nothing while it sits there, and new work must not change that.
+
+- **Measure with `measure.ps1`** in the repo root. It only reads, and reports processor time from exact cycle counts, the handle count every 5 seconds, memory, and each thread's share. Task Manager's figures miss most of this app's work, because its threads wake briefly on timers.
+- **Measured on 2026-12-05 with a full-screen game covering the taskbar:** about 0.17% of one core (1.7 ms of work a second) and a steady 670 handles. Before that day's changes the same case cost over 1% and the handle count climbed by 10 a second. The cost with the panel showing has not been measured since the changes.
+- **What runs all the time:** the mouse watcher's check every 30 ms (`MouseHook.Poll`, about 1.3 ms a second and the largest part), the panel's tick (every 50 ms while it shows, every 250 ms while it is hidden), and the status read once a second. A check costs 40 to 60 millionths of a second, nearly all of it the thread waking up rather than the work it does, so fewer wake-ups save more than cheaper ones.
+- **The low-level hooks are the part that can hold up a game.** While one is in, every mouse or key event in Windows waits for this app to pass it on. They are only in while the cursor is on a taskbar that is really showing at that point, or while the anywhere key is held (see "Open items").
+- **Nothing is looked up afresh on a timer.** `AudioService` keeps the device objects and the device list until Windows reports a device change, and `SystemMeters` keeps the network adapters until Windows reports a network change. The meter is not read, and nothing is drawn, while the panel is hidden.
+- **Cards and popups are drawn when they open**, never ahead of time. A new one should fetch what it shows when the cursor arrives, or use what the app already holds.
+- **The garbage collector** is set to `SustainedLowLatency` in `Program.cs`, so tidying memory doesn't stop the hook thread.
 
 ## Per-account setup
 
@@ -145,7 +157,9 @@ On `Work`, git may refuse the folder as "dubious ownership" because `Adam` owns 
 
 Claude sessions and Claude's saved notes are stored per Windows account, so a session on the other account starts with this file and the commit history only.
 
-## Open items (2026-12-03)
+## Open items (2026-12-05)
+
+- **Left Ctrl in games.** Holding Left Ctrl puts the mouse hook in whatever app is in front, a game included, so each mouse event then makes a round trip through this app. The user has been asked whether the anywhere key should stop working while a full-screen app is in front. If so, the mouse watcher could also check far less often in that state.
 
 - **Testing by hand.** `docs/testing.md` is the running list of everything that still needs real input, another PC or a person's eye. The user will work through it later. Add the untested parts of every new change to it, and tick items off or move them to **Problems found** as they're tried.
 - **Panel width.** With every part on, the panel is about 650 DIP wide. On a smaller screen with many taskbar buttons it could sit over buttons; it only hides when it would reach the taskbar's left edge.

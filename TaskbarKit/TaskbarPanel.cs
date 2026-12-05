@@ -27,6 +27,10 @@ internal sealed class TaskbarPanel : IDisposable
     // full-screen window covering the taskbar. A tick that changes nothing
     // costs a few window lookups and no drawing.
     private const uint TickMs = 50;
+
+    // While the panel is hidden there is nothing to take away quickly, only a
+    // taskbar to notice coming back, so the thread wakes a fifth as often.
+    private const uint HiddenTickMs = 250;
     private const uint WM_PANEL_REFRESH = Native.WM_APP + 20;
     private const float GapDips = 8f;
 
@@ -45,10 +49,13 @@ internal sealed class TaskbarPanel : IDisposable
     private volatile WeatherSnapshot? _weather;
     private volatile PanelStatus _status = PanelStatus.None;
     private volatile PanelHotspots? _hotspots;
+    private volatile bool _showing;
 
     // The fields below are only touched on the panel thread.
     private PanelWindow? _window;
     private nint _taskbar;
+    private nuint _timer;
+    private uint _timerMs;
     private Bitmap? _frame;
     private PanelContent? _shown;
     private PanelRegions _regions;
@@ -103,6 +110,12 @@ internal sealed class TaskbarPanel : IDisposable
     /// </summary>
     public PanelHotspots? Hotspots => _hotspots;
 
+    /// <summary>
+    /// True while the panel is on screen. False when it is turned off, or
+    /// hidden because something covers the taskbar. Read from any thread.
+    /// </summary>
+    public bool Showing => _showing;
+
     /// <summary>Indicators shown next to the clock, such as a muted microphone.</summary>
     public PanelStatus Status
     {
@@ -151,7 +164,7 @@ internal sealed class TaskbarPanel : IDisposable
         // Touching the queue first guarantees it exists before anything posts to it.
         Native.PeekMessageW(out _, 0, 0, 0, 0);
         _threadId = Native.GetCurrentThreadId();
-        nuint timer = Native.SetTimer(0, 0, TickMs, 0);
+        SetTickInterval(TickMs);
         ready.Set();
 
         while (Native.GetMessageW(out var msg, 0, 0, 0) > 0)
@@ -169,6 +182,8 @@ internal sealed class TaskbarPanel : IDisposable
                 {
                     Log.Error("Taskbar panel", ex);
                 }
+
+                SetTickInterval(_visible ? TickMs : HiddenTickMs);
             }
             else
             {
@@ -177,15 +192,29 @@ internal sealed class TaskbarPanel : IDisposable
             }
         }
 
-        Native.KillTimer(0, timer);
+        Native.KillTimer(0, _timer);
         DestroyWindow();
         _frame?.Dispose();
         _frame = null;
     }
 
+    // Setting a thread timer again with its own id changes its interval.
+    private void SetTickInterval(uint milliseconds)
+    {
+        if (milliseconds == _timerMs)
+            return;
+
+        _timer = Native.SetTimer(0, _timer, milliseconds, 0);
+        _timerMs = milliseconds;
+    }
+
     private void Tick()
     {
-        nint taskbar = _enabled ? Native.FindWindowExW(0, 0, "Shell_TrayWnd", null) : 0;
+        // The taskbar found last time is used for as long as it exists, which
+        // saves searching the desktop's windows for it on every tick.
+        nint taskbar = !_enabled ? 0
+            : _taskbar != 0 && Native.IsWindow(_taskbar) ? _taskbar
+            : Native.FindWindowExW(0, 0, "Shell_TrayWnd", null);
         if (taskbar == 0)
         {
             // Turned off, or Explorer is restarting and there is no taskbar yet.
@@ -243,12 +272,14 @@ internal sealed class TaskbarPanel : IDisposable
         {
             Native.ShowWindow(handle, Native.SW_SHOWNOACTIVATE);
             _visible = true;
+            _showing = true;
         }
     }
 
     private void Hide(nint handle)
     {
         _hotspots = null;
+        _showing = false;
         if (_visible)
         {
             Native.ShowWindow(handle, Native.SW_HIDE);
@@ -315,6 +346,7 @@ internal sealed class TaskbarPanel : IDisposable
     private void DestroyWindow()
     {
         _hotspots = null;
+        _showing = false;
         if (_window != null)
         {
             if (_window.Handle != 0)

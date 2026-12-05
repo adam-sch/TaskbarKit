@@ -136,6 +136,20 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     private readonly IMMDeviceEnumerator _enumerator;
     private bool _listening;
 
+    // The panel asks for the volume, the mute states and the device list once
+    // a second. Fetching them afresh creates several COM objects each time,
+    // and those pile up as open handles until the garbage collector reaches
+    // them. So while Windows is reporting device changes to this object, the
+    // answers are kept and only dropped when it reports one. Without those
+    // reports (the one-shot commands) nothing is kept. Only answers that were
+    // found are kept, so a missing device is looked for again each time.
+    private readonly object _cacheGate = new();
+    private volatile bool _cacheStale = true;
+    private IAudioEndpointVolume? _outputVolume;
+    private List<IAudioEndpointVolume>? _micVolumes;
+    private List<AudioDevice>? _activeOutputs;
+    private AudioDevice? _defaultOutput;
+
     /// <summary>Raised on a COM worker thread when devices or the default device change.</summary>
     public event Action? Changed;
 
@@ -146,7 +160,50 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
             _listening = _enumerator.RegisterEndpointNotificationCallback(this) == 0;
     }
 
+    /// <summary>Call with <see cref="_cacheGate"/> held, before using anything kept.</summary>
+    private void DropCacheIfStale()
+    {
+        if (_listening && !_cacheStale)
+            return;
+
+        // Cleared first, so a change reported while the answers are being
+        // fetched again is not lost.
+        _cacheStale = false;
+        _outputVolume = null;
+        _micVolumes = null;
+        _activeOutputs = null;
+        _defaultOutput = null;
+    }
+
+    // A kept endpoint that stops answering has gone away, so fetch it again next time.
+    private bool Succeeded(int hresult)
+    {
+        if (hresult == 0)
+            return true;
+
+        _cacheStale = true;
+        return false;
+    }
+
     public List<AudioDevice> GetActiveOutputs()
+    {
+        lock (_cacheGate)
+        {
+            DropCacheIfStale();
+            if (_activeOutputs == null)
+            {
+                var read = ReadActiveOutputs();
+                if (read.Count == 0)
+                    return read;
+                _activeOutputs = read;
+            }
+
+            // A copy, so callers are free to change theirs.
+            return new List<AudioDevice>(_activeOutputs);
+        }
+    }
+
+    private List<AudioDevice> ReadActiveOutputs()
     {
         var list = new List<AudioDevice>();
         if (_enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceStateActive, out var collection) != 0)
@@ -164,6 +221,18 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     }
 
     public AudioDevice? GetDefaultOutput(ERole role = ERole.eMultimedia)
+    {
+        if (role != ERole.eMultimedia)
+            return ReadDefaultOutput(role);
+
+        lock (_cacheGate)
+        {
+            DropCacheIfStale();
+            return _defaultOutput ??= ReadDefaultOutput(role);
+        }
+    }
+
+    private AudioDevice? ReadDefaultOutput(ERole role)
     {
         return _enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, role, out var device) == 0
             ? Describe(device)
@@ -188,38 +257,44 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
             Log.Error("SetDefaultOutput", ex);
             return false;
         }
+        finally
+        {
+            // Windows reports the change a moment later; a caller that reads
+            // the default back straight away must not get the old one.
+            _cacheStale = true;
+        }
     }
 
     /// <summary>Master volume of the default playback device, 0..1, or null if there is none.</summary>
     public float? GetVolume()
     {
         var volume = DefaultEndpointVolume();
-        return volume != null && volume.GetMasterVolumeLevelScalar(out float level) == 0 ? level : null;
+        return volume != null && Succeeded(volume.GetMasterVolumeLevelScalar(out float level)) ? level : null;
     }
 
     public bool SetVolume(float level)
     {
         var volume = DefaultEndpointVolume();
-        return volume != null && volume.SetMasterVolumeLevelScalar(Math.Clamp(level, 0f, 1f), 0) == 0;
+        return volume != null && Succeeded(volume.SetMasterVolumeLevelScalar(Math.Clamp(level, 0f, 1f), 0));
     }
 
     public bool? GetMute()
     {
         var volume = DefaultEndpointVolume();
-        return volume != null && volume.GetMute(out bool mute) == 0 ? mute : null;
+        return volume != null && Succeeded(volume.GetMute(out bool mute)) ? mute : null;
     }
 
     public bool SetMute(bool mute)
     {
         var volume = DefaultEndpointVolume();
-        return volume != null && volume.SetMute(mute, 0) == 0;
+        return volume != null && Succeeded(volume.SetMute(mute, 0));
     }
 
     /// <summary>Whether the default microphone is muted, or null if there is no microphone.</summary>
     public bool? GetMicMute()
     {
-        var volume = DefaultMicVolumes().FirstOrDefault();
-        return volume != null && volume.GetMute(out bool mute) == 0 ? mute : null;
+        var volumes = DefaultMicVolumes();
+        return volumes.Count > 0 && Succeeded(volumes[0].GetMute(out bool mute)) ? mute : null;
     }
 
     /// <summary>
@@ -230,11 +305,26 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     {
         bool any = false;
         foreach (var volume in DefaultMicVolumes())
-            any |= volume.SetMute(mute, 0) == 0;
+            any |= Succeeded(volume.SetMute(mute, 0));
         return any;
     }
 
     private List<IAudioEndpointVolume> DefaultMicVolumes()
+    {
+        lock (_cacheGate)
+        {
+            DropCacheIfStale();
+            if (_micVolumes != null)
+                return _micVolumes;
+
+            var read = ReadDefaultMicVolumes();
+            if (read.Count > 0)
+                _micVolumes = read;
+            return read;
+        }
+    }
+
+    private List<IAudioEndpointVolume> ReadDefaultMicVolumes()
     {
         var volumes = new List<IAudioEndpointVolume>();
         var seen = new HashSet<string>();
@@ -253,6 +343,15 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     }
 
     private IAudioEndpointVolume? DefaultEndpointVolume()
+    {
+        lock (_cacheGate)
+        {
+            DropCacheIfStale();
+            return _outputVolume ??= ReadDefaultEndpointVolume();
+        }
+    }
+
+    private IAudioEndpointVolume? ReadDefaultEndpointVolume()
     {
         return _enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device) == 0
             ? Activate(device)
@@ -299,32 +398,43 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         }
     }
 
+    // Every report from Windows drops what is kept, before anyone is told.
     int IMMNotificationClient.OnDeviceStateChanged(string deviceId, uint newState)
     {
+        _cacheStale = true;
         RaiseChanged();
         return 0;
     }
 
     int IMMNotificationClient.OnDeviceAdded(string deviceId)
     {
+        _cacheStale = true;
         RaiseChanged();
         return 0;
     }
 
     int IMMNotificationClient.OnDeviceRemoved(string deviceId)
     {
+        _cacheStale = true;
         RaiseChanged();
         return 0;
     }
 
     int IMMNotificationClient.OnDefaultDeviceChanged(EDataFlow flow, ERole role, string? defaultDeviceId)
     {
+        // A new default microphone matters too, for the mute state.
+        _cacheStale = true;
         if (flow == EDataFlow.eRender)
             RaiseChanged();
         return 0;
     }
 
-    int IMMNotificationClient.OnPropertyValueChanged(string deviceId, PROPERTYKEY key) => 0;
+    // A property change can be a device being renamed.
+    int IMMNotificationClient.OnPropertyValueChanged(string deviceId, PROPERTYKEY key)
+    {
+        _cacheStale = true;
+        return 0;
+    }
 
     public void Dispose()
     {

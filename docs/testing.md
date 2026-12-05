@@ -17,11 +17,16 @@ Each item says what to do, then what should happen.
 
 - [ ] **Swap between three or more devices.** In the tray menu under **Swap between**, tick a third device, then swap repeatedly. → The swap goes through the devices in the order they were ticked, then starts over.
 - [ ] **A device in the list isn't connected.** Unplug one device in the list and swap. → It's skipped. If nothing else is left, a popup names the missing device.
+- [ ] **The output in use goes away.** Unplug the output that is playing, or turn off a Bluetooth headset, then bring it back. → Both times the panel's icon and percentage move to the device Windows now uses, within a second or two, and the wheel changes that device's volume. Since 2026-12-05 the app keeps hold of the device between changes instead of looking it up every second, so this is the case to watch.
+- [ ] **A different default microphone.** Pick another default microphone in Windows' sound settings while one of the two is muted. → The red mic follows the new microphone's state within a second or two, and Pause mutes the new one.
 
 ## Panel
 
 - [ ] **Volume and device.** Change the volume and swap devices. → The panel's device icon and percentage follow within a second. Muting shows "Muted".
 - [ ] **System meter.** Start a large download or a CPU-heavy task. → The CPU, RAM and ↓/↑ figures move, and the panel stays the same width.
+- [ ] **Meter across a network change.** Switch between Wi-Fi and Ethernet, or connect a VPN, while something downloads. → The ↓/↑ figures carry on within a second or two, with no huge figure at the moment of the change.
+- [ ] **Back from a full-screen app.** Play a full-screen game for a few minutes, then switch to the desktop. → The panel is back within about a quarter of a second, and the meter reads sensibly from its second update on.
+- [ ] **Explorer restart.** Restart Windows Explorer from Task Manager. → The panel comes back with the taskbar.
 - [ ] **What's playing.** Play something in Spotify, a browser or another player. → Its title and artist show on the panel, with a note icon while playing and a pause icon when paused.
 - [ ] **Skip by scrolling.** Scroll down once over what's playing. → It skips to the next track, once per scroll, however many notches. Scrolling up goes to the previous track.
 - [ ] **Play and pause.** Middle-click what's playing. → It pauses. Middle-click again and it plays.

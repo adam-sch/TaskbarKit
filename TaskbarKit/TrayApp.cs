@@ -172,8 +172,10 @@ internal sealed class TrayApp : ApplicationContext
         // The microphone and volume also change from Windows, headset buttons and
         // other apps, so the panel's status is read once a second, along with
         // the system meter, rather than only after TaskbarKit changes something.
+        // The meter is left alone while the panel is hidden, under a full-screen
+        // app for one; the microphone state is still wanted for the tray menu.
         _statusWatch = new System.Windows.Forms.Timer { Interval = 1000 };
-        _statusWatch.Tick += (_, _) => RefreshStatus(sampleMeters: true);
+        _statusWatch.Tick += (_, _) => RefreshStatus(sampleMeters: _panel is { Showing: true });
 
         _window.TaskbarWheel += OnTaskbarWheel;
         _window.TaskbarMiddleClick += ToggleMute;
@@ -1192,6 +1194,7 @@ internal sealed class TrayApp : ApplicationContext
             _mixerWait.Dispose();
             _mixerPlace.Dispose();
             _statusWatch.Dispose();
+            _meters.Dispose();
             _mixerProcess?.Dispose();
             _audio.Dispose();
             _osd.Dispose();

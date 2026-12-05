@@ -206,7 +206,11 @@ internal sealed unsafe class MouseHook : IDisposable
         bool cheatSheet = _cheatSheetEnabled;
         bool taskbarWanted = _wheelEnabled || middleClick || cheatSheet || _closeEnabled || _mixerModifiers.Length > 0;
         bool needsLayout = middleClick || cheatSheet || _closeEnabled || (_wheelEnabled && _appVolumeEnabled);
-        bool overTaskbar = taskbarWanted && Native.GetCursorPos(out var pt) && IsInsideTaskbarRect(pt, now);
+
+        // The rectangle test is the cheap one and fails nearly always. The
+        // window test after it keeps the hooks out while a full-screen app
+        // covers the taskbar, where the cursor can sit in that strip for hours.
+        bool overTaskbar = taskbarWanted && Native.GetCursorPos(out var pt) && IsInsideTaskbarRect(pt, now) && IsTaskbarAt(pt);
 
         // A swallowed middle press must be matched by its release, so stay
         // armed until it arrives, but not forever if it never does.
