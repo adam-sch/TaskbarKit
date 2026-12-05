@@ -34,6 +34,7 @@ Each item says what to do, then what should happen.
 - [ ] **What's playing.** Play something in Spotify, a browser or another player. → Its title and artist show on the panel, with a note icon while playing and a pause icon when paused.
 - [ ] **Skip by scrolling.** Scroll down once over what's playing. → It skips to the next track, once per scroll, however many notches. Scrolling up goes to the previous track.
 - [ ] **Play and pause.** Middle-click what's playing. → It pauses. Middle-click again and it plays.
+- [ ] **Details of what's playing.** While Spotify or another player plays a track with a cover, run `TaskbarKit.exe --dump-media <folder>`. Pause the track and run it again. → The title, artist, album and app name are right, the position matches the player's and stops moving when paused, and `media-art.png` in the folder is the track's cover. Checked on 2026-12-05 only with a browser tab that gave no real title or cover, and with a test app.
 - [ ] **Forecast on hover.** Rest the cursor on the panel's weather for half a second. → The 12-hour forecast opens. Move away and it closes.
 - [ ] **Rain note.** On a day with rain coming, open the forecast. → A blue line says something like "Rain in about 20 min" or "Rain stopping in about 15 min".
 - [ ] **Light taskbar.** Switch Windows to light mode. → The panel draws in black and stays readable.

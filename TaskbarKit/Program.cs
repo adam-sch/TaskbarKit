@@ -79,6 +79,12 @@ internal static class Cli
                 case "--top":
                     return ShowTop(args.Length > 1 ? int.Parse(args[1]) : 5);
 
+                case "--dump-media":
+                    return DumpMedia(
+                        args.Length > 1 ? args[1] : AppContext.BaseDirectory,
+                        args.Length > 2 ? int.Parse(args[2]) : 256,
+                        args.Length > 3 ? int.Parse(args[3]) : 0);
+
                 case "--dump-settings":
                     return DumpSettings(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
 
@@ -373,6 +379,89 @@ internal static class Cli
         Console.WriteLine(path);
         return 0;
     }
+
+    /// <summary>
+    /// Prints everything the card would be told about what is playing, and
+    /// writes its picture, when there is one, to media-art.png. Given a number
+    /// of seconds, it then stays that long and prints each change as it is
+    /// reported, to see how often an app reports.
+    /// </summary>
+    private static int DumpMedia(string directory, int artMaxPixels, int watchSeconds)
+    {
+        using var media = new MediaService();
+        media.Start();
+
+        var timer = Stopwatch.StartNew();
+        var details = media.ReadDetailsAsync(artMaxPixels).GetAwaiter().GetResult();
+        double firstMs = timer.Elapsed.TotalMilliseconds;
+        if (details == null)
+        {
+            Console.WriteLine("nothing playing");
+            return 0;
+        }
+
+        using var art = details.Art;
+        Console.WriteLine($"title: {details.Title}");
+        Console.WriteLine($"artist: {details.Artist}");
+        Console.WriteLine($"album: {details.Album}");
+        Console.WriteLine($"source: {details.Source}");
+        Console.WriteLine($"state: {(details.Playing ? "playing" : "paused")}, rate {details.PlaybackRate:0.##}");
+        Console.WriteLine($"position: {details.Position:h\\:mm\\:ss\\.fff} as of {(details.PositionAsOfUtc == default ? "(not reported)" : details.PositionAsOfUtc.ToString("yyyy-MM-dd HH:mm:ss.fff") + " UTC")}");
+        Console.WriteLine($"position now: {details.PositionAt(DateTime.UtcNow):h\\:mm\\:ss\\.fff}");
+        Console.WriteLine($"duration: {details.Duration:h\\:mm\\:ss\\.fff}");
+        Console.WriteLine($"controls: previous {YesNo(details.CanPrevious)}, next {YesNo(details.CanNext)}, play/pause {YesNo(details.CanPlayPause)}");
+
+        if (art == null)
+        {
+            Console.WriteLine("art: none");
+        }
+        else
+        {
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "media-art.png");
+            art.Save(path, ImageFormat.Png);
+            Console.WriteLine($"art: {art.Width} x {art.Height}, {art.PixelFormat}, {path}");
+        }
+
+        // The second read shows what a card pays each time it re-reads: the
+        // first one also waits for Windows to hand over the session, and
+        // looks up the app's name.
+        timer.Restart();
+        media.ReadDetailsAsync(artMaxPixels).GetAwaiter().GetResult()?.Art?.Dispose();
+        double againMs = timer.Elapsed.TotalMilliseconds;
+        timer.Restart();
+        media.ReadDetailsAsync(0).GetAwaiter().GetResult();
+        Console.WriteLine($"read: first {firstMs:0.0} ms, again {againMs:0.0} ms, again without art {timer.Elapsed.TotalMilliseconds:0.0} ms");
+
+        if (watchSeconds > 0)
+        {
+            // The change comes on a thread Windows is waiting on, so the
+            // handler only starts the read and the line is printed when the
+            // read is done.
+            int changes = 0;
+            Action onChanged = () =>
+            {
+                int count = Interlocked.Increment(ref changes);
+                double at = timer.Elapsed.TotalSeconds;
+                media.ReadDetailsAsync(0).ContinueWith(
+                    read => Console.WriteLine(read.Result is { } now
+                        ? $"  change {count} at {at:0.0} s: {(now.Playing ? "playing" : "paused")}, {now.Position:h\\:mm\\:ss\\.fff} of {now.Duration:h\\:mm\\:ss}, {now.Title}"
+                        : $"  change {count} at {at:0.0} s: nothing playing"),
+                    TaskScheduler.Default);
+            };
+
+            Console.WriteLine($"listening for {watchSeconds} s");
+            timer.Restart();
+            media.Changed += onChanged;
+            Thread.Sleep(watchSeconds * 1000);
+            media.Changed -= onChanged;
+            Console.WriteLine($"changes: {changes}");
+        }
+
+        return 0;
+    }
+
+    private static string YesNo(bool value) => value ? "yes" : "no";
 
     /// <summary>
     /// Draws every page of the settings window, as a first run shows it, into
