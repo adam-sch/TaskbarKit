@@ -993,11 +993,24 @@ internal sealed class TrayApp : ApplicationContext
 
     private void OnTaskCloseRequested()
     {
-        if (_hook.CloseButton is not { } button)
+        if (_hook.CloseRequest is not { } request)
             return;
 
+        var button = request.Button;
         try
         {
+            // The hook judged the click by a map of the taskbar that can be a
+            // few seconds old when the cursor had been resting. Closing
+            // windows is not to be done on an old map, so it is read again,
+            // and the click is dropped unless the same app is still there.
+            if (!_layout.EnsureFresh(maxAgeMs: 600, waitMs: 400)
+                || _layout.ButtonAt(request.At) is not { Running: true } now
+                || now.AppId != button.AppId)
+            {
+                Log.Write($"Middle click on {button.DisplayName} dropped: the taskbar had changed, or couldn't be read");
+                return;
+            }
+
             var windows = AppMatch.WindowsOf(button);
             if (windows.Count == 0)
             {

@@ -12,6 +12,7 @@ internal static unsafe class Native
     public const int WM_DPICHANGED = 0x02E0;
     public const uint LLKHF_INJECTED = 0x10;
     public const uint WM_TIMER = 0x0113;
+    public const int WM_MOUSEMOVE = 0x0200;
     public const int WM_MBUTTONDOWN = 0x0207;
     public const int WM_MBUTTONUP = 0x0208;
     public const int WM_MOUSEWHEEL = 0x020A;

@@ -12,6 +12,9 @@ namespace TaskbarKit;
 /// time nothing is hooked. The keyboard hook only watches; it never blocks a
 /// key.
 /// </summary>
+/// <summary>A middle click on a running app's button: the button as the hook saw it, and the point clicked.</summary>
+internal sealed record CloseRequest(TaskButton Button, Native.POINT At);
+
 internal sealed unsafe class MouseHook : IDisposable
 {
     private const uint PollIntervalMs = 30;
@@ -24,7 +27,15 @@ internal sealed unsafe class MouseHook : IDisposable
     private const long FullScreenCheckMs = 200;
     private const long DisarmDelayMs = 250;
     private const long TaskbarRefreshMs = 2000;
+
+    // Reading the taskbar's buttons takes Explorer and this app about 5 ms
+    // between them. While the cursor is moving on the taskbar, or a button or
+    // the wheel has just been used there, the map is kept half a second
+    // fresh. Once the cursor rests it is read every few seconds instead, which
+    // still keeps it inside the age TaskbarLayout will answer from.
     private const long LayoutRefreshMs = 500;
+    private const long LayoutRestRefreshMs = 4000;
+    private const long LayoutActiveMs = 1500;
     private const long MiddleButtonTimeoutMs = 5000;
     private const long CheatSheetDelayMs = 300;
 
@@ -74,7 +85,7 @@ internal sealed unsafe class MouseHook : IDisposable
     private volatile bool _appVolumeEnabled = true;
     private volatile bool _closeEnabled = true;
     private volatile TaskButton? _wheelButton;
-    private volatile TaskButton? _closeButton;
+    private volatile CloseRequest? _closeRequest;
 
     // The fields below are only touched on the hook thread.
     private nuint _timer;
@@ -83,7 +94,10 @@ internal sealed unsafe class MouseHook : IDisposable
     private long _fullScreenCheckedAt = -FullScreenCheckMs;
     private nint[] _taskbars = [];
     private long _taskbarsRefreshedAt = -TaskbarRefreshMs;
-    private long _layoutRequestedAt = -LayoutRefreshMs;
+    private long _layoutRequestedAt = -LayoutRestRefreshMs;
+    private Native.POINT _lastCursor;
+    private long _activeAt;
+    private bool _wasOverTaskbar;
     private long _lastWantedAt;
     private long _keyboardWantedAt;
     private bool _middleDownSwallowed;
@@ -137,14 +151,14 @@ internal sealed unsafe class MouseHook : IDisposable
         set => _cardsEnabled = value;
     }
 
-    /// <summary>Posted for a plain middle click on a running app's button. See <see cref="CloseButton"/>. Set before Start.</summary>
+    /// <summary>Posted for a plain middle click on a running app's button. See <see cref="CloseRequest"/>. Set before Start.</summary>
     public uint CloseMessage { get; init; }
 
     /// <summary>The app button under the last wheel turn on the taskbar, or null when it was elsewhere.</summary>
     public TaskButton? WheelButton => _wheelButton;
 
-    /// <summary>The button the last close message was for.</summary>
-    public TaskButton? CloseButton => _closeButton;
+    /// <summary>The button the last close message was for, and where the click was.</summary>
+    public CloseRequest? CloseRequest => _closeRequest;
 
     /// <summary>The wheel over an app's button reports that button, for per-app volume.</summary>
     public bool AppVolumeEnabled
@@ -270,6 +284,15 @@ internal sealed unsafe class MouseHook : IDisposable
         bool cursorKnown = Native.GetCursorPos(out var pt);
         bool overTaskbar = taskbarWanted && cursorKnown && IsInsideTaskbarRect(pt, now) && IsTaskbarAt(pt);
 
+        // Movement, and arriving on the taskbar, count as the cursor being in use.
+        if (cursorKnown && (pt.X != _lastCursor.X || pt.Y != _lastCursor.Y || overTaskbar != _wasOverTaskbar))
+        {
+            _lastCursor = pt;
+            _activeAt = now;
+        }
+
+        _wasOverTaskbar = overTaskbar;
+
         // A swallowed middle press must be matched by its release, so stay
         // armed until it arrives, but not forever if it never does.
         if (_middleDownSwallowed && now - _middleDownAt > MiddleButtonTimeoutMs)
@@ -292,7 +315,8 @@ internal sealed unsafe class MouseHook : IDisposable
 
             // Keep the map of taskbar buttons fresh while the cursor is there,
             // so a click or an Alt press can be judged without waiting on Explorer.
-            if (overTaskbar && needsLayout && now - _layoutRequestedAt >= LayoutRefreshMs)
+            long every = now - _activeAt <= LayoutActiveMs ? LayoutRefreshMs : LayoutRestRefreshMs;
+            if (overTaskbar && needsLayout && now - _layoutRequestedAt >= every)
             {
                 _layoutRequestedAt = now;
                 _layout.RequestScan(_taskbars);
@@ -503,6 +527,8 @@ internal sealed unsafe class MouseHook : IDisposable
             if (Native.GetAsyncKeyState(VK_MENU) < 0)
                 return;
 
+            _activeAt = Environment.TickCount64;
+
             _altDownAt = 0;
             if (_cheatSheetEnabled
                 && Keyboard.HeldModifiers() == 0
@@ -611,6 +637,12 @@ internal sealed unsafe class MouseHook : IDisposable
         if (nCode == 0)
         {
             var data = (Native.MSLLHOOKSTRUCT*)lParam;
+
+            // The wheel and the buttons don't move the cursor, so they are
+            // what tells a resting cursor from one that is being used.
+            if ((int)wParam != Native.WM_MOUSEMOVE)
+                _activeAt = Environment.TickCount64;
+
             switch ((int)wParam)
             {
                 case Native.WM_MOUSEWHEEL:
@@ -719,7 +751,7 @@ internal sealed unsafe class MouseHook : IDisposable
         // that isn't running it keeps its normal meaning: start the app.
         if (close && _layout.ButtonAt(pt) is { Running: true } button)
         {
-            _closeButton = button;
+            _closeRequest = new CloseRequest(button, pt);
             return CloseMessage;
         }
 

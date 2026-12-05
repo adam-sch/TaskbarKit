@@ -36,6 +36,7 @@ internal sealed class TaskbarLayout : IDisposable
     private const long MaxSnapshotAgeMs = 15000;
 
     private readonly AutoResetEvent _scanRequested = new(false);
+    private readonly ManualResetEventSlim _scanFinished = new(false);
     private readonly Thread _thread;
     private volatile bool _stopping;
     private nint[] _taskbars = [];
@@ -54,6 +55,29 @@ internal sealed class TaskbarLayout : IDisposable
         Volatile.Write(ref _taskbars, taskbars);
         _scanRequested.Set();
     }
+
+    /// <summary>
+    /// True when the snapshot is no older than <paramref name="maxAgeMs"/>.
+    /// If it is older, a new one is taken first and waited for, for up to
+    /// <paramref name="waitMs"/>. The mouse hook's map can be a few seconds
+    /// old while the cursor rests, so anything that can't be undone checks
+    /// here before acting. It blocks, so never call it on the hook thread.
+    /// </summary>
+    public bool EnsureFresh(long maxAgeMs, int waitMs)
+    {
+        if (IsFresh(maxAgeMs))
+            return true;
+
+        // A scan already under way finishes first and counts: what it read
+        // is only milliseconds older than this request.
+        _scanFinished.Reset();
+        _scanRequested.Set();
+        _scanFinished.Wait(waitMs);
+        return IsFresh(maxAgeMs);
+    }
+
+    private bool IsFresh(long maxAgeMs) =>
+        Volatile.Read(ref _snapshot) is { } snapshot && Environment.TickCount64 - snapshot.TakenAt <= maxAgeMs;
 
     /// <summary>
     /// True only when a recent snapshot shows nothing at that point. With no
@@ -200,6 +224,10 @@ internal sealed class TaskbarLayout : IDisposable
             {
                 // Explorer restarting mid-scan lands here; the next scan recovers.
                 Log.Error("Taskbar scan", ex);
+            }
+            finally
+            {
+                _scanFinished.Set();
             }
         }
     }
