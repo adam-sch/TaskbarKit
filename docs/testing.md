@@ -11,6 +11,10 @@ Each item says what to do, then what should happen.
 - [ ] **New-install hotkeys.** On a new install, on a keyboard without F13, press Ctrl+Alt+F11, then Ctrl+Alt+F12, then Ctrl+Alt+F10. → The output swaps, the volume mixer opens, then the mic mutes. Ctrl+Backspace still deletes the previous word in a text box.
 - [ ] **Cheat sheet.** Hold Alt on its own over empty taskbar space. → After about 0.3 s the cheat sheet opens below the taskbar. Let go and it closes.
 - [ ] **Cheat sheet leaves shortcuts alone.** Alt+Tab while the cursor is over the taskbar. → It switches windows as normal, and no cheat sheet appears.
+- [ ] **Left Ctrl in a full-screen game.** In a full-screen game, hold Left Ctrl and scroll, then middle-click. → The game gets both, and the volume doesn't change. Switch to the desktop and do the same. → The volume changes, at most a quarter of a second after leaving the game. Partly passed on 2026-12-05: with a borderless full-screen game in front, `--status` reported "full-screen app in front: yes". The scroll itself has not been tried.
+- [ ] **Left Ctrl with a maximised window.** Maximise a window on a screen that has no taskbar, hold Left Ctrl and scroll. → The volume changes. A maximised window is not a full-screen one.
+- [ ] **Left Ctrl over a full-screen video.** Play a video full screen, or press F11 in a browser, hold Left Ctrl and scroll. → The volume doesn't change. This follows from the rule for games; note it under **Problems found** if it should work there.
+- [ ] **Another screen's taskbar during a game.** On a PC with a taskbar on a second screen, with a full-screen game in front, move to that taskbar and scroll. → The volume changes, at most a quarter of a second after the cursor arrives.
 - [ ] **No menus after the cheat sheet.** With File Explorer, then Word or Excel, in front, hold Alt over the taskbar until the sheet opens, then let go. → The app's menu bar or key tips don't open.
 
 ## Audio

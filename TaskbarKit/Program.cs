@@ -124,6 +124,7 @@ internal static class Cli
                     Console.WriteLine($"mixer click modifiers: {config.MixerClickModifiers}");
                     Console.WriteLine($"mixer: {config.Mixer}");
                     Console.WriteLine($"anywhere key: {config.AnywhereKey} (vk 0x{Hotkey.HoldKeyFromName(config.AnywhereKey):X2})");
+                    Console.WriteLine($"full-screen app in front: {(MouseHook.IsFullScreenAppInFront() ? "yes, so the anywhere key is off" : "no")}");
                     if (configError != null)
                         Console.WriteLine($"config error: {configError}");
                     return 0;

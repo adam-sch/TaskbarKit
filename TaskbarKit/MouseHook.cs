@@ -15,6 +15,13 @@ namespace TaskbarKit;
 internal sealed unsafe class MouseHook : IDisposable
 {
     private const uint PollIntervalMs = 30;
+
+    // While a full-screen app is in front there is nothing to be quick about:
+    // the anywhere key is off, and the taskbar on that screen is covered. The
+    // watcher then only has to notice the app leaving, or the cursor reaching
+    // a taskbar on another screen.
+    private const uint QuietPollIntervalMs = 250;
+    private const long FullScreenCheckMs = 200;
     private const long DisarmDelayMs = 250;
     private const long TaskbarRefreshMs = 2000;
     private const long LayoutRefreshMs = 500;
@@ -57,6 +64,10 @@ internal sealed unsafe class MouseHook : IDisposable
     private volatile TaskButton? _closeButton;
 
     // The fields below are only touched on the hook thread.
+    private nuint _timer;
+    private uint _timerMs;
+    private bool _fullScreenInFront;
+    private long _fullScreenCheckedAt = -FullScreenCheckMs;
     private nint[] _taskbars = [];
     private long _taskbarsRefreshedAt = -TaskbarRefreshMs;
     private long _layoutRequestedAt = -LayoutRefreshMs;
@@ -178,7 +189,7 @@ internal sealed unsafe class MouseHook : IDisposable
 
         // Touching the queue first guarantees it exists before Dispose() can post to it.
         Native.PeekMessageW(out _, 0, 0, 0, 0);
-        nuint timer = Native.SetTimer(0, 0, PollIntervalMs, 0);
+        SetPollInterval(PollIntervalMs);
         ready.Set();
 
         while (Native.GetMessageW(out var msg, 0, 0, 0) > 0)
@@ -194,9 +205,19 @@ internal sealed unsafe class MouseHook : IDisposable
             }
         }
 
-        Native.KillTimer(0, timer);
+        Native.KillTimer(0, _timer);
         Disarm();
         DisarmKeyboard();
+    }
+
+    // Setting a thread timer again with its own id changes its interval.
+    private void SetPollInterval(uint milliseconds)
+    {
+        if (milliseconds == _timerMs)
+            return;
+
+        _timer = Native.SetTimer(0, _timer, milliseconds, 0);
+        _timerMs = milliseconds;
     }
 
     private void Poll()
@@ -217,7 +238,13 @@ internal sealed unsafe class MouseHook : IDisposable
         if (_middleDownSwallowed && now - _middleDownAt > MiddleButtonTimeoutMs)
             _middleDownSwallowed = false;
 
-        if (overTaskbar || IsAnywhereKeyHeld())
+        if (now - _fullScreenCheckedAt >= FullScreenCheckMs)
+        {
+            _fullScreenCheckedAt = now;
+            _fullScreenInFront = IsFullScreenAppInFront();
+        }
+
+        if (overTaskbar || IsAnywhereKeyActive())
         {
             _lastWantedAt = now;
             if (_hook == 0)
@@ -238,6 +265,9 @@ internal sealed unsafe class MouseHook : IDisposable
 
         PollCheatSheet(now, overTaskbar, cheatSheet);
         PollForecast(now);
+
+        bool quiet = _fullScreenInFront && !overTaskbar && _hook == 0 && _keyboardHook == 0 && !_forecastShown;
+        SetPollInterval(quiet ? QuietPollIntervalMs : PollIntervalMs);
     }
 
     // ---- Forecast ---------------------------------------------------------
@@ -396,10 +426,47 @@ internal sealed unsafe class MouseHook : IDisposable
         }
     }
 
-    private bool IsAnywhereKeyHeld()
+    // The anywhere key counts while it is held, except with a full-screen app
+    // in front. A game uses the same key for its own controls, and acting on
+    // it there would put the mouse hook in for as long as it is held, with
+    // every mouse event then passing through this app.
+    private bool IsAnywhereKeyActive()
     {
         int key = _anywhereKey;
-        return key != 0 && Native.GetAsyncKeyState(key) < 0;
+        return key != 0 && Native.GetAsyncKeyState(key) < 0 && !IsFullScreenAppInFront();
+    }
+
+    /// <summary>
+    /// True while the window in front fills its whole screen and has no frame:
+    /// a game, a video played full screen, a browser after F11.
+    /// </summary>
+    internal static bool IsFullScreenAppInFront()
+    {
+        nint window = Native.GetForegroundWindow();
+        if (window == 0 || !Native.GetWindowRect(window, out var bounds))
+            return false;
+
+        var info = new Native.MONITORINFO { cbSize = sizeof(Native.MONITORINFO) };
+        if (!Native.GetMonitorInfoW(Native.MonitorFromWindow(window, Native.MONITOR_DEFAULTTONEAREST), ref info))
+            return false;
+
+        var screen = info.rcMonitor;
+        if (bounds.Left > screen.Left || bounds.Top > screen.Top || bounds.Right < screen.Right || bounds.Bottom < screen.Bottom)
+            return false;
+
+        // An ordinary window reaches every edge too when it is maximised on a
+        // screen with no taskbar, but it keeps its frame. A full-screen window
+        // has none, whether or not it also counts as maximised, as some
+        // games' windows do.
+        long style = Native.GetWindowLongPtrW(window, Native.GWL_STYLE);
+        if ((style & Native.WS_CAPTION) == Native.WS_CAPTION || (style & Native.WS_THICKFRAME) != 0)
+            return false;
+
+        // The desktop is one frameless window as large as every screen together.
+        char* buffer = stackalloc char[40];
+        int length = Native.GetClassNameW(window, buffer, 40);
+        var className = new ReadOnlySpan<char>(buffer, length);
+        return !className.SequenceEqual("Progman") && !className.SequenceEqual("WorkerW");
     }
 
     private bool IsInsideTaskbarRect(Native.POINT pt, long now)
@@ -430,9 +497,12 @@ internal sealed unsafe class MouseHook : IDisposable
             switch ((int)wParam)
             {
                 case Native.WM_MOUSEWHEEL:
+                {
+                    bool anywhere = IsAnywhereKeyActive();
+
                     // Over what's playing, the wheel skips tracks: down for the
                     // next one, up for the previous, once per gesture.
-                    if (!IsAnywhereKeyHeld() && IsOverMedia(data->pt))
+                    if (!anywhere && IsOverMedia(data->pt))
                     {
                         long now = Environment.TickCount64;
                         if (now - _lastMediaWheelAt > SkipGestureMs)
@@ -444,21 +514,22 @@ internal sealed unsafe class MouseHook : IDisposable
                         return 1;
                     }
 
-                    if (IsAnywhereKeyHeld() || (_wheelEnabled && IsTaskbarAt(data->pt)))
+                    if (anywhere || (_wheelEnabled && IsTaskbarAt(data->pt)))
                     {
                         // Over an app's button the UI thread may turn this into
                         // that app's volume, if it is playing anything.
-                        _wheelButton = !IsAnywhereKeyHeld() && _appVolumeEnabled ? _layout.ButtonAt(data->pt) : null;
+                        _wheelButton = !anywhere && _appVolumeEnabled ? _layout.ButtonAt(data->pt) : null;
                         int delta = (short)(data->mouseData >> 16);
                         Native.PostMessageW(_targetWindow, _wheelMessage, 0, delta);
                         return 1;
                     }
                     break;
+                }
 
                 case Native.WM_MBUTTONDOWN:
                 {
                     // A plain middle click on what's playing plays or pauses it.
-                    if (Keyboard.HeldModifiers() == 0 && !IsAnywhereKeyHeld() && IsOverMedia(data->pt))
+                    if (Keyboard.HeldModifiers() == 0 && !IsAnywhereKeyActive() && IsOverMedia(data->pt))
                     {
                         _middleDownSwallowed = true;
                         _middleDownAt = Environment.TickCount64;
@@ -512,7 +583,7 @@ internal sealed unsafe class MouseHook : IDisposable
             }
         }
 
-        if (IsAnywhereKeyHeld())
+        if (IsAnywhereKeyActive())
             return _middleClickMessage;
 
         if (!onTaskbar || held != 0)

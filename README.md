@@ -35,8 +35,8 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | Action | Default |
 |---|---|
 | Swap the audio output | Ctrl+Alt+F11, Ctrl or Shift + F13, or left-click the tray icon |
-| Change the volume | Scroll over the taskbar, or hold Left Ctrl and scroll anywhere |
-| Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere, or middle-click the tray icon |
+| Change the volume | Scroll over the taskbar, or hold Left Ctrl and scroll anywhere (not in a full-screen app) |
+| Mute | Middle-click empty taskbar space, hold Left Ctrl and middle-click anywhere (not in a full-screen app), or middle-click the tray icon |
 | Mute the microphone | Ctrl+Alt+F10, or Pause. A red microphone shows on the panel while it's muted |
 | Volume mixer | Ctrl+Alt+F12, or Ctrl or Shift + middle-click on the taskbar |
 | An app's volume | Scroll over its taskbar button while it's playing sound. Over any other button, scrolling changes the main volume |
@@ -66,7 +66,7 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `micMuteHotkeys` | `["Ctrl+Alt+F10", "Pause"]` | Hotkeys that mute and unmute the default microphone, and the default one for calls |
 | `mixerClickModifiers` | `"Ctrl\|Shift"` | Modifiers that turn a middle-click on the taskbar into "open the mixer". `\|` means either one, `+` means both, `"none"` turns it off |
 | `mixer` | `"classic"` | `"classic"` (per-app mixer window), `"flyout"` or `"settings"` |
-| `anywhereKey` | `"LCtrl"` | Held, it makes the wheel and middle button control the volume anywhere. `"none"` turns it off |
+| `anywhereKey` | `"LCtrl"` | Held, it makes the wheel and middle button control the volume anywhere. It is ignored while a full-screen app, such as a game or a full-screen video, is in front, so the app stays out of the game's way. `"none"` turns it off |
 | `middleClickMute` | `true` | Middle-click on empty taskbar space mutes |
 | `appVolume` | `true` | Scrolling over the button of an app that's playing sound changes that app's volume |
 | `middleClickClose` | `true` | Middle-clicking a running app's button closes its windows. On a pinned app that isn't running, middle-click still starts it |
