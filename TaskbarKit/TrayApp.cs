@@ -254,6 +254,7 @@ internal sealed class TrayApp : ApplicationContext
             CardMessage = MessageWindow.WM_CARD,
             CardWheelMessage = MessageWindow.WM_CARD_WHEEL,
             CardBounds = () => _cards.ScreenBounds,
+            CardDragging = () => _cards.Dragging,
             HoverChanged = part =>
             {
                 if (_panel is { } panel)
@@ -464,8 +465,11 @@ internal sealed class TrayApp : ApplicationContext
     {
         try
         {
+            // Not over the cheat sheet: one of the two at a time, and the sheet
+            // is the one being held open.
             var anchor = _panel.Hotspots?.Of((PanelPart)part) ?? Rectangle.Empty;
-            var card = part == 0 || anchor.IsEmpty || !_config.Panel.ShowCards ? null : CardFor((PanelPart)part);
+            bool wanted = part != 0 && !anchor.IsEmpty && _config.Panel.ShowCards && _cheatSheet.Current == null;
+            var card = wanted ? CardFor((PanelPart)part) : null;
             if (card == null || !card.HasContent)
             {
                 _cards.HideCard();
@@ -491,10 +495,10 @@ internal sealed class TrayApp : ApplicationContext
     // card holds on to nothing.
     private Card? CardFor(PanelPart part) => part switch
     {
-        PanelPart.Mic => new MicCard(() => _micHotkeyLabel, ToggleMicMute),
+        PanelPart.Mic => new MicCard(() => _micHotkeyLabel, UnmuteMic),
         PanelPart.Meters => new SystemCard(() => _panel.Status.Meters?.Network),
         PanelPart.Media => new MediaCard(_media),
-        PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, ToggleMicMute, () => _micHotkeyLabel, OpenMixer)),
+        PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, ToggleMicMute, () => _micHotkeyLabel, OpenMixer, () => RefreshStatus())),
         PanelPart.Clock => new ClockCard(),
         PanelPart.Weather => new WeatherCard(() => _weather.Current),
         _ => null,
@@ -948,8 +952,16 @@ internal sealed class TrayApp : ApplicationContext
 
     private void StepVolume(int notches)
     {
-        if (_hook.WheelButton is { } button && StepAppVolume(button, notches))
-            return;
+        if (_hook.WheelTarget is { } turn)
+        {
+            // The hook's map of the buttons can be a few seconds old when the
+            // cursor had been resting, so the first notch looks again. A map
+            // that can't be refreshed in time is used as it is: the worst an
+            // old one does here is change the volume of the wrong one of two apps.
+            var button = _layout.EnsureFresh(maxAgeMs: 700, waitMs: 150) ? _layout.ButtonAt(turn.At) : turn.Button;
+            if (button != null && StepAppVolume(button, notches))
+                return;
+        }
 
         int step = Math.Clamp(_config.Wheel.StepPercent, 1, 25);
 
@@ -1000,7 +1012,10 @@ internal sealed class TrayApp : ApplicationContext
             // A scroll gesture sends many notches; the lookup is reused for it.
             long now = Environment.TickCount64;
             if (_appAudio.AppId != button.AppId || now - _appAudio.At > 1500)
+            {
+                AudioSessions.Release(_appAudio.Volumes);
                 _appAudio = (button.AppId, AppMatch.AudioOf(button), now);
+            }
             else
                 _appAudio.At = now;
 
@@ -1062,6 +1077,14 @@ internal sealed class TrayApp : ApplicationContext
         {
             Log.Error("Closing from the taskbar", ex);
         }
+    }
+
+    // The Microphone card's button says Unmute, and the card can be a moment
+    // behind, so it must never be the thing that mutes.
+    private void UnmuteMic()
+    {
+        if (_audio.GetMicMute() == true)
+            ToggleMicMute();
     }
 
     private void ToggleMicMute()

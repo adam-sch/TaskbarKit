@@ -15,6 +15,9 @@ namespace TaskbarKit;
 /// <summary>A middle click on a running app's button: the button as the hook saw it, and the point clicked.</summary>
 internal sealed record CloseRequest(TaskButton Button, Native.POINT At);
 
+/// <summary>A wheel turn on the taskbar: where it was, and the app button the hook's map had there, if any.</summary>
+internal sealed record WheelTarget(TaskButton? Button, Native.POINT At);
+
 internal sealed unsafe class MouseHook : IDisposable
 {
     private const uint PollIntervalMs = 30;
@@ -84,7 +87,7 @@ internal sealed unsafe class MouseHook : IDisposable
     private volatile int _anywhereKey;
     private volatile bool _appVolumeEnabled = true;
     private volatile bool _closeEnabled = true;
-    private volatile TaskButton? _wheelButton;
+    private volatile WheelTarget? _wheelTarget;
     private volatile CloseRequest? _closeRequest;
 
     // The fields below are only touched on the hook thread.
@@ -141,6 +144,9 @@ internal sealed unsafe class MouseHook : IDisposable
     /// <summary>Where the open card is on screen, or an empty rectangle. Called on the hook thread. Set before Start.</summary>
     public Func<Rectangle>? CardBounds { get; init; }
 
+    /// <summary>True while a slider on the open card is being dragged. Called on the hook thread. Set before Start.</summary>
+    public Func<bool>? CardDragging { get; init; }
+
     /// <summary>Called on the hook thread when the panel part under the cursor changes. Set before Start.</summary>
     public Action<PanelPart>? HoverChanged { get; init; }
 
@@ -154,8 +160,12 @@ internal sealed unsafe class MouseHook : IDisposable
     /// <summary>Posted for a plain middle click on a running app's button. See <see cref="CloseRequest"/>. Set before Start.</summary>
     public uint CloseMessage { get; init; }
 
-    /// <summary>The app button under the last wheel turn on the taskbar, or null when it was elsewhere.</summary>
-    public TaskButton? WheelButton => _wheelButton;
+    /// <summary>
+    /// Where the last wheel turn on the taskbar was, and the app button the
+    /// hook's map had there. Null when app volume is off or the turn came
+    /// through the anywhere key.
+    /// </summary>
+    public WheelTarget? WheelTarget => _wheelTarget;
 
     /// <summary>The button the last close message was for, and where the click was.</summary>
     public CloseRequest? CloseRequest => _closeRequest;
@@ -346,10 +356,10 @@ internal sealed unsafe class MouseHook : IDisposable
             return false;
 
         var spots = _cardsEnabled ? Hotspots?.Invoke() : null;
-        if (spots == null)
+        if (spots == null && (!_cardsEnabled || _fullScreenInFront || _cardPart == PanelPart.None))
         {
-            // Cards are turned off, or the panel is hidden, under a full-screen
-            // app for one. A card must not be left hanging over what covered it.
+            // Cards are turned off, or the panel is hidden under a full-screen
+            // app. A card must not be left hanging over what covered it.
             if (_cardPart != PanelPart.None)
                 CloseCard();
             _hoverPart = PanelPart.None;
@@ -357,12 +367,16 @@ internal sealed unsafe class MouseHook : IDisposable
             return false;
         }
 
+        // The panel can also go while a card is open and nothing is full
+        // screen: a taskbar that hides itself slides away once the cursor has
+        // moved down onto the card. The card then stays for as long as the
+        // cursor is on it, and closes the usual way.
         var over = PanelPart.None;
         bool onCard = false;
         bool nearCard = false;
         if (cursorKnown)
         {
-            if (spots.Panel.Contains(pt.X, pt.Y) && (overTaskbar || IsTaskbarAt(pt)))
+            if (spots != null && spots.Panel.Contains(pt.X, pt.Y) && (overTaskbar || IsTaskbarAt(pt)))
                 over = spots.At(pt.X, pt.Y);
 
             if (over == PanelPart.None && _cardPart != PanelPart.None && CardBounds?.Invoke() is { IsEmpty: false } card)
@@ -385,8 +399,9 @@ internal sealed unsafe class MouseHook : IDisposable
             if (over != PanelPart.None && now - _hoverSince >= CardOpenDelayMs && !IsMouseButtonDown())
                 OpenCard(over);
         }
-        else if (over == _cardPart || nearCard)
+        else if (over == _cardPart || nearCard || CardDragging?.Invoke() == true)
         {
+            // A slider being dragged keeps its card, wherever the drag wanders.
             _cardLeftAt = 0;
         }
         else if (over != PanelPart.None)
@@ -676,7 +691,7 @@ internal sealed unsafe class MouseHook : IDisposable
                     {
                         // Over an app's button the UI thread may turn this into
                         // that app's volume, if it is playing anything.
-                        _wheelButton = !anywhere && _appVolumeEnabled ? _layout.ButtonAt(data->pt) : null;
+                        _wheelTarget = !anywhere && _appVolumeEnabled ? new WheelTarget(_layout.ButtonAt(data->pt), data->pt) : null;
                         int delta = (short)(data->mouseData >> 16);
                         Native.PostMessageW(_targetWindow, _wheelMessage, 0, delta);
                         return 1;

@@ -48,7 +48,7 @@ internal sealed class ClockCard : Card
 
         // The time. The AM or PM sits where the widest time would end, so it
         // stays put as the digits change.
-        bool twelveHour = now.ToString("tt", culture).Length > 0;
+        bool twelveHour = Theme.TwelveHour(culture);
         string time = now.ToString(twelveHour ? "h:mm:ss" : "H:mm:ss", culture);
         c.Text(time, fonts.Large, pad, y, Theme.Ink);
         if (twelveHour)
@@ -66,7 +66,7 @@ internal sealed class ClockCard : Card
         c.Text(CardFonts.Fit(now.ToString("D", culture), fonts.Body, width - 2 * pad), fonts.Body, pad, y, Theme.Ink2);
         y += fonts.LineHeight(fonts.Body) + fonts.Px(3);
 
-        int daysInYear = culture.Calendar.GetDaysInYear(now.Year);
+        int daysInYear = DateTime.IsLeapYear(now.Year) ? 366 : 365;
         string facts = $"Week {WeekOf(now, culture)}  ·  Day {now.DayOfYear} of {daysInYear}";
         c.Text(facts, fonts.Small, pad, y, Theme.Ink3);
         y += fonts.LineHeight(fonts.Small) + fonts.Px(10);
@@ -153,8 +153,17 @@ internal sealed class ClockCard : Card
         return c.Finish(y + pad - fonts.Px(4));
     }
 
-    private static int WeekOf(DateTime date, CultureInfo culture) =>
-        culture.Calendar.GetWeekOfYear(date, culture.DateTimeFormat.CalendarWeekRule, culture.DateTimeFormat.FirstDayOfWeek);
+    private static int WeekOf(DateTime date, CultureInfo culture)
+    {
+        // Where weeks start on Monday and the first has four days, that is ISO
+        // 8601, which .NET's own count gets wrong at the end of some Decembers.
+        var format = culture.DateTimeFormat;
+        if (format.CalendarWeekRule == CalendarWeekRule.FirstFourDayWeek && format.FirstDayOfWeek == DayOfWeek.Monday)
+            return ISOWeek.GetWeekOfYear(date);
+
+        // The days here are counted in this calendar whatever the language's own is.
+        return CultureInfo.InvariantCulture.Calendar.GetWeekOfYear(date, format.CalendarWeekRule, format.FirstDayOfWeek);
+    }
 
     private static RectangleF Centred(Rectangle box, int size) =>
         new(box.Left + (box.Width - size) / 2f, box.Top + (box.Height - size) / 2f, size, size);

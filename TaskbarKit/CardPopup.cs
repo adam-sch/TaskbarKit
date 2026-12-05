@@ -40,6 +40,7 @@ internal sealed class CardPopup : Form
 
     // The slider being dragged, as its place on the card, or empty.
     private Rectangle _sliding;
+    private volatile bool _dragging;
 
     // A boxed Rectangle, swapped whole, so the mouse watcher's thread can read it.
     private volatile object _screenBounds = Rectangle.Empty;
@@ -66,6 +67,9 @@ internal sealed class CardPopup : Form
 
     /// <summary>The card being shown, or null.</summary>
     public Card? Current => _card;
+
+    /// <summary>True while a slider on the card is being dragged. Read from any thread.</summary>
+    public bool Dragging => _dragging;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -149,6 +153,7 @@ internal sealed class CardPopup : Form
         _hot = -1;
         _wheelRemainder = 0;
         _sliding = Rectangle.Empty;
+        _dragging = false;
 
         if (Visible)
             Hide();
@@ -435,6 +440,7 @@ internal sealed class CardPopup : Form
     {
         base.OnMouseUp(e);
         _sliding = Rectangle.Empty;
+        _dragging = false;
     }
 
     // The card is drawn again after every move, so the slider is found again
@@ -457,6 +463,7 @@ internal sealed class CardPopup : Form
         }
 
         _sliding = Rectangle.Empty;
+        _dragging = false;
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -479,6 +486,7 @@ internal sealed class CardPopup : Form
         if (pressed.Slide != null)
         {
             _sliding = pressed.Bounds;
+            _dragging = true;
             SlideTo(e.Location);
         }
         else
@@ -506,9 +514,14 @@ internal sealed class CardPopup : Form
             Log.Error("A card action", ex);
         }
 
-        // The action may have closed the card.
-        if (_card != null && !Draw())
+        // The action may have closed the card, or changed how often it wants to tick.
+        if (_card == null)
+            return;
+
+        if (!Draw())
             HideCard();
+        else
+            UpdateTimer();
     }
 
     protected override void Dispose(bool disposing)

@@ -600,7 +600,7 @@ internal sealed class WeatherService : IDisposable
             return $"Rain in about {Minutes(wet.Time - now)}";
 
         var likely = hours.FirstOrDefault(h => h.Time > now && h.RainChance >= 50);
-        return likely != null ? $"Rain likely around {likely.Time.ToString("h tt", CultureInfo.CurrentCulture)} ({likely.RainChance}%)" : null;
+        return likely != null ? $"Rain likely around {Theme.Hour(likely.Time, CultureInfo.CurrentCulture)} ({likely.RainChance}%)" : null;
 
         static string Minutes(TimeSpan span)
         {

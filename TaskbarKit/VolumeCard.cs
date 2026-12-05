@@ -40,7 +40,8 @@ internal sealed record VolumeCardHost(
     Action<AudioDevice> SwitchTo,
     Action ToggleMic,
     Func<string?> MicHotkey,
-    Action OpenMixer);
+    Action OpenMixer,
+    Action Refresh);
 
 /// <summary>
 /// The card under the panel's volume: the main volume as a slider, the
@@ -75,13 +76,28 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
 
     public override void Closed()
     {
-        _apps = new List<AppSound>();
+        Replace(new List<AppSound>());
         _outputs = new List<AudioDevice>();
+    }
+
+    // The sessions a row holds are let go of as the row goes, rather than left
+    // for the garbage collector: each is a handle that stays open until then.
+    private void Replace(List<AppSound> apps)
+    {
+        var old = _apps;
+        _apps = apps;
+        Release(old);
+    }
+
+    private static void Release(IEnumerable<AppSound> apps)
+    {
+        foreach (var app in apps)
+            AudioSessions.Release(app.Volumes);
     }
 
     public override bool Tick()
     {
-        if (Environment.TickCount64 - _appsReadAt >= AppsMaxAgeMs)
+        if (Control.MouseButtons == MouseButtons.None && Environment.TickCount64 - _appsReadAt >= AppsMaxAgeMs)
             ReadApps();
 
         return Signature(Build()) != _drawn;
@@ -99,6 +115,7 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
             {
                 if (host.Audio.GetMute() is bool muted)
                     host.Audio.SetMute(!muted);
+                host.Refresh();
             },
             SwitchTo: index =>
             {
@@ -216,16 +233,32 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
                 app.Volumes.Add(session.Volume);
             }
 
-            _apps = apps
+            var sorted = apps
                 .OrderByDescending(app => app.Active)
                 .ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Take(MostApps)
                 .ToList();
+
+            // Once the card is showing, a row stays where it is and a new app
+            // goes after the rest, so nothing moves from under the cursor.
+            if (_apps.Count > 0)
+            {
+                var shown = _apps;
+                int Place(AppSound app)
+                {
+                    int at = shown.FindIndex(old => string.Equals(old.Name, app.Name, StringComparison.OrdinalIgnoreCase));
+                    return at >= 0 ? at : int.MaxValue;
+                }
+
+                sorted = sorted.OrderBy(Place).ToList();
+            }
+
+            Release(sorted.Skip(MostApps));
+            Replace(sorted.Take(MostApps).ToList());
         }
         catch (Exception ex)
         {
             Log.Error("Listing apps with sound", ex);
-            _apps = new List<AppSound>();
+            Replace(new List<AppSound>());
         }
     }
 
@@ -274,6 +307,9 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         // Turning it up says you want to hear it.
         if (notches > 0 && host.Audio.GetMute() == true)
             host.Audio.SetMute(false);
+
+        // The figure on the taskbar follows at once rather than at its next reading.
+        host.Refresh();
     }
 
     private void SetMaster(float level)
@@ -281,6 +317,7 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         host.Audio.SetVolume(MathF.Round(level * 100f) / 100f);
         if (level > 0 && host.Audio.GetMute() == true)
             host.Audio.SetMute(false);
+        host.Refresh();
     }
 
     private static void SetApp(AppSound app, float level)
@@ -321,7 +358,8 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         int right = width - pad;
         int figure = fonts.Px(42);
 
-        using var c = new CardCanvas(width, fonts.Px(640), fonts);
+        // Tall enough for every row there is; Finish keeps what was used.
+        using var c = new CardCanvas(width, fonts.Px(280) + row * (model.Outputs.Count + model.Apps.Count), fonts);
         int y = c.Header("Sound", model.DeviceName, pad, pad);
 
         // ---- The main volume ----------------------------------------------

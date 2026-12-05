@@ -49,6 +49,10 @@ internal sealed class MediaCard(MediaService media) : Card
     // trusted again, if the app never reports having moved.
     private const long SeekShownMs = 3000;
 
+    // How long to wait before asking again after a read that came back empty
+    // while something is playing.
+    private const int RetryMs = 350;
+
     private readonly object _sync = new();
 
     // Guarded by _sync. The picture in it belongs to the card.
@@ -208,6 +212,17 @@ internal sealed class MediaCard(MediaService media) : Card
                 Volatile.Write(ref _again, 0);
                 bool withArt = Interlocked.Exchange(ref _wantArt, 0) != 0;
                 var details = await media.ReadDetailsAsync(withArt ? _artPixels : 0).ConfigureAwait(false);
+
+                // A session that is changing track can refuse a read for a
+                // moment. The panel still has something playing, so that is
+                // not "nothing playing": ask once more before believing it.
+                if (details == null && _open && media.Current != null)
+                {
+                    await Task.Delay(RetryMs).ConfigureAwait(false);
+                    if (_open)
+                        details = await media.ReadDetailsAsync(withArt ? _artPixels : 0).ConfigureAwait(false);
+                }
+
                 Accept(details, withArt);
             }
             while (_open && Volatile.Read(ref _again) != 0);

@@ -10,6 +10,17 @@ namespace TaskbarKit;
 /// </summary>
 internal static class Theme
 {
+    /// <summary>
+    /// True where the user's clock runs to 12 with AM and PM. Nearly every
+    /// language has words for AM and PM, so only the time format they chose says.
+    /// </summary>
+    public static bool TwelveHour(System.Globalization.CultureInfo culture) =>
+        !culture.DateTimeFormat.ShortTimePattern.Contains('H');
+
+    /// <summary>An hour on its own, the way the user's clock shows hours: "3 PM", or "15" (short) and "15:00".</summary>
+    public static string Hour(DateTime time, System.Globalization.CultureInfo culture, bool brief = false) =>
+        time.ToString(TwelveHour(culture) ? "h tt" : brief ? "HH" : "H:00", culture);
+
     public static readonly Color Surface = Color.FromArgb(0x1c, 0x1c, 0x1c);
     public static readonly Color Raised = Color.FromArgb(0x29, 0x29, 0x29);
     public static readonly Color Hover = Color.FromArgb(0x30, 0x30, 0x30);
@@ -424,9 +435,10 @@ internal sealed unsafe class CardCanvas : IDisposable
         // The rows that are wanted are copied into a picture of their own,
         // which no longer needs the canvas.
         int tall = height > 0 ? Math.Min(height, Height) : Height;
-        var bitmap = new Bitmap(Width, tall, PixelFormat.Format32bppRgb);
+        Bitmap? bitmap = null;
         try
         {
+            bitmap = new Bitmap(Width, tall, PixelFormat.Format32bppRgb);
             var data = bitmap.LockBits(new Rectangle(0, 0, Width, tall), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
             try
             {
@@ -441,7 +453,7 @@ internal sealed unsafe class CardCanvas : IDisposable
         }
         catch
         {
-            bitmap.Dispose();
+            bitmap?.Dispose();
             throw;
         }
         finally

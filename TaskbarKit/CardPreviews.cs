@@ -139,8 +139,13 @@ internal static class CardPreviews
         CanPlayPause: true,
         CanSeek: true);
 
-    // A made-up cover: a dusk sky over a road. The preview run ends before it would need disposing.
-    private static Bitmap SampleCover()
+    // A made-up cover: a dusk sky over a road. Made once, so timing the card
+    // doesn't time this; the preview run ends before it would need disposing.
+    private static Bitmap? _cover;
+
+    private static Bitmap SampleCover() => _cover ??= MakeCover();
+
+    private static Bitmap MakeCover()
     {
         var cover = new Bitmap(200, 200);
         using var g = Graphics.FromImage(cover);

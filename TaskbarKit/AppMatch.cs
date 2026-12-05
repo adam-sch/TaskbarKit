@@ -102,6 +102,8 @@ internal static class AppMatch
                 || NamesStartAlike(info.Product, button.DisplayName);
             if (match)
                 volumes.Add(volume);
+            else
+                AudioSessions.Release(volume);
         }
 
         return volumes;
@@ -366,46 +368,133 @@ internal static class AudioSessions
         return found;
     }
 
+    /// <summary>
+    /// The sessions as they are now. Everything made on the way to them is
+    /// let go of here; the caller lets go of each <see cref="AudioSession.Volume"/>
+    /// with <see cref="Release(ISimpleAudioVolume)"/> once it is done with it.
+    /// Left to the garbage collector, each of these objects is a handle that
+    /// stays open until it gets round to them, which in this app can be hours.
+    /// </summary>
     public static List<AudioSession> Snapshot()
     {
         var found = new List<AudioSession>();
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-        if (enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceStateActive, out var devices) != 0)
-            return found;
-
-        devices.GetCount(out uint deviceCount);
-        for (uint d = 0; d < deviceCount; d++)
+        try
         {
-            if (devices.Item(d, out var device) != 0)
-                continue;
+            if (enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceStateActive, out var devices) != 0)
+                return found;
 
-            Guid iid = typeof(IAudioSessionManager2).GUID;
-            if (device.Activate(ref iid, ClsCtxAll, 0, out object instance) != 0)
-                continue;
-
-            var manager = (IAudioSessionManager2)instance;
-            if (manager.GetSessionEnumerator(out var sessions) != 0)
-                continue;
-
-            sessions.GetCount(out int count);
-            for (int i = 0; i < count; i++)
+            try
             {
-                if (sessions.GetSession(i, out var session) != 0)
-                    continue;
-
-                // The system sounds session reports S_OK (0); everything else S_FALSE.
-                if (session.IsSystemSoundsSession() == 0
-                    || session.GetState(out int state) != 0 || state == SessionExpired
-                    || session.GetProcessId(out uint pid) != 0 || pid == 0)
+                devices.GetCount(out uint deviceCount);
+                for (uint d = 0; d < deviceCount; d++)
                 {
-                    continue;
-                }
+                    if (devices.Item(d, out var device) != 0)
+                        continue;
 
-                if (session is ISimpleAudioVolume volume)
-                    found.Add(new AudioSession(pid, state == SessionActive, volume));
+                    try
+                    {
+                        AddSessions(device, found);
+                    }
+                    finally
+                    {
+                        ReleaseObject(device);
+                    }
+                }
             }
+            finally
+            {
+                ReleaseObject(devices);
+            }
+        }
+        finally
+        {
+            ReleaseObject(enumerator);
         }
 
         return found;
+    }
+
+    private static void AddSessions(IMMDevice device, List<AudioSession> found)
+    {
+        Guid iid = typeof(IAudioSessionManager2).GUID;
+        if (device.Activate(ref iid, ClsCtxAll, 0, out object instance) != 0)
+            return;
+
+        try
+        {
+            var manager = (IAudioSessionManager2)instance;
+            if (manager.GetSessionEnumerator(out var sessions) != 0)
+                return;
+
+            try
+            {
+                sessions.GetCount(out int count);
+                for (int i = 0; i < count; i++)
+                {
+                    if (sessions.GetSession(i, out var session) != 0)
+                        continue;
+
+                    bool kept = false;
+                    try
+                    {
+                        // The system sounds session reports S_OK (0); everything else S_FALSE.
+                        if (session.IsSystemSoundsSession() == 0
+                            || session.GetState(out int state) != 0 || state == SessionExpired
+                            || session.GetProcessId(out uint pid) != 0 || pid == 0)
+                        {
+                            continue;
+                        }
+
+                        // The volume is the session seen another way: one object.
+                        if (session is ISimpleAudioVolume volume)
+                        {
+                            found.Add(new AudioSession(pid, state == SessionActive, volume));
+                            kept = true;
+                        }
+                    }
+                    finally
+                    {
+                        if (!kept)
+                            ReleaseObject(session);
+                    }
+                }
+            }
+            finally
+            {
+                ReleaseObject(sessions);
+            }
+        }
+        finally
+        {
+            ReleaseObject(instance);
+        }
+    }
+
+    /// <summary>Lets go of a session's volume that <see cref="Snapshot"/> or <see cref="All"/> handed out.</summary>
+    public static void Release(ISimpleAudioVolume? volume) => ReleaseObject(volume);
+
+    /// <summary>Lets go of every volume in the list. A list that was never filled is fine.</summary>
+    public static void Release(List<ISimpleAudioVolume>? volumes)
+    {
+        if (volumes == null)
+            return;
+
+        foreach (var volume in volumes)
+            ReleaseObject(volume);
+        volumes.Clear();
+    }
+
+    private static void ReleaseObject(object? instance)
+    {
+        try
+        {
+            if (instance != null && Marshal.IsComObject(instance))
+                Marshal.ReleaseComObject(instance);
+        }
+        catch
+        {
+            // Letting go is tidying up; nothing depends on it having worked.
+        }
     }
 }

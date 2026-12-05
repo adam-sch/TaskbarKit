@@ -132,24 +132,27 @@ internal sealed class SystemCard(Func<string?> network) : Card
         var cores = now?.CoreLoads ?? new double[Math.Clamp(Environment.ProcessorCount, 1, 64)];
         if (cores.Length > 1)
         {
-            int tall = fonts.Px(26);
+            // Up to 32 to a row; more than that go on further, shorter rows.
+            int rows = (cores.Length + 31) / 32;
+            int perRow = (cores.Length + rows - 1) / rows;
+            int tall = fonts.Px(rows == 1 ? 26 : 18);
             int span = width - 2 * pad;
-            int perRow = Math.Min(cores.Length, 32);
             float gap = Math.Max(2f, fonts.Px(3));
             float each = (span - gap * (perRow - 1)) / perRow;
             if (each >= 3f)
             {
-                for (int i = 0; i < perRow; i++)
+                for (int i = 0; i < cores.Length; i++)
                 {
-                    float x = pad + i * (each + gap);
+                    float x = pad + i % perRow * (each + gap);
+                    float rowTop = y + i / perRow * (tall + gap);
                     double load = Math.Clamp(cores[i], 0, 1);
-                    c.Fill(new RectangleF(x, y, each, tall), Theme.Track, fonts.Px(2));
+                    c.Fill(new RectangleF(x, rowTop, each, tall), Theme.Track, fonts.Px(2));
                     float filled = (float)(tall * load);
                     if (filled >= 1f)
-                        c.Fill(new RectangleF(x, y + tall - filled, each, filled), Level(load), Math.Min(fonts.Px(2), filled / 2f));
+                        c.Fill(new RectangleF(x, rowTop + tall - filled, each, filled), Level(load), Math.Min(fonts.Px(2), filled / 2f));
                 }
 
-                y += tall + fonts.Px(8);
+                y += rows * tall + (int)MathF.Ceiling((rows - 1) * gap) + fonts.Px(8);
             }
         }
         else

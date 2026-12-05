@@ -104,7 +104,7 @@ internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
                 int top = y;
 
                 bool now = i == 0 && Math.Abs((hour.Time - DateTime.Now).TotalMinutes) < 30;
-                string label = now ? "Now" : hour.Time.ToString("h tt", culture);
+                string label = now ? "Now" : Theme.Hour(hour.Time, culture, brief: true);
                 c.TextCentred(label, fonts.Small, left, column, top, now ? Theme.Ink : Theme.Ink3);
                 top += small + fonts.Px(5);
 
