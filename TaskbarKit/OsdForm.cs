@@ -1,6 +1,11 @@
+using System.Drawing.Drawing2D;
+
 namespace TaskbarKit;
 
-/// <summary>A small click-through popup next to the taskbar that never takes focus.</summary>
+/// <summary>
+/// A small click-through popup next to the taskbar that never takes focus,
+/// in the same greys as the cards.
+/// </summary>
 internal sealed class OsdForm : Form
 {
     private const TextFormatFlags TextFlags =
@@ -19,10 +24,13 @@ internal sealed class OsdForm : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
-        BackColor = Color.FromArgb(36, 36, 36);
-        ForeColor = Color.White;
-        Opacity = 0.97;
+        BackColor = Theme.Surface;
+        ForeColor = Theme.Ink;
+
+        // Being see-through at all is what lets clicks pass to the window below.
+        Opacity = 0.98;
         DoubleBuffered = true;
+        Text = "TaskbarKit popup";
 
         _hideTimer.Tick += (_, _) =>
         {
@@ -48,6 +56,10 @@ internal sealed class OsdForm : Form
         base.OnHandleCreated(e);
         int round = Native.DWMWCP_ROUND;
         Native.DwmSetWindowAttribute(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+
+        // The thin line Windows draws round the window, in the theme's grey. 0x00BBGGRR.
+        int edge = Theme.Edge.R | (Theme.Edge.G << 8) | (Theme.Edge.B << 16);
+        Native.DwmSetWindowAttribute(Handle, Native.DWMWA_BORDER_COLOR, ref edge, sizeof(int));
     }
 
     /// <summary>Shows a message for a moment. <paramref name="level"/> (0..1) adds a level bar.</summary>
@@ -109,13 +121,21 @@ internal sealed class OsdForm : Form
 
         if (_level is float level)
         {
-            int barHeight = Px(3, scale);
-            int barTop = Height - Px(14, scale);
+            int barHeight = Math.Max(3, Px(4, scale));
+            int barTop = Height - Px(15, scale);
             int barWidth = Width - 2 * pad;
-            using var track = new SolidBrush(Color.FromArgb(84, 84, 84));
-            using var fill = new SolidBrush(ForeColor);
-            e.Graphics.FillRectangle(track, pad, barTop, barWidth, barHeight);
-            e.Graphics.FillRectangle(fill, pad, barTop, (int)(barWidth * Math.Clamp(level, 0f, 1f)), barHeight);
+            float filled = barWidth * Math.Clamp(level, 0f, 1f);
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var track = new SolidBrush(Theme.Track);
+            using var fill = new SolidBrush(Theme.Fill);
+            using (var whole = CardCanvas.Rounded(new RectangleF(pad, barTop, barWidth, barHeight), barHeight / 2f))
+                e.Graphics.FillPath(track, whole);
+            if (filled >= 1f)
+            {
+                using var part = CardCanvas.Rounded(new RectangleF(pad, barTop, Math.Max(barHeight, filled), barHeight), barHeight / 2f);
+                e.Graphics.FillPath(fill, part);
+            }
         }
     }
 

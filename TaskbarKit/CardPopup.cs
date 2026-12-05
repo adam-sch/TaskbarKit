@@ -25,7 +25,6 @@ internal sealed class CardPopup : Form
 {
     private const int WM_MOUSEACTIVATE = 0x0021;
     private const int MA_NOACTIVATE = 3;
-    private const int DWMWA_BORDER_COLOR = 34;
     private const int WheelNotch = 120;
 
     private readonly bool _interactive;
@@ -49,6 +48,10 @@ internal sealed class CardPopup : Form
     {
         _interactive = interactive;
         _redrawNow = RedrawNow;
+
+        // Never shown, as the window has no title bar. It is what tools that
+        // list windows, and screen readers, call it.
+        Text = interactive ? "TaskbarKit card" : "TaskbarKit cheat sheet";
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -86,7 +89,7 @@ internal sealed class CardPopup : Form
 
         // The thin line Windows draws round the window, in the theme's grey. 0x00BBGGRR.
         int edge = Theme.Edge.R | (Theme.Edge.G << 8) | (Theme.Edge.B << 16);
-        Native.DwmSetWindowAttribute(Handle, DWMWA_BORDER_COLOR, ref edge, sizeof(int));
+        Native.DwmSetWindowAttribute(Handle, Native.DWMWA_BORDER_COLOR, ref edge, sizeof(int));
     }
 
     /// <summary>

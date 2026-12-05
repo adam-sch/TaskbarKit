@@ -73,6 +73,7 @@ internal static unsafe class Native
     public static extern uint SendInput(uint cInputs, INPUT[] pInputs, int cbSize);
 
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    public const int DWMWA_BORDER_COLOR = 34;
     public const int DWMWCP_ROUND = 2;
 
     [StructLayout(LayoutKind.Sequential)]
