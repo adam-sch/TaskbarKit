@@ -4,18 +4,23 @@ namespace TaskbarKit;
 /// Where the panel and each of its parts are on screen, in pixels. A part's
 /// rectangle reaches halfway to its neighbours, so there is no dead space
 /// between two parts. Made afresh whenever the panel moves or changes.
+/// <see cref="Surface"/> says which panel it is: 0 for the one on the Windows
+/// taskbar, and a bar's own number for one on another monitor.
 /// </summary>
 internal sealed class PanelHotspots
 {
     private readonly (PanelPart Part, Rectangle Bounds)[] _parts;
 
-    public PanelHotspots(Rectangle panel, (PanelPart Part, Rectangle Bounds)[] parts)
+    public PanelHotspots(Rectangle panel, (PanelPart Part, Rectangle Bounds)[] parts, int surface = 0)
     {
         Panel = panel;
         _parts = parts;
+        Surface = surface;
     }
 
     public Rectangle Panel { get; }
+
+    public int Surface { get; }
 
     public Rectangle Media => Of(PanelPart.Media);
 
@@ -40,6 +45,62 @@ internal sealed class PanelHotspots
         }
 
         return PanelPart.None;
+    }
+
+    /// <summary>
+    /// Turns the drawn parts into screen rectangles. Each one is widened to the
+    /// middle of the gap on either side, and the outer two to the panel's ends.
+    /// </summary>
+    public static PanelHotspots Make(Native.RECT bounds, PanelSpan[] spans, int surface = 0)
+    {
+        var parts = new (PanelPart, Rectangle)[spans.Length];
+        int width = bounds.Right - bounds.Left;
+        for (int i = 0; i < spans.Length; i++)
+        {
+            float left = i == 0 ? 0 : (spans[i - 1].Right + spans[i].Left) / 2f;
+            float right = i == spans.Length - 1 ? width : (spans[i].Right + spans[i + 1].Left) / 2f;
+            int from = Math.Clamp((int)MathF.Round(left), 0, width);
+            int to = Math.Clamp((int)MathF.Round(right), from, width);
+            parts[i] = (spans[i].Part, Rectangle.FromLTRB(bounds.Left + from, bounds.Top, bounds.Left + to, bounds.Bottom));
+        }
+
+        return new PanelHotspots(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), parts, surface);
+    }
+}
+
+/// <summary>A part of one particular panel: which panel, and which part of it.</summary>
+internal readonly record struct PanelSpot(int Surface, PanelPart Part)
+{
+    public static readonly PanelSpot None = default;
+
+    public bool IsNone => Part == PanelPart.None;
+}
+
+/// <summary>Puts a picture with per-pixel transparency into a layered window.</summary>
+internal static class Layered
+{
+    /// <summary>Hands the bitmap to the window and positions it. False when Windows refused.</summary>
+    public static bool Push(nint handle, Bitmap bitmap, int left, int top)
+    {
+        nint screenDc = Native.GetDC(0);
+        nint memoryDc = Native.CreateCompatibleDC(screenDc);
+        nint hBitmap = bitmap.GetHbitmap(Color.FromArgb(0));
+        nint previous = Native.SelectObject(memoryDc, hBitmap);
+        try
+        {
+            var size = new Native.SIZE { cx = bitmap.Width, cy = bitmap.Height };
+            var source = new Native.POINT();
+            var destination = new Native.POINT { X = left, Y = top };
+            var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA };
+            return Native.UpdateLayeredWindow(handle, screenDc, ref destination, ref size, memoryDc, ref source, 0, ref blend, Native.ULW_ALPHA);
+        }
+        finally
+        {
+            Native.SelectObject(memoryDc, previous);
+            Native.DeleteObject(hBitmap);
+            Native.DeleteDC(memoryDc);
+            Native.ReleaseDC(0, screenDc);
+        }
     }
 }
 
@@ -317,7 +378,7 @@ internal sealed class TaskbarPanel : IDisposable
             Push(handle, _frame, bounds.Left, bounds.Top);
             _bounds = bounds;
 
-            _hotspots = MakeHotspots(bounds, _spans);
+            _hotspots = PanelHotspots.Make(bounds, _spans);
         }
 
         if (!_visible)
@@ -326,26 +387,6 @@ internal sealed class TaskbarPanel : IDisposable
             _visible = true;
             _showing = true;
         }
-    }
-
-    /// <summary>
-    /// Turns the drawn parts into screen rectangles. Each one is widened to the
-    /// middle of the gap on either side, and the outer two to the panel's ends.
-    /// </summary>
-    private static PanelHotspots MakeHotspots(Native.RECT bounds, PanelSpan[] spans)
-    {
-        var parts = new (PanelPart, Rectangle)[spans.Length];
-        int width = bounds.Right - bounds.Left;
-        for (int i = 0; i < spans.Length; i++)
-        {
-            float left = i == 0 ? 0 : (spans[i - 1].Right + spans[i].Left) / 2f;
-            float right = i == spans.Length - 1 ? width : (spans[i].Right + spans[i + 1].Left) / 2f;
-            int from = Math.Clamp((int)MathF.Round(left), 0, width);
-            int to = Math.Clamp((int)MathF.Round(right), from, width);
-            parts[i] = (spans[i].Part, Rectangle.FromLTRB(bounds.Left + from, bounds.Top, bounds.Left + to, bounds.Bottom));
-        }
-
-        return new PanelHotspots(Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom), parts);
     }
 
     private void Hide(nint handle)
@@ -478,33 +519,12 @@ internal sealed class TaskbarPanel : IDisposable
         return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
     }
 
-    /// <summary>Hands the bitmap, with its per-pixel transparency, to the window and positions it.</summary>
     private void Push(nint handle, Bitmap bitmap, int left, int top)
     {
-        nint screenDc = Native.GetDC(0);
-        nint memoryDc = Native.CreateCompatibleDC(screenDc);
-        nint hBitmap = bitmap.GetHbitmap(Color.FromArgb(0));
-        nint previous = Native.SelectObject(memoryDc, hBitmap);
-        try
+        if (!Layered.Push(handle, bitmap, left, top) && !_loggedPushFailure)
         {
-            var size = new Native.SIZE { cx = bitmap.Width, cy = bitmap.Height };
-            var source = new Native.POINT();
-            var destination = new Native.POINT { X = left, Y = top };
-            var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA };
-
-            bool ok = Native.UpdateLayeredWindow(handle, screenDc, ref destination, ref size, memoryDc, ref source, 0, ref blend, Native.ULW_ALPHA);
-            if (!ok && !_loggedPushFailure)
-            {
-                _loggedPushFailure = true;
-                Log.Write($"UpdateLayeredWindow failed for the taskbar panel (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
-            }
-        }
-        finally
-        {
-            Native.SelectObject(memoryDc, previous);
-            Native.DeleteObject(hBitmap);
-            Native.DeleteDC(memoryDc);
-            Native.ReleaseDC(0, screenDc);
+            _loggedPushFailure = true;
+            Log.Write($"UpdateLayeredWindow failed for the taskbar panel (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
         }
     }
 

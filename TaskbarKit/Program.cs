@@ -60,6 +60,9 @@ internal static class Cli
                 case "--taskbar-scan":
                     return ScanTaskbar(args);
 
+                case "--monitors":
+                    return ListMonitors();
+
                 case "--dump-panel":
                     return DumpPanel(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
 
@@ -247,6 +250,40 @@ internal static class Cli
                 Console.WriteLine($"process {process.Id} did not exit");
                 return 1;
             }
+        }
+
+        return 0;
+    }
+
+    /// <summary>The monitors by the names config.json uses, and what each would show.</summary>
+    private static int ListMonitors()
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        var config = (ConfigStore.TryLoad(out _) ?? new AppConfig()).SideBars;
+
+        foreach (var monitor in Monitors.List())
+        {
+            string what;
+            if (monitor.HasTaskbar)
+            {
+                what = monitor.Main ? "the Windows taskbar, with the panel" : "a Windows taskbar, so no bar";
+            }
+            else
+            {
+                var bar = config.For(monitor.Name);
+                var parts = new List<string>();
+                if (bar.ShowMeters) parts.Add("meters");
+                if (bar.ShowMedia) parts.Add("media");
+                if (bar.ShowVolume) parts.Add("volume");
+                if (bar.ShowClock) parts.Add("clock");
+                if (bar.ShowWeather) parts.Add("weather");
+                what = !config.Enabled ? "no taskbar; bars are off (sideBars.enabled)"
+                    : !bar.Enabled ? "no taskbar; its bar is off"
+                    : $"a bar with {(parts.Count > 0 ? string.Join(", ", parts) : "nothing")}, at the {bar.Align}";
+            }
+
+            var b = monitor.Bounds;
+            Console.WriteLine($"{monitor.Name,-8} {b.Width} x {b.Height} at {b.Left},{b.Top}, {monitor.DpiScale * 100:0}%: {what}");
         }
 
         return 0;

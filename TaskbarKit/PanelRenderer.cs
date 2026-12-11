@@ -28,14 +28,15 @@ internal readonly record struct PanelSpan(PanelPart Part, float Left, float Righ
 /// Everything the panel shows, as text. Two contents that compare equal draw
 /// the same picture, which is how the panel knows when it has nothing to redraw.
 /// <paramref name="Hover"/> is the part under the cursor, which is drawn lit.
+/// A bar on another monitor can leave the clock out with <paramref name="Clock"/>.
 /// </summary>
-internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather, PanelStatus Status, PanelPart Hover = PanelPart.None)
+internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather, PanelStatus Status, PanelPart Hover = PanelPart.None, bool Clock = true)
 {
     // An old reading is worse than none: after this long the weather half is
     // left out until a fresh one arrives.
     private static readonly TimeSpan WeatherGoesStaleAfter = TimeSpan.FromHours(2);
 
-    public static PanelContent Create(DateTime now, WeatherSnapshot? weather, PanelStatus? status = null, PanelPart hover = PanelPart.None)
+    public static PanelContent Create(DateTime now, WeatherSnapshot? weather, PanelStatus? status = null, PanelPart hover = PanelPart.None, bool clock = true)
     {
         var culture = CultureInfo.CurrentCulture;
         return new PanelContent(
@@ -45,7 +46,8 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
             now.ToString("MMM d", culture),
             View(weather),
             status ?? PanelStatus.None,
-            hover);
+            hover,
+            clock);
     }
 
     private static WeatherView? View(WeatherSnapshot? weather)
@@ -215,6 +217,14 @@ internal static class PanelRenderer
         var parts = new List<(PanelPart Part, int From, int To)>();
         void Part(PanelPart part, Action build)
         {
+            // A thin line between each part and the one before it.
+            if (parts.Count > 0)
+            {
+                Gap(12);
+                Divider();
+                Gap(12);
+            }
+
             int from = items.Count;
             build();
             parts.Add((part, from, items.Count));
@@ -225,20 +235,10 @@ internal static class PanelRenderer
 
         // A muted microphone leads the panel, in red, so it is hard to miss.
         if (status.MicMuted)
-        {
             Part(PanelPart.Mic, () => Glyph(Glyphs.MicrophoneOff, 18f, MicMutedRed));
-            Gap(12);
-            Divider();
-            Gap(12);
-        }
 
         if (status.Meters is { } meters)
-        {
             Part(PanelPart.Meters, () => Stack(meters.Load, meters.Network, SystemMeters.Widest.Load, SystemMeters.Widest.Network));
-            Gap(12);
-            Divider();
-            Gap(12);
-        }
 
         if (status.Media is { } media)
         {
@@ -249,9 +249,6 @@ internal static class PanelRenderer
                 float most = 170f * scale;
                 Stack(Fit(media.Title, small, most), Fit(media.Artist, small, most));
             });
-            Gap(12);
-            Divider();
-            Gap(12);
         }
 
         // Cuts text to a width, ending it with an ellipsis.
@@ -276,29 +273,26 @@ internal static class PanelRenderer
                 Gap(6);
                 FixedText(status.Volume, "Muted", small, soft);
             });
-            Gap(12);
-            Divider();
-            Gap(12);
         }
 
-        Part(PanelPart.Clock, () =>
+        if (content.Clock)
         {
-            Text(content.Time, big, ink);
-            if (content.Meridiem.Length > 0)
+            Part(PanelPart.Clock, () =>
             {
-                Gap(4);
-                Text(content.Meridiem, small, soft);
-            }
+                Text(content.Time, big, ink);
+                if (content.Meridiem.Length > 0)
+                {
+                    Gap(4);
+                    Text(content.Meridiem, small, soft);
+                }
 
-            Gap(10);
-            Stack(content.Day, content.Date);
-        });
+                Gap(10);
+                Stack(content.Day, content.Date);
+            });
+        }
 
         if (content.Weather is { } weather)
         {
-            Gap(12);
-            Divider();
-            Gap(12);
             Part(PanelPart.Weather, () =>
             {
                 Icon(weather);

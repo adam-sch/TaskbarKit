@@ -18,12 +18,18 @@ internal sealed class MessageWindow : NativeWindow
     public const int WM_TASK_CLOSE = Native.WM_APP + 10;
     public const int WM_CARD_WHEEL = Native.WM_APP + 11;
     public const int WM_MEMORY_REPORT = Native.WM_APP + 12;
+    public const int WM_BAR_HOVER = Native.WM_APP + 13;
+    public const int WM_BARS_REFRESH = Native.WM_APP + 14;
+    public const int WM_FULL_SCREEN = Native.WM_APP + 15;
 
     public event Action? TaskCloseRequested;
 
     public event Action<bool>? CheatSheetRequested;
     public event Action<int>? MediaCommand;
-    public event Action<int>? CardRequested;
+    public event Action<int, int>? CardRequested;
+    public event Action<int>? BarHover;
+    public event Action? BarsRefresh;
+    public event Action? FullScreenChanged;
     public event Action<int>? CardWheel;
     public event Action<int>? TaskbarWheel;
     public event Action? TaskbarMiddleClick;
@@ -63,7 +69,16 @@ internal sealed class MessageWindow : NativeWindow
                 MediaCommand?.Invoke((int)m.WParam);
                 return;
             case WM_CARD:
-                CardRequested?.Invoke((int)m.WParam);
+                CardRequested?.Invoke((int)m.WParam, (int)m.LParam);
+                return;
+            case WM_BAR_HOVER:
+                BarHover?.Invoke((int)m.WParam);
+                return;
+            case WM_BARS_REFRESH:
+                BarsRefresh?.Invoke();
+                return;
+            case WM_FULL_SCREEN:
+                FullScreenChanged?.Invoke();
                 return;
             case WM_CARD_WHEEL:
                 CardWheel?.Invoke((int)m.LParam);
@@ -191,6 +206,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TaskbarLayout _layout;
     private readonly MouseHook _hook;
     private readonly TaskbarPanel _panel;
+    private readonly SideBars _bars;
     private readonly WeatherService _weather;
     private readonly OsdForm _osd;
     private readonly CardPopup _cheatSheet;
@@ -221,6 +237,9 @@ internal sealed class TrayApp : ApplicationContext
     private string? _swapHotkeyLabel;
     private string? _micHotkeyLabel;
     private bool? _micMuted;
+
+    // Everything any panel shows. Each panel takes from it the parts it is set to show.
+    private PanelStatus _status = PanelStatus.None;
     private int _wheelAccumulated;
     private long _lastWheelAt;
     private long _mixerWaitStartedAt;
@@ -238,6 +257,8 @@ internal sealed class TrayApp : ApplicationContext
         _cards = new CardPopup(interactive: true);
         _window = new MessageWindow();
         _hwnd = _window.Handle;
+        _bars = new SideBars(_hwnd, MessageWindow.WM_BAR_HOVER);
+        _bars.MenuRequested += ShowMenuAtCursor;
 
         _audioDebounce = new System.Windows.Forms.Timer { Interval = 150 };
         _audioDebounce.Tick += (_, _) =>
@@ -267,7 +288,8 @@ internal sealed class TrayApp : ApplicationContext
         _statusWatch = new System.Windows.Forms.Timer { Interval = 1000 };
         _statusWatch.Tick += (_, _) =>
         {
-            RefreshStatus(sampleMeters: _panel is { Showing: true });
+            RefreshStatus(sampleMeters: _panel is { Showing: true } || _bars.ShowsMeters);
+            _bars.Tick();
             MemoryTidy.Tick();
         };
 
@@ -277,6 +299,9 @@ internal sealed class TrayApp : ApplicationContext
         _window.CheatSheetRequested += OnCheatSheetRequested;
         _window.MediaCommand += OnMediaCommand;
         _window.CardRequested += OnCardRequested;
+        _window.BarHover += key => _bars.SetHover(key);
+        _window.BarsRefresh += () => _bars.Weather = _weather?.Current;
+        _window.FullScreenChanged += () => _bars.CheckCovers();
         _window.CardWheel += OnCardWheel;
         _window.TaskCloseRequested += OnTaskCloseRequested;
         _window.HotkeyPressed += OnHotkey;
@@ -305,15 +330,18 @@ internal sealed class TrayApp : ApplicationContext
         _hook = new MouseHook(_hwnd, MessageWindow.WM_TASKBAR_WHEEL, MessageWindow.WM_TASKBAR_MIDDLE, MessageWindow.WM_TASKBAR_MIXER, MessageWindow.WM_CHEAT_SHEET, _layout)
         {
             Hotspots = () => _panel?.Hotspots,
+            Bars = () => _bars.Spots,
             MediaMessage = MessageWindow.WM_MEDIA,
             CardMessage = MessageWindow.WM_CARD,
             CardWheelMessage = MessageWindow.WM_CARD_WHEEL,
+            FullScreenMessage = MessageWindow.WM_FULL_SCREEN,
             CardBounds = () => _cards.ScreenBounds,
             CardDragging = () => _cards.Dragging,
-            HoverChanged = part =>
+            HoverChanged = spot =>
             {
                 if (_panel is { } panel)
-                    panel.Hover = part;
+                    panel.Hover = spot.Surface == 0 ? spot.Part : PanelPart.None;
+                _bars.PostHover(spot);
             },
             CloseMessage = MessageWindow.WM_TASK_CLOSE,
         };
@@ -323,7 +351,12 @@ internal sealed class TrayApp : ApplicationContext
 
         _panel = new TaskbarPanel();
         _weather = new WeatherService();
-        _weather.Changed += () => _panel.Weather = _weather.Current;
+        _weather.Changed += () =>
+        {
+            // The bars belong to the UI thread; this may be any thread.
+            _panel.Weather = _weather.Current;
+            Native.PostMessageW(_hwnd, MessageWindow.WM_BARS_REFRESH, 0, 0);
+        };
         ApplyPanelSettings();
         _panel.Start();
         RefreshStatus(sampleMeters: true);
@@ -516,13 +549,15 @@ internal sealed class TrayApp : ApplicationContext
     /// Shows the card of the panel part the cursor is resting on, or takes the
     /// card down for part 0. The mouse watcher decides when; this decides what.
     /// </summary>
-    private void OnCardRequested(int part)
+    private void OnCardRequested(int part, int surface)
     {
         try
         {
             // Not over the cheat sheet: one of the two at a time, and the sheet
-            // is the one being held open.
-            var anchor = _panel.Hotspots?.Of((PanelPart)part) ?? Rectangle.Empty;
+            // is the one being held open. The card hangs from the panel the
+            // cursor is on: the taskbar's, or a bar's on another monitor.
+            var spots = surface == 0 ? _panel.Hotspots : _bars.HotspotsOf(surface);
+            var anchor = spots?.Of((PanelPart)part) ?? Rectangle.Empty;
             bool wanted = part != 0 && !anchor.IsEmpty && _config.Panel.ShowCards && _cheatSheet.Current == null;
             var card = wanted ? CardFor((PanelPart)part) : null;
             if (card == null || !card.HasContent)
@@ -551,7 +586,7 @@ internal sealed class TrayApp : ApplicationContext
     private Card? CardFor(PanelPart part) => part switch
     {
         PanelPart.Mic => new MicCard(() => _micHotkeyLabel, UnmuteMic),
-        PanelPart.Meters => new SystemCard(() => _panel.Status.Meters?.Network),
+        PanelPart.Meters => new SystemCard(() => _status.Meters?.Network),
         PanelPart.Media => new MediaCard(_media),
         PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, ToggleMicMute, () => _micHotkeyLabel, OpenMixer, () => RefreshStatus())),
         PanelPart.Clock => new ClockCard(),
@@ -777,6 +812,21 @@ internal sealed class TrayApp : ApplicationContext
         RefreshStatus();
     }
 
+    // A right-click on one of the bars opens the tray icon's menu there.
+    private void ShowMenuAtCursor()
+    {
+        try
+        {
+            // A menu only closes on a click elsewhere when its app is in front.
+            Native.SetForegroundWindow(_hwnd);
+            _menu.Show(Cursor.Position);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Opening the menu from a bar", ex);
+        }
+    }
+
     private void SetTrayIcon(string glyph)
     {
         int size = Math.Max(16, (int)Math.Round(16 * Native.GetDpiForSystem() / 96.0));
@@ -895,7 +945,18 @@ internal sealed class TrayApp : ApplicationContext
             _menu.Items.Add(option);
         }
 
-        if (_config.Panel.Enabled)
+        var bars = new ToolStripMenuItem("Bars on monitors without a taskbar") { Checked = _config.SideBars.Enabled };
+        bars.Click += (_, _) =>
+        {
+            _config.SideBars.Enabled = !_config.SideBars.Enabled;
+            ApplyHookSettings();
+            ApplyPanelSettings();
+            SaveConfig();
+            RefreshStatus(sampleMeters: true);
+        };
+        _menu.Items.Add(bars);
+
+        if (_config.Panel.Enabled || _config.SideBars.Enabled)
             _menu.Items.Add(new ToolStripMenuItem(_weather.Status) { Enabled = false });
 
         var awake = new ToolStripMenuItem("Keep this PC awake") { Checked = _config.KeepAwake };
@@ -1169,10 +1230,13 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             _micMuted = _audio.GetMicMute();
+            var panel = _config.Panel;
 
+            // A part is read when some panel shows it, and each panel is then
+            // handed only its own parts.
             string? glyph = null;
             string? volume = null;
-            if (_config.Panel.ShowVolume && _audio.GetDefaultOutput() is { } output && _audio.GetVolume() is float level)
+            if ((panel.ShowVolume || _bars.WantsVolume) && _audio.GetDefaultOutput() is { } output && _audio.GetVolume() is float level)
             {
                 var active = _audio.GetActiveOutputs();
                 bool muted = _audio.GetMute() == true;
@@ -1182,14 +1246,23 @@ internal sealed class TrayApp : ApplicationContext
                 volume = muted ? "Muted" : $"{MathF.Round(level * 100f):0}%";
             }
 
-            var meters = _panel.Status.Meters;
-            if (!_config.Panel.ShowMeters)
+            // The meter is only read while something that shows it is on screen.
+            var meters = _status.Meters;
+            if (!panel.ShowMeters && !_bars.WantsMeters)
                 meters = null;
             else if (sampleMeters)
                 meters = _meters.Sample() ?? meters;
 
-            var media = _config.Panel.ShowMedia ? _media.Current : null;
-            _panel.Status = new PanelStatus(_micMuted == true, glyph, volume, meters, media);
+            var media = panel.ShowMedia || _bars.WantsMedia ? _media.Current : null;
+            _status = new PanelStatus(_micMuted == true, glyph, volume, meters, media);
+            _panel.Status = _status with
+            {
+                AudioGlyph = panel.ShowVolume ? glyph : null,
+                Volume = panel.ShowVolume ? volume : null,
+                Meters = panel.ShowMeters ? meters : null,
+                Media = panel.ShowMedia ? media : null,
+            };
+            _bars.Status = _status;
         }
         catch (Exception ex)
         {
@@ -1223,7 +1296,7 @@ internal sealed class TrayApp : ApplicationContext
         _hook.CheatSheetEnabled = _config.CheatSheet;
         _hook.AppVolumeEnabled = _config.AppVolume;
         _hook.CloseEnabled = _config.MiddleClickClose;
-        _hook.CardsEnabled = _config.Panel.Enabled && _config.Panel.ShowCards;
+        _hook.CardsEnabled = (_config.Panel.Enabled || _config.SideBars.Enabled) && _config.Panel.ShowCards;
     }
 
     // An update found on its own installs quietly; the restart that follows is
@@ -1244,9 +1317,10 @@ internal sealed class TrayApp : ApplicationContext
         _panel.Scale = double.IsFinite(scale) ? (float)Math.Clamp(scale, 0.5, 3.0) : 1f;
         _panel.LightTaskbar = IsLightTaskbar();
         _panel.Enabled = _config.Panel.Enabled;
+        _bars.Configure(_config.SideBars, _panel.Scale, _panel.LightTaskbar);
 
         // No panel, no reason to ask for the weather.
-        _weather.Configure(_config.Panel.Enabled ? _config.Weather : null);
+        _weather.Configure(_config.Panel.Enabled || _config.SideBars.Enabled ? _config.Weather : null);
     }
 
     private void SaveConfig()
@@ -1327,7 +1401,12 @@ internal sealed class TrayApp : ApplicationContext
 
     private void OnSystemAppearanceChanged(object? sender, EventArgs e)
     {
+        // This also arrives when a bar takes or frees its strip, so the bars
+        // must not be made again here: only recoloured, and looked over at
+        // their next tick in case the screens changed.
         _panel.LightTaskbar = IsLightTaskbar();
+        _bars.SetLight(_panel.LightTaskbar);
+        _bars.RebuildSoon();
         Restart(_audioDebounce);
     }
 
@@ -1361,6 +1440,7 @@ internal sealed class TrayApp : ApplicationContext
             _hook.Dispose();
             _weather.Dispose();
             _panel.Dispose();
+            _bars.Dispose();
             _layout.Dispose();
             foreach (var hotkey in _hotkeys)
                 Native.UnregisterHotKey(_hwnd, hotkey.Id);

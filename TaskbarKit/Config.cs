@@ -48,6 +48,44 @@ internal sealed class PanelConfig
     public bool ShowCards { get; set; } = true;
 }
 
+/// <summary>What the bar on one monitor shows. A monitor with no entry takes these defaults.</summary>
+internal sealed class MonitorBarConfig
+{
+    /// <summary>
+    /// Which monitor, by where it is from the main one: "left", "right",
+    /// "above" or "below". A second one on the same side is "left 2".
+    /// <c>TaskbarKit.exe --monitors</c> lists the names on this PC.
+    /// </summary>
+    public string Monitor { get; set; } = "";
+
+    /// <summary>Show a bar on this monitor.</summary>
+    public bool Enabled { get; set; } = true;
+
+    public bool ShowClock { get; set; } = true;
+    public bool ShowWeather { get; set; } = true;
+    public bool ShowVolume { get; set; } = true;
+    public bool ShowMedia { get; set; }
+    public bool ShowMeters { get; set; }
+
+    /// <summary>Where on the bar the parts sit: "left", "center" or "right".</summary>
+    public string Align { get; set; } = "right";
+}
+
+/// <summary>
+/// TaskbarKit's own bars: a strip like the taskbar on each monitor that has no
+/// Windows taskbar, holding the panel. Each monitor chooses its own parts.
+/// </summary>
+internal sealed class SideBarsConfig
+{
+    public bool Enabled { get; set; }
+    public List<MonitorBarConfig> Monitors { get; set; } = new();
+
+    /// <summary>The settings for a monitor by name, or the defaults when it has none.</summary>
+    public MonitorBarConfig For(string monitor) =>
+        Monitors.FirstOrDefault(m => string.Equals(m.Monitor?.Trim(), monitor, StringComparison.OrdinalIgnoreCase))
+        ?? new MonitorBarConfig { Monitor = monitor };
+}
+
 internal sealed class WeatherConfig
 {
     /// <summary>
@@ -68,6 +106,7 @@ internal sealed class WeatherConfig
 internal sealed class AppConfig
 {
     public PanelConfig Panel { get; set; } = new();
+    public SideBarsConfig SideBars { get; set; } = new();
     public WeatherConfig Weather { get; set; } = new();
 
     /// <summary>
@@ -178,6 +217,9 @@ internal static class ConfigStore
             config.MicMuteHotkeys ??= new();
             config.Wheel ??= new();
             config.Panel ??= new();
+            config.SideBars ??= new();
+            config.SideBars.Monitors ??= new();
+            config.SideBars.Monitors.RemoveAll(m => m == null);
             config.Weather ??= new();
             return config;
         }

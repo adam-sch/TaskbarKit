@@ -108,11 +108,11 @@ internal sealed unsafe class MouseHook : IDisposable
     private long _altDownAt;
     private bool _cheatSheetShown;
     private long _lastMediaWheelAt;
-    private PanelPart _hoverPart;
+    private PanelSpot _hoverPart;
     private long _hoverSince;
-    private PanelPart _cardPart;
+    private PanelSpot _cardPart;
     private long _cardLeftAt;
-    private PanelPart _litPart;
+    private PanelSpot _litPart;
     private volatile bool _cardsEnabled = true;
 
     /// <param name="cheatSheetMessage">Posted with wParam 1 to show the cheat sheet and 0 to hide it.</param>
@@ -126,17 +126,28 @@ internal sealed unsafe class MouseHook : IDisposable
         _layout = layout;
     }
 
-    /// <summary>Where the panel's parts are. Set before Start.</summary>
+    /// <summary>Where the parts of the panel on the Windows taskbar are. Set before Start.</summary>
     public Func<PanelHotspots?>? Hotspots { get; init; }
+
+    /// <summary>
+    /// TaskbarKit's own bars on other monitors. The wheel, the middle button,
+    /// cards and the cheat sheet work on them as on the taskbar; the whole of
+    /// a bar counts as empty space. Set before Start.
+    /// </summary>
+    public Func<BarSpot[]>? Bars { get; init; }
 
     /// <summary>Posted with MediaNext, MediaPrevious or MediaPlayPause in wParam. Set before Start.</summary>
     public uint MediaMessage { get; init; }
 
     /// <summary>
     /// Posted with the <see cref="PanelPart"/> whose card to show in wParam, or
-    /// 0 to take the card down. Set before Start.
+    /// 0 to take the card down, and the panel it is on in lParam
+    /// (<see cref="PanelHotspots.Surface"/>). Set before Start.
     /// </summary>
     public uint CardMessage { get; init; }
+
+    /// <summary>Posted when a full-screen app comes to the front or leaves it. Set before Start.</summary>
+    public uint FullScreenMessage { get; init; }
 
     /// <summary>Posted for a wheel turn over the open card, with the turn in lParam. Set before Start.</summary>
     public uint CardWheelMessage { get; init; }
@@ -148,7 +159,7 @@ internal sealed unsafe class MouseHook : IDisposable
     public Func<bool>? CardDragging { get; init; }
 
     /// <summary>Called on the hook thread when the panel part under the cursor changes. Set before Start.</summary>
-    public Action<PanelPart>? HoverChanged { get; init; }
+    public Action<PanelSpot>? HoverChanged { get; init; }
 
     /// <summary>Resting on a panel part opens its card.</summary>
     public bool CardsEnabled
@@ -311,7 +322,16 @@ internal sealed unsafe class MouseHook : IDisposable
         if (now - _fullScreenCheckedAt >= FullScreenCheckMs)
         {
             _fullScreenCheckedAt = now;
-            _fullScreenInFront = IsFullScreenAppInFront();
+            bool fullScreen = IsFullScreenAppInFront();
+            if (fullScreen != _fullScreenInFront)
+            {
+                _fullScreenInFront = fullScreen;
+
+                // The bars look at once for a window covering them, rather
+                // than at their next tick, which can be a second away.
+                if (FullScreenMessage != 0)
+                    Native.PostMessageW(_targetWindow, FullScreenMessage, 0, 0);
+            }
         }
 
         // The wheel over an open card is the card's, so the hook stays in there too.
@@ -325,8 +345,9 @@ internal sealed unsafe class MouseHook : IDisposable
 
             // Keep the map of taskbar buttons fresh while the cursor is there,
             // so a click or an Alt press can be judged without waiting on Explorer.
+            // A bar of our own has no buttons to read.
             long every = now - _activeAt <= LayoutActiveMs ? LayoutRefreshMs : LayoutRestRefreshMs;
-            if (overTaskbar && needsLayout && now - _layoutRequestedAt >= every)
+            if (overTaskbar && needsLayout && now - _layoutRequestedAt >= every && !IsOnBar(pt))
             {
                 _layoutRequestedAt = now;
                 _layout.RequestScan(_taskbars);
@@ -339,7 +360,7 @@ internal sealed unsafe class MouseHook : IDisposable
 
         PollCheatSheet(now, overTaskbar, cheatSheet);
 
-        bool quiet = _fullScreenInFront && !overTaskbar && _hook == 0 && _keyboardHook == 0 && _cardPart == PanelPart.None;
+        bool quiet = _fullScreenInFront && !overTaskbar && _hook == 0 && _keyboardHook == 0 && _cardPart.IsNone;
         SetPollInterval(quiet ? QuietPollIntervalMs : PollIntervalMs);
     }
 
@@ -355,15 +376,18 @@ internal sealed unsafe class MouseHook : IDisposable
         if (CardMessage == 0)
             return false;
 
-        var spots = _cardsEnabled ? Hotspots?.Invoke() : null;
-        if (spots == null && (!_cardsEnabled || _fullScreenInFront || _cardPart == PanelPart.None))
+        bool anyPanel = false;
+        var spots = _cardsEnabled ? PanelAt(pt, cursorKnown, out anyPanel) : null;
+        bool cardPanelGone = !_cardPart.IsNone && !IsPanelUp(_cardPart.Surface);
+        if (!_cardsEnabled || (!anyPanel && (_fullScreenInFront || _cardPart.IsNone)) || (cardPanelGone && _fullScreenInFront))
         {
-            // Cards are turned off, or the panel is hidden under a full-screen
-            // app. A card must not be left hanging over what covered it.
-            if (_cardPart != PanelPart.None)
+            // Cards are turned off, or the card's panel is hidden under a
+            // full-screen app. A card must not be left hanging over what
+            // covered it, whatever other panels are still showing.
+            if (!_cardPart.IsNone)
                 CloseCard();
-            _hoverPart = PanelPart.None;
-            Light(PanelPart.None);
+            _hoverPart = PanelSpot.None;
+            Light(PanelSpot.None);
             return false;
         }
 
@@ -371,15 +395,15 @@ internal sealed unsafe class MouseHook : IDisposable
         // screen: a taskbar that hides itself slides away once the cursor has
         // moved down onto the card. The card then stays for as long as the
         // cursor is on it, and closes the usual way.
-        var over = PanelPart.None;
+        var over = PanelSpot.None;
         bool onCard = false;
         bool nearCard = false;
         if (cursorKnown)
         {
-            if (spots != null && spots.Panel.Contains(pt.X, pt.Y) && (overTaskbar || IsTaskbarAt(pt)))
-                over = spots.At(pt.X, pt.Y);
+            if (spots != null && (overTaskbar || IsTaskbarAt(pt)) && spots.At(pt.X, pt.Y) is var part && part != PanelPart.None)
+                over = new PanelSpot(spots.Surface, part);
 
-            if (over == PanelPart.None && _cardPart != PanelPart.None && CardBounds?.Invoke() is { IsEmpty: false } card)
+            if (over.IsNone && !_cardPart.IsNone && CardBounds?.Invoke() is { IsEmpty: false } card)
             {
                 onCard = card.Contains(pt.X, pt.Y);
                 card.Inflate(CardReachPx, CardReachPx);
@@ -393,10 +417,10 @@ internal sealed unsafe class MouseHook : IDisposable
             _hoverSince = now;
         }
 
-        if (_cardPart == PanelPart.None)
+        if (_cardPart.IsNone)
         {
             // Not while a button is down: that is something being dragged past.
-            if (over != PanelPart.None && now - _hoverSince >= CardOpenDelayMs && !IsMouseButtonDown())
+            if (!over.IsNone && now - _hoverSince >= CardOpenDelayMs && !IsMouseButtonDown())
                 OpenCard(over);
         }
         else if (over == _cardPart || nearCard || CardDragging?.Invoke() == true)
@@ -404,7 +428,7 @@ internal sealed unsafe class MouseHook : IDisposable
             // A slider being dragged keeps its card, wherever the drag wanders.
             _cardLeftAt = 0;
         }
-        else if (over != PanelPart.None)
+        else if (!over.IsNone)
         {
             if (now - _hoverSince >= CardSwitchDelayMs)
                 OpenCard(over);
@@ -419,25 +443,94 @@ internal sealed unsafe class MouseHook : IDisposable
         }
 
         // The part stays lit while the cursor is on its card.
-        Light(over != PanelPart.None ? over : _cardPart);
+        Light(!over.IsNone ? over : _cardPart);
         return onCard;
     }
 
-    private void OpenCard(PanelPart part)
+    /// <summary>
+    /// The panel the point is on: the one on the Windows taskbar, or a bar's.
+    /// <paramref name="any"/> says whether any panel is on screen at all.
+    /// </summary>
+    private PanelHotspots? PanelAt(Native.POINT pt, bool cursorKnown, out bool any)
+    {
+        any = false;
+        PanelHotspots? found = null;
+        if (Hotspots?.Invoke() is { } main)
+        {
+            any = true;
+            if (cursorKnown && main.Panel.Contains(pt.X, pt.Y))
+                found = main;
+        }
+
+        if (Bars?.Invoke() is { } bars)
+        {
+            foreach (var bar in bars)
+            {
+                if (bar.Hotspots is not { } spots)
+                    continue;
+
+                any = true;
+                if (cursorKnown && spots.Panel.Contains(pt.X, pt.Y))
+                    found = spots;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>True while that panel is on screen: 0 is the taskbar's, any other number a bar's.</summary>
+    private bool IsPanelUp(int surface)
+    {
+        if (surface == 0)
+            return Hotspots?.Invoke() != null;
+
+        if (Bars?.Invoke() is { } bars)
+        {
+            foreach (var bar in bars)
+            {
+                if (bar.Hotspots?.Surface == surface)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>True when the point is on one of TaskbarKit's own bars.</summary>
+    private bool IsOnBar(Native.POINT pt)
+    {
+        if (Bars?.Invoke() is { } bars)
+        {
+            foreach (var bar in bars)
+            {
+                if (bar.Bounds.Contains(pt.X, pt.Y))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A bar has no buttons, so all of it is empty space and none of it an app's.
+    private bool IsEmptyAt(Native.POINT pt) => IsOnBar(pt) || _layout.IsEmptyAt(pt);
+
+    private TaskButton? ButtonAt(Native.POINT pt) => IsOnBar(pt) ? null : _layout.ButtonAt(pt);
+
+    private void OpenCard(PanelSpot part)
     {
         _cardPart = part;
         _cardLeftAt = 0;
-        Native.PostMessageW(_targetWindow, CardMessage, (nuint)(int)part, 0);
+        Native.PostMessageW(_targetWindow, CardMessage, (nuint)(int)part.Part, part.Surface);
     }
 
     private void CloseCard()
     {
-        _cardPart = PanelPart.None;
+        _cardPart = PanelSpot.None;
         _cardLeftAt = 0;
         Native.PostMessageW(_targetWindow, CardMessage, 0, 0);
     }
 
-    private void Light(PanelPart part)
+    private void Light(PanelSpot part)
     {
         if (part == _litPart)
             return;
@@ -457,14 +550,14 @@ internal sealed unsafe class MouseHook : IDisposable
         Native.GetAsyncKeyState(VK_LBUTTON) < 0 || Native.GetAsyncKeyState(VK_RBUTTON) < 0 || Native.GetAsyncKeyState(VK_MBUTTON) < 0;
 
     private bool IsOverCard(Native.POINT pt) =>
-        _cardPart != PanelPart.None && CardWheelMessage != 0 && CardBounds?.Invoke() is { IsEmpty: false } card && card.Contains(pt.X, pt.Y);
+        !_cardPart.IsNone && CardWheelMessage != 0 && CardBounds?.Invoke() is { IsEmpty: false } card && card.Contains(pt.X, pt.Y);
 
     private bool IsOverMedia(Native.POINT pt)
     {
         if (MediaMessage == 0)
             return false;
 
-        var media = Hotspots?.Invoke()?.Media ?? Rectangle.Empty;
+        var media = PanelAt(pt, cursorKnown: true, out _)?.Media ?? Rectangle.Empty;
         return !media.IsEmpty && media.Contains(pt.X, pt.Y) && IsTaskbarAt(pt);
     }
 
@@ -549,7 +642,7 @@ internal sealed unsafe class MouseHook : IDisposable
                 && Keyboard.HeldModifiers() == 0
                 && Native.GetCursorPos(out var pt)
                 && IsTaskbarAt(pt)
-                && _layout.IsEmptyAt(pt))
+                && IsEmptyAt(pt))
             {
                 _altDownAt = Math.Max(1, Environment.TickCount64);
             }
@@ -620,11 +713,16 @@ internal sealed unsafe class MouseHook : IDisposable
         if ((style & Native.WS_CAPTION) == Native.WS_CAPTION || (style & Native.WS_THICKFRAME) != 0)
             return false;
 
-        // The desktop is one frameless window as large as every screen together.
+        return !IsDesktop(window);
+    }
+
+    /// <summary>The desktop is one frameless window as large as every screen together.</summary>
+    internal static bool IsDesktop(nint window)
+    {
         char* buffer = stackalloc char[40];
         int length = Native.GetClassNameW(window, buffer, 40);
         var className = new ReadOnlySpan<char>(buffer, length);
-        return !className.SequenceEqual("Progman") && !className.SequenceEqual("WorkerW");
+        return className.SequenceEqual("Progman") || className.SequenceEqual("WorkerW");
     }
 
     private bool IsInsideTaskbarRect(Native.POINT pt, long now)
@@ -644,7 +742,7 @@ internal sealed unsafe class MouseHook : IDisposable
             }
         }
 
-        return false;
+        return IsOnBar(pt);
     }
 
     private nint HookProc(int nCode, nint wParam, nint lParam)
@@ -691,7 +789,7 @@ internal sealed unsafe class MouseHook : IDisposable
                     {
                         // Over an app's button the UI thread may turn this into
                         // that app's volume, if it is playing anything.
-                        _wheelTarget = !anywhere && _appVolumeEnabled ? new WheelTarget(_layout.ButtonAt(data->pt), data->pt) : null;
+                        _wheelTarget = !anywhere && _appVolumeEnabled && !IsOnBar(data->pt) ? new WheelTarget(_layout.ButtonAt(data->pt), data->pt) : null;
                         int delta = (short)(data->mouseData >> 16);
                         Native.PostMessageW(_targetWindow, _wheelMessage, 0, delta);
                         return 1;
@@ -764,29 +862,45 @@ internal sealed unsafe class MouseHook : IDisposable
 
         // On a running app's button a plain click closes it. On a pinned app
         // that isn't running it keeps its normal meaning: start the app.
-        if (close && _layout.ButtonAt(pt) is { Running: true } button)
+        if (close && ButtonAt(pt) is { Running: true } button)
         {
             _closeRequest = new CloseRequest(button, pt);
             return CloseMessage;
         }
 
         // Mute only counts on empty space.
-        return middleClick && _layout.IsEmptyAt(pt) ? _middleClickMessage : 0;
+        return middleClick && IsEmptyAt(pt) ? _middleClickMessage : 0;
     }
 
     // The rectangle test is not enough on its own: a flyout or a full-screen
     // window can be sitting on top of the taskbar at that point.
-    private static bool IsTaskbarAt(Native.POINT pt)
+    // One of TaskbarKit's own bars counts as a taskbar here.
+    private bool IsTaskbarAt(Native.POINT pt)
     {
         nint window = Native.WindowFromPoint(pt);
         if (window == 0)
             return false;
 
         nint root = Native.GetAncestor(window, Native.GA_ROOT);
+        if (root == 0)
+            root = window;
+
         char* buffer = stackalloc char[40];
-        int length = Native.GetClassNameW(root == 0 ? window : root, buffer, 40);
+        int length = Native.GetClassNameW(root, buffer, 40);
         var className = new ReadOnlySpan<char>(buffer, length);
-        return className.SequenceEqual("Shell_TrayWnd") || className.SequenceEqual("Shell_SecondaryTrayWnd");
+        if (className.SequenceEqual("Shell_TrayWnd") || className.SequenceEqual("Shell_SecondaryTrayWnd"))
+            return true;
+
+        if (Bars?.Invoke() is { } bars)
+        {
+            foreach (var bar in bars)
+            {
+                if (bar.Window == root)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     public void Dispose()

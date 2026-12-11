@@ -6,6 +6,7 @@ A Windows tray app that adds these things to the taskbar:
 - volume control with the mouse wheel over the taskbar,
 - a clock and weather panel drawn on the taskbar,
 - a card under each part of that panel, opened by resting the cursor on the part,
+- a bar of its own, holding the panel, on each monitor that has no Windows taskbar,
 - a cheat sheet of the controls, shown while Alt is held over the taskbar.
 
 It replaces Windhawk mods, which were unreliable on this PC. It must stay a separate program that does not inject into Explorer, because injected code breaks when a Windows Insider build changes the taskbar.
@@ -20,14 +21,14 @@ It replaces Windhawk mods, which were unreliable on this PC. It must stay a sepa
 - **Do not send test mouse or keyboard input while the user is at the PC**, and check which app is in the foreground before opening windows. An earlier test scrolled inside a fullscreen game.
 - **A Claude session's shell has its own copy of the registry.** The Claude desktop app is a packaged app, so `HKCU` writes from its shell go to a private copy that the rest of Windows never reads, and its `HKCU` reads can show values Windows doesn't have, or hide ones it does. The first **Start with Windows** entry for `Adam` went there on 2026-12-01, so Windows did not start the app at sign-in until this was found on 2026-12-04. Read and write per-account registry settings through `StdRegProv` under `HKEY_USERS\<SID>` (`Invoke-CimMethod -Namespace root\default -ClassName StdRegProv`), or let the app do it from its tray menu. `Win32_StartupCommand` shows the start-up entries Windows really has.
 - **Keep the test list in step with the work.** `docs/testing.md` lists what still needs trying by hand; see "Open items".
-- **Testing with input from a session.** With the user away, a session can move the mouse, scroll, click and press keys through `SendInput`. Aim keys and clicks at a window the session opened itself, never at the user's apps, and stop when Windows reports input the session didn't send. Three things to know: the keyboard hook ignores injected keys, so Alt for the cheat sheet can't be test-pressed (post `WM_CHEAT_SHEET` to the app's "TaskbarKit" window with 1 to show it and 0 to hide it); the app's windows are titled "TaskbarKit panel", "TaskbarKit card", "TaskbarKit cheat sheet" and "TaskbarKit popup", so a test can find them; and a process started hidden has its first window hidden too.
+- **Testing with input from a session.** With the user away, a session can move the mouse, scroll, click and press keys through `SendInput`. Aim keys and clicks at a window the session opened itself, never at the user's apps, and stop when Windows reports input the session didn't send. Three things to know: the keyboard hook ignores injected keys, so Alt for the cheat sheet can't be test-pressed (post `WM_CHEAT_SHEET` to the app's "TaskbarKit" window with 1 to show it and 0 to hide it); the app's windows are titled "TaskbarKit panel", "TaskbarKit bar", "TaskbarKit card", "TaskbarKit cheat sheet" and "TaskbarKit popup", so a test can find them; and a process started hidden has its first window hidden too.
 - **Keep the hotkey reference in step with the bindings.** It is `docs/hotkeys.html`, also published at https://claude.ai/artifact/FKfe6gKQwgRKBs3cfSnyL4.
 
 ## The PC
 
 - Windows 11 Pro, Insider build.
 - The taskbar is at the **top** of the primary monitor, which is 4K at 125% scaling. The taskbar is 40 px tall (32 DIP).
-- Two portrait monitors sit at the sides.
+- Two portrait monitors sit at the sides, each 1440 × 2560 at 100% scaling. Windows shows no taskbar on them; since 2026-12-10 each has a TaskbarKit bar, 32 px tall, with the clock, weather and volume.
 
 ## Build and run
 
@@ -82,7 +83,8 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `SettingsForm.cs` | The settings window and its hotkey recorder; opens by itself on a first run (no config.json yet) |
 | `TaskbarLayout.cs` | Works out which parts of the taskbar are empty, and which app button is where |
 | `AppMatch.cs` | Finds a taskbar button's windows and audio sessions |
-| `TaskbarPanel.cs` | The panel window that sits on the taskbar |
+| `TaskbarPanel.cs` | The panel window that sits on the taskbar. Also `PanelHotspots` (where a panel's parts are on screen) and `PanelSpot` (a part of one particular panel) |
+| `SideBar.cs` | TaskbarKit's own bars on monitors with no Windows taskbar: `Monitors` names the monitors, `SideBars` decides which get a bar and feeds them, `Bar` is one bar's window |
 | `PanelRenderer.cs` | Draws the clock, weather and status parts into the panel |
 | `SystemMeters.cs` | CPU, memory and network figures for the panel |
 | `Media.cs` | What's playing, and play, pause, skip and seek, through Windows' media session API; the details and cover for the Media card |
@@ -92,7 +94,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 
 ## Settings
 
-Each PC keeps its own `config.json` next to the exe. It is not tracked. **Settings…** in the tray menu edits it through a window; Save writes the file and applies it at once. While a hotkey box in that window has focus, the global hotkeys are unregistered so the keys reach it. The defaults are in `AppConfig` in `Config.cs`. Hotkey defaults work on any keyboard (only one of the user's keyboards has F13): Ctrl+Alt+F10 mutes the mic, F11 swaps, F12 opens the mixer, with Ctrl/Shift+F13 and Pause as extras. Ctrl+Alt with a letter is avoided (AltGr on many layouts), and so is Ctrl+Backspace (it would take delete-word from every app). This PC's own config.json still uses Ctrl/Shift + Backspace for the mixer. A missing file is written out with them, and a setting missing from the file takes its default. Devices and the weather location have no default: devices are picked from the tray menu, and the location is typed into the file. Keep `README.md` and `docs/hotkeys.html` in step with the defaults.
+Each PC keeps its own `config.json` next to the exe. It is not tracked. **Settings…** in the tray menu edits it through a window; Save writes the file and applies it at once. While a hotkey box in that window has focus, the global hotkeys are unregistered so the keys reach it. The defaults are in `AppConfig` in `Config.cs`. Hotkey defaults work on any keyboard (only one of the user's keyboards has F13): Ctrl+Alt+F10 mutes the mic, F11 swaps, F12 opens the mixer, with Ctrl/Shift+F13 and Pause as extras. Ctrl+Alt with a letter is avoided (AltGr on many layouts), and so is Ctrl+Backspace (it would take delete-word from every app). This PC's own config.json still uses Ctrl/Shift + Backspace for the mixer. A missing file is written out with them, and a setting missing from the file takes its default. Devices and the weather location have no default: devices are picked from the tray menu, and the location is typed into the file. Bars on other monitors (`sideBars.enabled`) are off by default, because turning them on takes a strip of screen that an update should not take unasked; this PC's config.json has them on. Keep `README.md` and `docs/hotkeys.html` in step with the defaults.
 
 On this PC the live file is `TaskbarKit\dist\config.json`, and both accounts read it. The app reloads it when it changes, so no restart is needed.
 
@@ -123,6 +125,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--dump-cheatsheet <dir>` | Writes the cheat sheet for the current settings to `cheatsheet-preview.png` |
 | `--dump-icons <dir>` | Writes the tray icons as images |
 | `--taskbar-scan` | Prints what the app sees on the taskbar |
+| `--monitors` | Lists the monitors by the names `config.json` uses, and what each one has: the Windows taskbar, a bar and its parts, or nothing |
 | `--after <pid>` | Internal. A copy handing over to a new build starts it this way; the new copy waits for that process to exit, then runs as the normal tray app |
 
 ## What the app does now
@@ -146,6 +149,13 @@ Two more files sit next to the exe: `places.json` (weather places already looked
   - **Media** (`MediaCard.cs`): cover, title, artist, album, progress with seek, and previous, play or pause, next. It reads when it opens and when Windows reports a change. A seek is sent once the drag comes to rest, not at every step of it.
   - **System** (`SystemCard.cs`): per-core load, memory, network, and the heaviest apps, read once a second on a worker thread while the card is open.
   - **Microphone** (in `ClockCard.cs`): under the red mic, with a button to unmute.
+- **Bars on other monitors** (`SideBar.cs`, `sideBars` in the settings, off by default). The user chose this on 2026-12-10 over panels on Windows' own second taskbars, which they keep turned off.
+  - **Where.** Each monitor that has no Windows taskbar gets a bar: a strip the taskbar's height (in that monitor's scaling) on the edge the taskbar is on. A monitor where Windows shows a taskbar gets none.
+  - **How.** A bar is a window registered as an app bar (`SHAppBarMessage`), which is how Windows' own taskbar keeps its strip. Maximised and snapped windows stop at it. Nothing in Explorer is touched. Starting, closing or updating the app frees and takes the strip again, so windows on those monitors shift by the bar's height.
+  - **Per monitor.** `sideBars.monitors` says what each bar shows: clock, weather, volume, what's playing, meters, and whether the parts sit left, centre or right. A monitor is named by where it is from the main one ("left", "right", "above", "below", "left 2"), because Windows' display numbers are not stable; on this PC they are 1, 2 and 5. A monitor with no entry shows clock, weather and volume. The **Monitors** page of the settings window edits this, and `--monitors` lists the names. The red mic shows on every bar. A bar too narrow for its parts leaves out media, then meters, then volume, then weather.
+  - **Same controls.** The mouse watcher counts a bar as taskbar and all of it as empty space: the wheel changes the volume, middle-click mutes, a modifier with middle-click opens the mixer, Alt shows the cheat sheet, and resting on a part opens its card under that bar. A right-click opens the tray menu. The taskbar's buttons are not read while the cursor is on a bar.
+  - **One status, filtered.** `RefreshStatus` reads each part once if any panel shows it, keeps the whole in `_status`, and hands the taskbar's panel and each bar only their own parts. Hover and card messages carry the panel's number (`PanelSpot`, `PanelHotspots.Surface`): 0 is the taskbar's panel.
+  - **Full screen.** A bar goes behind a window that fills its monitor and comes back when it leaves (`Bar.IsUnderFullScreen`). With the strip reserved, a maximised window never reaches the monitor's edge, so reaching every edge is the whole test. Windows' own notice (`ABN_FULLSCREENAPP`) only prompts an earlier look. A game on the main monitor leaves the side bars showing.
 - **Everything but the panel is drawn in one set of dark greys** (`Theme.cs`): the cards, the cheat sheet and the popup. The user asked for neutral greys, not blue, on 2026-12-05.
 - **Closing an app from its button checks the taskbar again first.** The hook's map of the buttons can be 4 seconds old while the cursor rests, so `OnTaskCloseRequested` re-reads it and drops the click unless the same running app is still under it. A dropped click is written to the log. The first wheel notch over a button re-reads the map too (`StepVolume`), and uses what is there now.
 - **Times follow the PC's clock setting** in the cards: 24-hour where Windows is set to it (`Theme.TwelveHour`). The panel's own clock is always 12-hour with AM or PM.
@@ -163,6 +173,7 @@ The user plays games on this PC and will not put up with stutter. The app must c
   - **Cursor resting on the taskbar: 4.7.** The mouse watcher rises to 1.5 with its hook in, and reading the taskbar's buttons adds 1.2. That reading cost 9.6 before it slowed down for a resting cursor.
   - **A card held open, in all:** Weather 4.7 (it adds nothing), Clock 7, Media 8, Sound 10, System 11.5. Up to 2 of each figure was one-off compiling in the first minutes after a start.
   - **Drawing a card** takes 1 to 5 ms (`--bench-cards`).
+- **The bars have no timer of their own** except one that fires as the minute turns. Everything else rides on the status read (`SideBars.Tick`, once a second on the main thread): whether the screens or taskbars changed, and whether a full-screen window covers a bar. A bar is drawn again only when what it shows is different, which for clock, weather and volume is once a minute. Measured on 2026-12-10 with a real game in front on the main monitor and both bars showing: 0.9 in all, of which the main thread was 0.25 (0.13 before the bars), the panel's thread 0.29 and the mouse watcher 0.26. A bar set to show the meters is drawn every second, and the meter is then read during a game too; that is why meters are off on a bar by default.
 - **What runs all the time:** the mouse watcher's check (`MouseHook.Poll`, every 30 ms, or every 250 ms while a full-screen app is in front), the panel's tick (every 50 ms while it shows, every 250 ms while it is hidden), and the status read once a second. A check costs 40 to 60 millionths of a second, nearly all of it the thread waking up rather than the work it does, so fewer wake-ups save more than cheaper ones.
 - **The low-level hooks are the part that can hold up a game.** While one is in, every mouse or key event in Windows waits for this app to pass it on. They are only in while the cursor is on a taskbar that is really showing at that point, or while the anywhere key is held with no full-screen app in front.
 - **Nothing is looked up afresh on a timer.** `AudioService` keeps the device objects and the device list until Windows reports a device change, and `SystemMeters` keeps the network adapters until Windows reports a network change. The meter is not read, and nothing is drawn, while the panel is hidden.
@@ -186,7 +197,11 @@ On `Work`, git may refuse the folder as "dubious ownership" because `Adam` owns 
 
 Claude sessions and Claude's saved notes are stored per Windows account, so a session on the other account starts with this file and the commit history only.
 
-## Open items (2026-12-05)
+## Open items (2026-12-10)
+
+- **Snapping against a bar.** Maximised windows stop at a bar, and Windows reports the smaller work area. Dragging to the top edge and the corners, and the snap layouts bar that drops down while dragging, have not been tried against a bar; they are in `docs/testing.md`.
+- **Windows shift when the app restarts.** A bar's strip is freed when the app exits and taken again when it starts, so every rebuild, update and hand-over moves the windows on the side monitors twice. A new copy can't take over the old one's app bar.
+- **Hooks over a bar during a game.** A bar counts as taskbar, so with a game in front on the main monitor and the cursor resting on a side bar, both hooks are in, as they would be on a Windows taskbar on another screen. A session kept the two the same on 2026-12-10 without asking; the user has not decided whether the bars should go quiet during a game instead.
 
 - **Testing by hand.** `docs/testing.md` is the running list of everything that still needs real input, another PC or a person's eye. The user will work through it later. Add the untested parts of every new change to it, and tick items off or move them to **Problems found** as they're tried.
 - **Panel width.** With every part on, the panel is about 650 DIP wide. On a smaller screen with many taskbar buttons it could sit over buttons; it only hides when it would reach the taskbar's left edge.

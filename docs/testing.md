@@ -65,6 +65,31 @@ Items marked "by test input" were passed on 2026-12-05 by a Claude session sendi
 - [x] **Wheel and middle-click on empty space.** Scroll over empty taskbar space, then middle-click twice. → The volume moves a step each notch, then mutes and unmutes. By test input.
 - [x] **Mixer by click.** Hold Shift and middle-click empty taskbar space, or an app's button. → The volume mixer opens, and nothing closes. By test input.
 
+## Bars on other monitors
+
+Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in the tray menu.
+
+- [x] **Bars appear.** Turn bars on. → Each monitor with no Windows taskbar gets a strip on the taskbar's edge, the taskbar's height, with the clock, weather and volume at its right end. Seen on 2026-12-10 on both side monitors (1440 × 2560, 100%): 32 px bars, and each monitor's work area shrank by 32 px.
+- [x] **Maximised windows stop at the bar.** Maximise a window on a side monitor. → Its title bar sits just under the bar. Seen on 2026-12-10 with windows that were already maximised.
+- [ ] **Snapping.** Drag a window to the top edge of a side monitor, then to a corner, then use Win + arrow keys. → It maximises, quarters and halves into the space under the bar. While dragging, Windows' snap layouts bar appears as it does on the main monitor.
+- [ ] **Scroll and middle-click on a bar.** Scroll over a bar, then middle-click it twice. → The volume changes, then mutes and unmutes.
+- [ ] **Mixer from a bar.** Hold Shift and middle-click a bar. → The volume mixer opens.
+- [ ] **Cards from a bar.** Rest the cursor on the bar's clock, then slide to the weather and the volume. → Each card opens under that bar, on that monitor, at that monitor's size, and the part lights. Move away and it closes.
+- [ ] **A card's controls on a side monitor.** Open the Sound card from a bar, drag the main slider and scroll over it. → The volume follows, and the main taskbar's panel shows the same figure.
+- [ ] **Cheat sheet on a bar.** Hold Alt over a bar. → The cheat sheet opens under it on that monitor.
+- [ ] **Right-click.** Right-click a bar. → The tray icon's menu opens at the cursor, and a click elsewhere closes it.
+- [ ] **Per-monitor parts.** In **Settings… → Monitors**, give the left monitor only the clock and the right one everything, and save. → Each bar changes at once, and `config.json` has an entry for each. Untick **Show a bar on this monitor** for one. → That bar goes and its windows get the strip back.
+- [ ] **Where the parts sit.** Set one bar to "At the left" and one to "In the middle". → The parts move, and cards still open under them.
+- [ ] **Full-screen video on a side monitor.** Play a video full screen on a side monitor, then click a window on the main monitor. → The bar is behind the video the whole time. Leave full screen. → The bar is back within a second, with the right time.
+- [ ] **Game on the main monitor.** With a full-screen game in front on the main monitor, look at the side bars, then move to one and scroll. → They keep showing the time, and the volume changes.
+- [ ] **Explorer restart.** Restart Windows Explorer from Task Manager. → The bars stay, and maximised windows on the side monitors still stop at them afterwards.
+- [ ] **Quit and update.** Exit TaskbarKit. → The bars go and windows get the strip back. Start it again, or let it update. → The bars return.
+- [ ] **A monitor unplugged or turned off.** → Its bar goes without an error in the log, and comes back with the monitor.
+- [ ] **Windows' taskbar on all displays.** Turn on Windows' own "Show my taskbar on all displays". → The bars go within a second. Turn it off. → They come back.
+- [ ] **Taskbar at the bottom.** On a PC with the taskbar at the bottom. → The bars are at the bottom of their monitors, and cards open above them.
+- [ ] **Light taskbar.** Switch Windows to a light taskbar. → The bars turn light with dark text.
+- [ ] **A monitor at another scaling.** Set a side monitor to 150%. → Its bar and its parts are that much larger, and sharp.
+
 ## Taskbar buttons
 
 - [x] **One app's volume.** While Chrome or Spotify plays, scroll over its taskbar button. → A popup names the app and its volume, and only that app gets louder or quieter. By test input with Chrome, on the first notch after arriving.

@@ -64,6 +64,7 @@ internal sealed class SettingsForm : Form
         tabs.TabPages.Add(Page("Hotkeys", HotkeysPage));
         tabs.TabPages.Add(Page("Mouse", MousePage));
         tabs.TabPages.Add(Page("Panel and weather", PanelPage));
+        tabs.TabPages.Add(Page("Monitors", MonitorsPage));
         tabs.TabPages.Add(Page("General", GeneralPage));
 
         var save = new Button { Text = "Save", AutoSize = true, MinimumSize = new Size(88, 30) };
@@ -280,6 +281,65 @@ internal sealed class SettingsForm : Form
             value => _config.Weather.Units = value);
     }
 
+    private void MonitorsPage(TableLayoutPanel page)
+    {
+        var bars = _config.SideBars;
+        Heading(page, "Monitors without a taskbar");
+        Note(page, "TaskbarKit can put a bar of its own on each of them: a strip like the taskbar, on the same edge, "
+            + "with the parts of the panel you pick for that monitor. Windows keeps other windows clear of it, "
+            + "as it does for the taskbar. Right-click a bar for this app's menu.");
+        Check(page, "Show a bar on monitors that have no taskbar", bars.Enabled, on => bars.Enabled = on);
+
+        MonitorInfo[] monitors;
+        try
+        {
+            monitors = Monitors.List();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Listing the monitors", ex);
+            monitors = [];
+        }
+
+        if (monitors.Length < 2)
+            Note(page, "This PC has one monitor at the moment.");
+
+        foreach (var monitor in monitors)
+        {
+            if (monitor.Main)
+                continue;
+
+            string title = char.ToUpperInvariant(monitor.Name[0]) + monitor.Name[1..];
+            Heading(page, $"{title} monitor ({monitor.Bounds.Width} × {monitor.Bounds.Height})");
+            if (monitor.HasTaskbar)
+            {
+                Note(page, "Windows shows a taskbar here, so it gets no bar.");
+                continue;
+            }
+
+            // Settings typed in by hand are kept; a monitor with none gets an entry on Save.
+            var entry = bars.Monitors.FirstOrDefault(m => string.Equals(m.Monitor?.Trim(), monitor.Name, StringComparison.OrdinalIgnoreCase));
+            bool known = entry != null;
+            entry ??= new MonitorBarConfig { Monitor = monitor.Name };
+            _apply.Add(() =>
+            {
+                if (!known)
+                    bars.Monitors.Add(entry);
+            });
+
+            Check(page, "Show a bar on this monitor", entry.Enabled, on => entry.Enabled = on);
+            Checks(page,
+                ("Clock", entry.ShowClock, on => entry.ShowClock = on),
+                ("Weather", entry.ShowWeather, on => entry.ShowWeather = on),
+                ("Volume", entry.ShowVolume, on => entry.ShowVolume = on),
+                ("Playing", entry.ShowMedia, on => entry.ShowMedia = on),
+                ("Meters", entry.ShowMeters, on => entry.ShowMeters = on));
+            Choice(page, "Where the parts sit", entry.Align,
+                [("left", "At the left"), ("center", "In the middle"), ("right", "At the right")],
+                value => entry.Align = value);
+        }
+    }
+
     private void GeneralPage(TableLayoutPanel page)
     {
         Check(page, "Start with Windows", _autostart, on => _autostart = on);
@@ -364,6 +424,20 @@ internal sealed class SettingsForm : Form
         var box = new CheckBox { Text = text, Checked = value, AutoSize = true, Margin = new Padding(3, 4, 3, 2) };
         _apply.Add(() => set(box.Checked));
         Full(page, box);
+    }
+
+    /// <summary>Several tick boxes side by side on one row.</summary>
+    private void Checks(TableLayoutPanel page, params (string Text, bool Value, Action<bool> Set)[] boxes)
+    {
+        var strip = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 2, 0, 2) };
+        foreach (var (text, value, set) in boxes)
+        {
+            var box = new CheckBox { Text = text, Checked = value, AutoSize = true, Margin = new Padding(3, 4, 14, 2) };
+            _apply.Add(() => set(box.Checked));
+            strip.Controls.Add(box);
+        }
+
+        Full(page, strip);
     }
 
     private void Number(TableLayoutPanel page, string label, decimal value, decimal min, decimal max, decimal step, Action<decimal> set, int decimals = 0)

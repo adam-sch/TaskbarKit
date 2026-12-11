@@ -332,4 +332,55 @@ internal static unsafe class Native
 
     [DllImport("ole32.dll")]
     public static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+    // ---- App bars: a strip at a screen edge that Windows keeps other windows out of ----
+
+    public const uint ABM_NEW = 0;
+    public const uint ABM_REMOVE = 1;
+    public const uint ABM_QUERYPOS = 2;
+    public const uint ABM_SETPOS = 3;
+    public const uint ABM_ACTIVATE = 6;
+    public const uint ABM_WINDOWPOSCHANGED = 9;
+    public const int ABN_POSCHANGED = 1;
+    public const int ABN_FULLSCREENAPP = 2;
+    public const uint ABE_TOP = 1;
+    public const uint ABE_BOTTOM = 3;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct APPBARDATA
+    {
+        public uint cbSize;
+        public nint hWnd;
+        public uint uCallbackMessage;
+        public uint uEdge;
+        public RECT rc;
+        public nint lParam;
+    }
+
+    [DllImport("shell32.dll")]
+    public static extern nuint SHAppBarMessage(uint dwMessage, ref APPBARDATA pData);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint RegisterWindowMessageW(string lpString);
+
+    public const int WM_CLOSE = 0x0010;
+    public const int WM_ACTIVATE = 0x0006;
+    public const int WM_WINDOWPOSCHANGED = 0x0047;
+    public const int WM_DISPLAYCHANGE = 0x007E;
+    public const int WM_RBUTTONUP = 0x0205;
+    public const int SM_XVIRTUALSCREEN = 76;
+    public const int SM_YVIRTUALSCREEN = 77;
+    public const int SM_CXVIRTUALSCREEN = 78;
+    public const int SM_CYVIRTUALSCREEN = 79;
+    public const int SM_CMONITORS = 80;
+
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(nint hWnd);
+
+    public const nint HWND_BOTTOM = 1;
+    public const nint HWND_TOPMOST = -1;
+    public const uint SWP_NOMOVE = 0x0002;
 }
