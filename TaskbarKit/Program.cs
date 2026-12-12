@@ -259,27 +259,45 @@ internal static class Cli
     private static int ListMonitors()
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        var config = (ConfigStore.TryLoad(out _) ?? new AppConfig()).SideBars;
+        var all = ConfigStore.TryLoad(out _) ?? new AppConfig();
+        var config = all.SideBars;
 
         foreach (var monitor in Monitors.List())
         {
+            var bar = config.For(monitor.Name);
+            var parts = new List<string>();
+            if (bar.ShowMeters) parts.Add("meters");
+            if (bar.ShowMedia) parts.Add("media");
+            if (bar.ShowVolume) parts.Add("volume");
+            if (bar.ShowClock) parts.Add("clock");
+            if (bar.ShowWeather) parts.Add("weather");
+            string shown = parts.Count > 0 ? string.Join(", ", parts) : "nothing";
+            string where = (bar.Align ?? "").Trim().ToLowerInvariant();
+
             string what;
-            if (monitor.HasTaskbar)
+            if (monitor.Main)
             {
-                what = monitor.Main ? "the Windows taskbar, with the panel" : "a Windows taskbar, so no bar";
+                what = all.Panel.Enabled ? "the Windows taskbar, with the panel" : "the Windows taskbar; the panel is off (panel.enabled)";
+            }
+            else if (monitor.HasTaskbar)
+            {
+                string place = where switch
+                {
+                    "right" => "beside its clock",
+                    "center" or "centre" or "middle" => "in the middle of the widest gap",
+                    _ => "at the left end if that is free, otherwise beside its clock",
+                };
+                what = !all.Panel.Enabled ? "a Windows taskbar; the panel is off (panel.enabled)"
+                    : !all.Panel.OtherTaskbars ? "a Windows taskbar; panels on other taskbars are off (panel.otherTaskbars)"
+                    : !bar.Enabled ? "a Windows taskbar; its panel is off"
+                    : $"a Windows taskbar, with a panel of {shown}, {place}";
             }
             else
             {
-                var bar = config.For(monitor.Name);
-                var parts = new List<string>();
-                if (bar.ShowMeters) parts.Add("meters");
-                if (bar.ShowMedia) parts.Add("media");
-                if (bar.ShowVolume) parts.Add("volume");
-                if (bar.ShowClock) parts.Add("clock");
-                if (bar.ShowWeather) parts.Add("weather");
+                string place = where is "left" ? "left" : where is "center" or "centre" or "middle" ? "middle" : "right";
                 what = !config.Enabled ? "no taskbar; bars are off (sideBars.enabled)"
                     : !bar.Enabled ? "no taskbar; its bar is off"
-                    : $"a bar with {(parts.Count > 0 ? string.Join(", ", parts) : "nothing")}, at the {bar.Align}";
+                    : $"a bar with {shown}, at the {place}";
             }
 
             var b = monitor.Bounds;
@@ -311,6 +329,19 @@ internal static class Cli
         timer.Restart();
         TaskbarLayout.Scan(taskbars);
         Console.WriteLine($"taskbars: {taskbars.Length}, buttons found: {occupied.Length}, first scan {firstMs} ms, repeat scan {timer.ElapsedMilliseconds} ms");
+
+        // Each taskbar by itself: what reading one costs, and where a panel would go on it.
+        foreach (nint taskbar in taskbars)
+        {
+            timer.Restart();
+            var one = TaskbarLayout.Scan([taskbar]);
+            long ms = timer.ElapsedMilliseconds;
+            if (one == null || !Native.GetWindowRect(taskbar, out var bar))
+                continue;
+
+            var (left, right, flush) = TaskbarPanel.FreeSpan(bar, one.Occupied, Native.GetDpiForWindow(taskbar) / 96f, null);
+            Console.WriteLine($"  taskbar at {bar.Left},{bar.Top}: {one.Occupied.Length} things, {ms} ms; free for a panel: x {left}-{right} ({right - left} px), against the {flush.ToString().ToLowerInvariant()}");
+        }
 
         // What a middle click would close and what the wheel would turn, per app button.
         foreach (var button in scan.Buttons)

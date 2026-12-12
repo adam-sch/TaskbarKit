@@ -363,6 +363,16 @@ internal static unsafe class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern uint RegisterWindowMessageW(string lpString);
 
+    // Asks Windows to tell a window what it tells the taskbar: windows
+    // opening, closing and changing monitor.
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RegisterShellHookWindow(nint hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeregisterShellHookWindow(nint hWnd);
+
     public const int WM_CLOSE = 0x0010;
     public const int WM_ACTIVATE = 0x0006;
     public const int WM_WINDOWPOSCHANGED = 0x0047;

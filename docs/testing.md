@@ -65,6 +65,27 @@ Items marked "by test input" were passed on 2026-12-05 by a Claude session sendi
 - [x] **Wheel and middle-click on empty space.** Scroll over empty taskbar space, then middle-click twice. → The volume moves a step each notch, then mutes and unmutes. By test input.
 - [x] **Mixer by click.** Hold Shift and middle-click empty taskbar space, or an app's button. → The volume mixer opens, and nothing closes. By test input.
 
+## Panels on other monitors' taskbars
+
+Built on 2026-12-11. Needs Windows' **Show my taskbar on all displays**.
+
+- [x] **Panels appear.** → Each other monitor's taskbar has the clock, weather and volume at its left end (icons centred). Seen on 2026-12-11 on both side monitors.
+- [x] **Parts per monitor.** Give one monitor every part and another no volume. → Each panel changes at once; a panel too wide for its space leaves parts out. Seen on 2026-12-11 through `config.json`.
+- [x] **Beside the clock, and in the widest gap.** Set a monitor to "Beside the clock", then "In the widest gap". → The panel moves there. Seen on 2026-12-11.
+- [x] **Follows the buttons.** With a panel "In the widest gap", open and close a window on that monitor. → The panel shifts within a second each time. Seen on 2026-12-11 with a game in front on the main monitor.
+- [ ] **Cards from a side panel.** Rest the cursor on the side panel's clock, then slide to the weather and the volume. → Each card opens under it on that monitor, and the part lights up.
+- [ ] **Main panel still works.** Rest on each part of the main taskbar's panel. → Cards open as before.
+- [ ] **Scroll and middle-click on a side taskbar.** Scroll over empty space, over the panel, and over an app's button that is playing sound; middle-click empty space. → Main volume, main volume, that app's volume, mute.
+- [ ] **Moving between taskbars.** Middle-click empty space on the main taskbar, move straight to a side taskbar and middle-click empty space there. → Both mute; neither is dropped.
+- [ ] **Close from a side button.** Middle-click a running app's button on a side taskbar. → Its windows close.
+- [ ] **Cheat sheet on a side taskbar.** Hold Alt over empty space there. → The cheat sheet opens under it.
+- [ ] **Filling up.** Open windows on a side monitor until the buttons reach the panel. → The panel loses the volume, then the weather, then hides; closing windows brings it back.
+- [ ] **Full-screen video on a side monitor.** → The panel goes with the taskbar and comes back with it.
+- [ ] **Icons at the left.** Set Windows' taskbar alignment to Left. → The side panels move to beside the clock, and the main panel is as before.
+- [ ] **Explorer restart.** → The side panels come back with the taskbars.
+- [ ] **Turning it off.** Untick **Show the panel on the taskbars of other monitors** in Settings → Monitors. → The side panels go and the main one stays.
+- [ ] **Windows' side taskbars turned off.** With bars on in the settings, turn off "Show my taskbar on all displays". → The panels go and bars take their place within a few seconds.
+
 ## Bars on other monitors
 
 Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in the tray menu.

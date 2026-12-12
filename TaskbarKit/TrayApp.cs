@@ -288,7 +288,7 @@ internal sealed class TrayApp : ApplicationContext
         _statusWatch = new System.Windows.Forms.Timer { Interval = 1000 };
         _statusWatch.Tick += (_, _) =>
         {
-            RefreshStatus(sampleMeters: _panel is { Showing: true } || _bars.ShowsMeters);
+            RefreshStatus(sampleMeters: _panel is { Showing: true } or { SideShowsMeters: true } || _bars.ShowsMeters);
             _bars.Tick();
             MemoryTidy.Tick();
         };
@@ -330,6 +330,7 @@ internal sealed class TrayApp : ApplicationContext
         _hook = new MouseHook(_hwnd, MessageWindow.WM_TASKBAR_WHEEL, MessageWindow.WM_TASKBAR_MIDDLE, MessageWindow.WM_TASKBAR_MIXER, MessageWindow.WM_CHEAT_SHEET, _layout)
         {
             Hotspots = () => _panel?.Hotspots,
+            SidePanels = () => _panel?.SideHotspots ?? [],
             Bars = () => _bars.Spots,
             MediaMessage = MessageWindow.WM_MEDIA,
             CardMessage = MessageWindow.WM_CARD,
@@ -339,8 +340,8 @@ internal sealed class TrayApp : ApplicationContext
             CardDragging = () => _cards.Dragging,
             HoverChanged = spot =>
             {
-                if (_panel is { } panel)
-                    panel.Hover = spot.Surface == 0 ? spot.Part : PanelPart.None;
+                // Each lights the part if the panel is one of its own.
+                _panel?.SetHover(spot);
                 _bars.PostHover(spot);
             },
             CloseMessage = MessageWindow.WM_TASK_CLOSE,
@@ -555,8 +556,9 @@ internal sealed class TrayApp : ApplicationContext
         {
             // Not over the cheat sheet: one of the two at a time, and the sheet
             // is the one being held open. The card hangs from the panel the
-            // cursor is on: the taskbar's, or a bar's on another monitor.
-            var spots = surface == 0 ? _panel.Hotspots : _bars.HotspotsOf(surface);
+            // cursor is on: the main taskbar's, or another monitor's, which
+            // is on that monitor's taskbar or on a bar.
+            var spots = surface == 0 ? _panel.Hotspots : _panel.HotspotsOf(surface) ?? _bars.HotspotsOf(surface);
             var anchor = spots?.Of((PanelPart)part) ?? Rectangle.Empty;
             bool wanted = part != 0 && !anchor.IsEmpty && _config.Panel.ShowCards && _cheatSheet.Current == null;
             var card = wanted ? CardFor((PanelPart)part) : null;
@@ -1236,7 +1238,7 @@ internal sealed class TrayApp : ApplicationContext
             // handed only its own parts.
             string? glyph = null;
             string? volume = null;
-            if ((panel.ShowVolume || _bars.WantsVolume) && _audio.GetDefaultOutput() is { } output && _audio.GetVolume() is float level)
+            if ((panel.ShowVolume || _bars.WantsVolume || _panel.SideWantsVolume) && _audio.GetDefaultOutput() is { } output && _audio.GetVolume() is float level)
             {
                 var active = _audio.GetActiveOutputs();
                 bool muted = _audio.GetMute() == true;
@@ -1248,12 +1250,12 @@ internal sealed class TrayApp : ApplicationContext
 
             // The meter is only read while something that shows it is on screen.
             var meters = _status.Meters;
-            if (!panel.ShowMeters && !_bars.WantsMeters)
+            if (!panel.ShowMeters && !_bars.WantsMeters && !_panel.SideWantsMeters)
                 meters = null;
             else if (sampleMeters)
                 meters = _meters.Sample() ?? meters;
 
-            var media = panel.ShowMedia || _bars.WantsMedia ? _media.Current : null;
+            var media = panel.ShowMedia || _bars.WantsMedia || _panel.SideWantsMedia ? _media.Current : null;
             _status = new PanelStatus(_micMuted == true, glyph, volume, meters, media);
             _panel.Status = _status with
             {
@@ -1262,6 +1264,7 @@ internal sealed class TrayApp : ApplicationContext
                 Meters = panel.ShowMeters ? meters : null,
                 Media = panel.ShowMedia ? media : null,
             };
+            _panel.SideStatus = _status;
             _bars.Status = _status;
         }
         catch (Exception ex)
@@ -1316,6 +1319,8 @@ internal sealed class TrayApp : ApplicationContext
         double scale = _config.Panel.Scale;
         _panel.Scale = double.IsFinite(scale) ? (float)Math.Clamp(scale, 0.5, 3.0) : 1f;
         _panel.LightTaskbar = IsLightTaskbar();
+        _panel.SideConfig = _config.SideBars;
+        _panel.OtherTaskbars = _config.Panel.OtherTaskbars;
         _panel.Enabled = _config.Panel.Enabled;
         _bars.Configure(_config.SideBars, _panel.Scale, _panel.LightTaskbar);
 

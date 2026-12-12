@@ -4,8 +4,9 @@ namespace TaskbarKit;
 /// Where the panel and each of its parts are on screen, in pixels. A part's
 /// rectangle reaches halfway to its neighbours, so there is no dead space
 /// between two parts. Made afresh whenever the panel moves or changes.
-/// <see cref="Surface"/> says which panel it is: 0 for the one on the Windows
-/// taskbar, and a bar's own number for one on another monitor.
+/// <see cref="Surface"/> says which panel it is: 0 for the one on the main
+/// taskbar, and otherwise the number of the monitor it is on, whether that
+/// is on a Windows taskbar there or on a bar of TaskbarKit's own.
 /// </summary>
 internal sealed class PanelHotspots
 {
@@ -104,23 +105,81 @@ internal static class Layered
     }
 }
 
+/// <summary>Which end of its free space a panel sits against.</summary>
+internal enum PanelFlush
+{
+    Right,
+    Left,
+    Centre,
+}
+
+/// <summary>Draws a panel that fits the room it has, leaving parts out when it must.</summary>
+internal static class PanelFit
+{
+    /// <summary>
+    /// Parts are left out, the least needed first, until what is left fits:
+    /// what's playing, the meters, the volume, then the weather.
+    /// <paramref name="fits"/> is false when even the last of them is too wide.
+    /// </summary>
+    public static Bitmap Render(PanelContent content, int height, float scale, bool light, int room, out PanelSpan[] spans, out bool fits)
+    {
+        int step = 0;
+        while (true)
+        {
+            var panel = PanelRenderer.Render(content, height, scale, light, out spans);
+            fits = panel.Width <= room;
+            if (fits)
+                return panel;
+
+            // Leaving out a part that isn't shown changes nothing, so those steps are skipped.
+            PanelContent? smaller = null;
+            while (step < 4 && smaller == null)
+            {
+                var candidate = step++ switch
+                {
+                    0 => content with { Status = content.Status with { Media = null } },
+                    1 => content with { Status = content.Status with { Meters = null } },
+                    2 => content with { Status = content.Status with { AudioGlyph = null, Volume = null } },
+                    _ => content with { Weather = null },
+                };
+                if (!candidate.Equals(content))
+                    smaller = candidate;
+            }
+
+            if (smaller == null)
+                return panel;
+
+            panel.Dispose();
+            content = smaller;
+        }
+    }
+}
+
 /// <summary>
-/// A display-only panel drawn over the taskbar, just left of the tray. It
-/// shows the clock and the weather; what they look like is PanelRenderer's
-/// business, this class owns the window.
+/// The display-only panels drawn over the Windows taskbars. The one on the
+/// main taskbar sits just left of the tray. Each taskbar Windows shows on
+/// another monitor gets one too, in the empty space beside its buttons, with
+/// the parts picked for that monitor. What they look like is PanelRenderer's
+/// business; this class owns the windows.
 ///
-/// It is a separate window owned by the taskbar. Windows keeps an owned window
-/// above its owner, so the panel follows the taskbar in front of and behind
-/// other windows with no z-order bookkeeping here. The window ignores the
-/// mouse entirely, so clicks and scrolling reach the taskbar underneath as if
-/// the panel were not there.
+/// A panel is a separate window owned by its taskbar. Windows keeps an owned
+/// window above its owner, so the panel follows the taskbar in front of and
+/// behind other windows with no z-order bookkeeping here. The window ignores
+/// the mouse entirely, so clicks and scrolling reach the taskbar underneath
+/// as if the panel were not there.
 ///
 /// Being owned by an Explorer window has two consequences, both handled in
-/// Tick. The panel is destroyed whenever the taskbar is (an Explorer restart),
+/// Tick. A panel is destroyed whenever its taskbar is (an Explorer restart),
 /// so it is rebuilt when the taskbar comes back. And Windows ties together the
-/// input handling of an owner and the windows it owns, so the panel lives on a
-/// thread of its own that does nothing but paint and can never keep the
+/// input handling of an owner and the windows it owns, so the panels live on a
+/// thread of their own that does nothing but paint and can never keep a
 /// taskbar waiting.
+///
+/// The main taskbar's tray is a window whose edge can be read for nothing. A
+/// taskbar on another monitor has no such thing: where its buttons end is
+/// only known by reading them through UI Automation, which is slow. So that
+/// is done on a pool thread, and only when Windows says a window opened,
+/// closed or changed monitor, which is when the buttons move.
 /// </summary>
 internal sealed class TaskbarPanel : IDisposable
 {
@@ -133,39 +192,180 @@ internal sealed class TaskbarPanel : IDisposable
     // taskbar to notice coming back, so the thread wakes a fifth as often.
     private const uint HiddenTickMs = 250;
     private const uint WM_PANEL_REFRESH = Native.WM_APP + 20;
+    private const nuint RefreshMain = 1;
+    private const nuint RefreshSides = 2;
     private const float GapDips = 8f;
+
+    // The panels on other monitors are looked at once a second, not at every
+    // tick. Asking what is at a point on screen, which is how a panel finds
+    // out it is covered, is most of what a look costs (about 30 millionths
+    // of a second each), and nothing here has to be quick: a changed status,
+    // a lit part, the minute turning and a reading of the buttons falling
+    // due each bring a look of their own.
+    private const long SideTickMs = 1000;
+
+    // How often the other monitors' taskbars are looked for. Finding windows
+    // by class walks every window on the desktop.
+    private const long FindSidesMs = 2000;
+
+    // A button takes a moment to appear and the rest to make room, so the
+    // buttons are read a little after Windows reports a change, and once more
+    // after that. Once a minute they are read anyway, in case a change came
+    // with no report; not while a full-screen app is in front.
+    private const long ScanSettleMs = 400;
+    private const long ScanAgainMs = 1500;
+    private const long ScanSafetyMs = 60000;
+
+    private const int WantsVolume = 1;
+    private const int WantsMeters = 2;
+    private const int WantsMedia = 4;
+    private const int WantsAny = 8;
 
     private sealed class PanelWindow : NativeWindow
     {
     }
 
-    /// <summary>Where the panel hangs: its right edge, the taskbar's height, and a point to test for cover.</summary>
-    private readonly record struct Anchor(int Right, int Top, int Height, int BarLeft, float DpiScale, Native.POINT Probe);
+    /// <summary>
+    /// Where a panel hangs: the free space it may use, which end of that it
+    /// sits against, the taskbar's height, and a point to test for cover.
+    /// With <see cref="Fit"/> the panel must stay inside the space, leaving
+    /// parts out if need be; without, it is drawn whole and hidden if it
+    /// would reach the left end.
+    /// </summary>
+    private readonly record struct Anchor(int Left, int Right, PanelFlush Flush, int Top, int Height, float DpiScale, Native.POINT Probe, bool Fit);
+
+    /// <summary>One panel: the main taskbar's, or one on another monitor's taskbar.</summary>
+    private sealed class Slot
+    {
+        /// <summary>0 for the main taskbar; otherwise the monitor's place in <see cref="Monitors.List"/>.</summary>
+        public int Surface;
+
+        /// <summary>The taskbar this panel belongs on. Only set for other monitors.</summary>
+        public nint Home;
+
+        /// <summary>What this monitor shows. Null for the main taskbar, which has its own settings.</summary>
+        public MonitorBarConfig? Config;
+
+        /// <summary>The taskbar that owns the window now.</summary>
+        public nint Taskbar;
+        public PanelWindow? Window;
+        public Bitmap? Frame;
+        public bool Fits = true;
+        public PanelContent? Shown;
+        public PanelSpan[] Spans = [];
+        public (int Height, float Scale, bool Light, int Room) FrameKey;
+        public long Minute = -1;
+        public Native.RECT Bounds;
+        public Native.RECT Bar;
+        public bool Visible;
+        public bool Stale = true;
+        public PanelHotspots? Hotspots;
+
+        // The free space worked out last time, and what it was worked out from.
+        public Native.RECT[]? SpanFrom;
+        public Native.RECT SpanBar;
+        public string? SpanAlign;
+        public (int Left, int Right, PanelFlush Flush) Span;
+    }
+
+    /// <summary>Hears from Windows when a window opens, closes or moves to another monitor.</summary>
+    private sealed class ShellWatch : NativeWindow
+    {
+        private const int HSHELL_WINDOWCREATED = 1;
+        private const int HSHELL_WINDOWDESTROYED = 2;
+        private const int HSHELL_WINDOWREPLACED = 13;
+        private const int HSHELL_MONITORCHANGED = 16;
+
+        private static readonly uint ShellHook = Native.RegisterWindowMessageW("SHELLHOOK");
+        private readonly Action _changed;
+
+        public ShellWatch(Action changed) => _changed = changed;
+
+        public bool Start()
+        {
+            CreateHandle(new CreateParams
+            {
+                Caption = "TaskbarKit shell watch",
+                Style = Native.WS_POPUP,
+                ExStyle = Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE,
+            });
+            return ShellHook != 0 && Native.RegisterShellHookWindow(Handle);
+        }
+
+        public void Stop()
+        {
+            if (Handle == 0)
+                return;
+
+            Native.DeregisterShellHookWindow(Handle);
+            DestroyHandle();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (ShellHook != 0 && m.Msg == (int)ShellHook)
+            {
+                // Most of what arrives is windows being activated and retitled,
+                // which moves no button.
+                switch ((int)m.WParam & 0x7fff)
+                {
+                    case HSHELL_WINDOWCREATED:
+                    case HSHELL_WINDOWDESTROYED:
+                    case HSHELL_WINDOWREPLACED:
+                    case HSHELL_MONITORCHANGED:
+                        _changed();
+                        break;
+                }
+
+                return;
+            }
+
+            base.WndProc(ref m);
+        }
+    }
 
     private Thread? _thread;
     private uint _threadId;
     private volatile bool _enabled;
+    private volatile bool _otherTaskbars = true;
     private volatile bool _lightTaskbar;
     private volatile float _scale = 1f;
     private volatile WeatherSnapshot? _weather;
     private volatile PanelStatus _status = PanelStatus.None;
+    private volatile PanelStatus _sideStatus = PanelStatus.None;
+    private volatile SideBarsConfig _sideConfig = new();
     private volatile PanelHotspots? _hotspots;
+    private volatile PanelHotspots[] _sideHotspots = [];
     private volatile bool _showing;
+    private volatile bool _sideShowsMeters;
+    private volatile int _sideWants;
     private volatile int _hover;
 
+    // Set from any thread: the settings for the other monitors changed.
+    private volatile bool _sidesChanged = true;
+
+    // Where the buttons are on each of the other taskbars, as last read.
+    // Swapped whole by the pool thread that reads them.
+    private volatile Dictionary<nint, Native.RECT[]> _rooms = new();
+    private int _scanning;
+
     // The fields below are only touched on the panel thread.
-    private PanelWindow? _window;
-    private nint _taskbar;
+    private readonly Slot _main = new();
+    private List<Slot> _sides = new();
+    private ShellWatch? _shellWatch;
     private nuint _timer;
     private uint _timerMs;
-    private Bitmap? _frame;
-    private PanelContent? _shown;
-    private PanelSpan[] _spans = [];
-    private (int Height, float Scale, bool Light) _frameKey;
-    private long _lastMinute = -1;
-    private Native.RECT _bounds;
-    private bool _visible;
-    private bool _stale = true;
+    private long _sidesTickedAt;
+    private long _sidesMinute;
+    private bool _sidesStale;
+    private bool _sidesResolved;
+    private long _sidesFoundAt;
+
+    // How many taskbars the last look found on other monitors, with or without a panel.
+    private int _sideTaskbars;
+    private long _scanDueAt;
+    private long _scanAgainAt;
+    private bool _scanIsRoutine;
     private bool _loggedPushFailure;
 
     public bool Enabled
@@ -174,7 +374,34 @@ internal sealed class TaskbarPanel : IDisposable
         set
         {
             _enabled = value;
+            _sidesChanged = true;
             RequestRefresh();
+        }
+    }
+
+    /// <summary>Whether the taskbars Windows shows on other monitors get a panel too.</summary>
+    public bool OtherTaskbars
+    {
+        get => _otherTaskbars;
+        set
+        {
+            if (_otherTaskbars != value)
+            {
+                _otherTaskbars = value;
+                _sidesChanged = true;
+                RequestRefresh(RefreshSides);
+            }
+        }
+    }
+
+    /// <summary>What each of the other monitors shows.</summary>
+    public SideBarsConfig SideConfig
+    {
+        set
+        {
+            _sideConfig = value;
+            _sidesChanged = true;
+            RequestRefresh(RefreshSides);
         }
     }
 
@@ -207,32 +434,52 @@ internal sealed class TaskbarPanel : IDisposable
     }
 
     /// <summary>
-    /// Where the panel's parts are on screen right now, or null while the
-    /// panel is hidden. Read from any thread.
+    /// Where the parts of the main taskbar's panel are on screen right now,
+    /// or null while it is hidden. Read from any thread.
     /// </summary>
     public PanelHotspots? Hotspots => _hotspots;
 
-    /// <summary>The part under the cursor, which is drawn lit. Set from any thread.</summary>
-    public PanelPart Hover
+    /// <summary>The same for the panels on the other monitors' taskbars that are on screen. Read from any thread.</summary>
+    public PanelHotspots[] SideHotspots => _sideHotspots;
+
+    /// <summary>Where the parts of one of the other monitors' panels are, or null when it isn't on screen.</summary>
+    public PanelHotspots? HotspotsOf(int surface)
     {
-        get => (PanelPart)_hover;
-        set
+        foreach (var spots in _sideHotspots)
         {
-            if (_hover != (int)value)
-            {
-                _hover = (int)value;
-                RequestRefresh();
-            }
+            if (spots.Surface == surface)
+                return spots;
+        }
+
+        return null;
+    }
+
+    /// <summary>The part under the cursor, which is drawn lit. Set from any thread.</summary>
+    public void SetHover(PanelSpot spot)
+    {
+        int key = spot.IsNone ? 0 : (spot.Surface << 8) | (int)spot.Part;
+        if (_hover != key)
+        {
+            _hover = key;
+            RequestRefresh();
         }
     }
 
     /// <summary>
-    /// True while the panel is on screen. False when it is turned off, or
-    /// hidden because something covers the taskbar. Read from any thread.
+    /// True while the main taskbar's panel is on screen. False when it is
+    /// turned off, or hidden because something covers the taskbar. Read from
+    /// any thread.
     /// </summary>
     public bool Showing => _showing;
 
-    /// <summary>Indicators shown next to the clock, such as a muted microphone.</summary>
+    /// <summary>True while a panel on another monitor's taskbar is on screen and shows the system meter.</summary>
+    public bool SideShowsMeters => _sideShowsMeters;
+
+    public bool SideWantsVolume => (_sideWants & WantsVolume) != 0;
+    public bool SideWantsMeters => (_sideWants & WantsMeters) != 0;
+    public bool SideWantsMedia => (_sideWants & WantsMedia) != 0;
+
+    /// <summary>Indicators shown next to the clock on the main taskbar, such as a muted microphone.</summary>
     public PanelStatus Status
     {
         get => _status;
@@ -241,7 +488,32 @@ internal sealed class TaskbarPanel : IDisposable
             if (!Equals(_status, value))
             {
                 _status = value;
-                RequestRefresh();
+                RequestRefresh(RefreshMain);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The same for the other monitors, with every part in it; each panel
+    /// takes what its monitor shows. Nothing is done unless a part that one
+    /// of them shows is different.
+    /// </summary>
+    public PanelStatus SideStatus
+    {
+        set
+        {
+            var before = _sideStatus;
+            _sideStatus = value;
+            int wants = _sideWants;
+            if (wants == 0 || ReferenceEquals(before, value))
+                return;
+
+            if (before.MicMuted != value.MicMuted
+                || ((wants & WantsVolume) != 0 && (before.AudioGlyph != value.AudioGlyph || before.Volume != value.Volume))
+                || ((wants & WantsMeters) != 0 && !Equals(before.Meters, value.Meters))
+                || ((wants & WantsMedia) != 0 && !Equals(before.Media, value.Media)))
+            {
+                RequestRefresh(RefreshSides);
             }
         }
     }
@@ -269,10 +541,10 @@ internal sealed class TaskbarPanel : IDisposable
         ready.Wait();
     }
 
-    private void RequestRefresh()
+    private void RequestRefresh(nuint which = RefreshMain | RefreshSides)
     {
         if (_threadId != 0)
-            Native.PostThreadMessageW(_threadId, WM_PANEL_REFRESH, 0, 0);
+            Native.PostThreadMessageW(_threadId, WM_PANEL_REFRESH, which, 0);
     }
 
     private void Run(ManualResetEventSlim ready)
@@ -288,7 +560,12 @@ internal sealed class TaskbarPanel : IDisposable
             if (msg.hwnd == 0 && (msg.message == Native.WM_TIMER || msg.message == WM_PANEL_REFRESH))
             {
                 if (msg.message == WM_PANEL_REFRESH)
-                    _stale = true;
+                {
+                    if ((msg.wParam & RefreshMain) != 0)
+                        _main.Stale = true;
+                    if ((msg.wParam & RefreshSides) != 0)
+                        _sidesStale = true;
+                }
 
                 try
                 {
@@ -299,7 +576,7 @@ internal sealed class TaskbarPanel : IDisposable
                     Log.Error("Taskbar panel", ex);
                 }
 
-                SetTickInterval(_visible ? TickMs : HiddenTickMs);
+                SetTickInterval(_main.Visible ? TickMs : HiddenTickMs);
             }
             else
             {
@@ -309,9 +586,8 @@ internal sealed class TaskbarPanel : IDisposable
         }
 
         Native.KillTimer(0, _timer);
-        DestroyWindow();
-        _frame?.Dispose();
-        _frame = null;
+        Discard(_main);
+        ClearSides();
     }
 
     // Setting a thread timer again with its own id changes its interval.
@@ -329,107 +605,155 @@ internal sealed class TaskbarPanel : IDisposable
         // The taskbar found last time is used for as long as it exists, which
         // saves searching the desktop's windows for it on every tick.
         nint taskbar = !_enabled ? 0
-            : _taskbar != 0 && Native.IsWindow(_taskbar) ? _taskbar
+            : _main.Taskbar != 0 && Native.IsWindow(_main.Taskbar) ? _main.Taskbar
             : Native.FindWindowExW(0, 0, "Shell_TrayWnd", null);
+        TickSlot(_main, taskbar);
+        _showing = _main.Visible;
+        if (!ReferenceEquals(_hotspots, _main.Hotspots))
+            _hotspots = _main.Hotspots;
+
+        long now = Environment.TickCount64;
+        long minute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute;
+        if (_sidesStale || _sidesChanged || minute != _sidesMinute || now - _sidesTickedAt >= SideTickMs
+            || (_scanDueAt != 0 && now >= _scanDueAt))
+        {
+            _sidesTickedAt = now;
+            _sidesMinute = minute;
+            TickSides(now);
+        }
+    }
+
+    private void TickSlot(Slot slot, nint taskbar)
+    {
         if (taskbar == 0)
         {
             // Turned off, or Explorer is restarting and there is no taskbar yet.
-            DestroyWindow();
+            DestroyWindow(slot);
             return;
         }
 
         // The taskbar taking the panel down with it shows up as a lost handle.
-        if (_window != null && (_window.Handle == 0 || taskbar != _taskbar))
-            DestroyWindow();
+        if (slot.Window != null && (slot.Window.Handle == 0 || taskbar != slot.Taskbar))
+            DestroyWindow(slot);
 
-        if (_window == null && !CreateWindow(taskbar))
+        if (slot.Window == null && !CreateWindow(slot, taskbar))
             return;
 
-        nint handle = _window!.Handle;
+        nint handle = slot.Window!.Handle;
 
         // Nothing is drawn while the taskbar is covered, so hours under a
         // full-screen game cost a few window lookups per tick and no more.
-        if (!TryGetAnchor(taskbar, out var anchor) || !IsTaskbarShowingAt(taskbar, anchor.Probe))
+        if (!TryGetAnchor(slot, taskbar, out var anchor) || !IsTaskbarShowingAt(taskbar, anchor.Probe))
         {
-            Hide(handle);
+            Hide(slot);
             return;
         }
 
-        bool redrawn = UpdateFrame(anchor);
+        bool redrawn = UpdateFrame(slot, anchor);
+        if (slot.Frame == null || !slot.Fits)
+        {
+            Hide(slot);
+            return;
+        }
 
-        // The panel is as wide as what it shows and ends at the anchor, so a
-        // longer day name or a third temperature digit grows it leftwards.
+        // The panel is as wide as what it shows. Against the right end of its
+        // space, a longer day name or a third temperature digit grows it leftwards.
+        int width = slot.Frame.Width;
+        int left = anchor.Flush switch
+        {
+            PanelFlush.Left => anchor.Left,
+            PanelFlush.Centre => (anchor.Left + anchor.Right - width) / 2,
+            _ => anchor.Right - width,
+        };
         var bounds = new Native.RECT
         {
-            Left = anchor.Right - _frame!.Width,
+            Left = left,
             Top = anchor.Top,
-            Right = anchor.Right,
+            Right = left + width,
             Bottom = anchor.Top + anchor.Height,
         };
 
-        if (bounds.Left <= anchor.BarLeft)
+        if (!anchor.Fit && bounds.Left <= anchor.Left)
         {
-            Hide(handle);
+            Hide(slot);
             return;
         }
 
-        if (redrawn || !_visible || !SameRect(bounds, _bounds))
+        if (redrawn || !slot.Visible || !SameRect(bounds, slot.Bounds))
         {
-            Push(handle, _frame, bounds.Left, bounds.Top);
-            _bounds = bounds;
-
-            _hotspots = PanelHotspots.Make(bounds, _spans);
+            Push(handle, slot.Frame, bounds.Left, bounds.Top);
+            slot.Bounds = bounds;
+            slot.Hotspots = PanelHotspots.Make(bounds, slot.Spans, slot.Surface);
         }
 
-        if (!_visible)
+        if (!slot.Visible)
         {
             Native.ShowWindow(handle, Native.SW_SHOWNOACTIVATE);
-            _visible = true;
-            _showing = true;
+            slot.Visible = true;
         }
     }
 
-    private void Hide(nint handle)
+    private static void Hide(Slot slot)
     {
-        _hotspots = null;
-        _showing = false;
-        if (_visible)
-        {
-            Native.ShowWindow(handle, Native.SW_HIDE);
-            _visible = false;
-        }
+        slot.Hotspots = null;
+        if (slot.Visible && slot.Window is { Handle: not 0 } window)
+            Native.ShowWindow(window.Handle, Native.SW_HIDE);
+        slot.Visible = false;
     }
 
     /// <summary>
     /// Makes sure the picture matches the present minute, weather and size.
     /// Returns true when it had to be drawn again.
     /// </summary>
-    private bool UpdateFrame(Anchor anchor)
+    private bool UpdateFrame(Slot slot, Anchor anchor)
     {
         DateTime now = DateTime.Now;
         long minute = now.Ticks / TimeSpan.TicksPerMinute;
-        (int Height, float Scale, bool Light) key = (anchor.Height, anchor.DpiScale * _scale, _lightTaskbar);
+        int room = anchor.Fit ? anchor.Right - anchor.Left : 0;
+        (int Height, float Scale, bool Light, int Room) key = (anchor.Height, anchor.DpiScale * _scale, _lightTaskbar, room);
 
         // The common tick: same minute, nothing reported as changed.
-        if (_frame != null && !_stale && minute == _lastMinute && key == _frameKey)
+        if (slot.Frame != null && !slot.Stale && minute == slot.Minute && key == slot.FrameKey)
             return false;
 
-        _stale = false;
-        _lastMinute = minute;
+        slot.Stale = false;
+        slot.Minute = minute;
 
-        var content = PanelContent.Create(now, _weather, _status, (PanelPart)_hover);
-        if (_frame != null && key == _frameKey && content.Equals(_shown))
+        var content = ContentFor(slot, now);
+        if (slot.Frame != null && key == slot.FrameKey && content.Equals(slot.Shown))
             return false;
 
-        var frame = PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out _spans);
-        _frame?.Dispose();
-        _frame = frame;
-        _frameKey = key;
-        _shown = content;
+        bool fits = true;
+        var frame = anchor.Fit
+            ? PanelFit.Render(content, key.Height, key.Scale, key.Light, room, out slot.Spans, out fits)
+            : PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out slot.Spans);
+        slot.Frame?.Dispose();
+        slot.Frame = frame;
+        slot.Fits = fits;
+        slot.FrameKey = key;
+        slot.Shown = content;
         return true;
     }
 
-    private bool CreateWindow(nint taskbar)
+    private PanelContent ContentFor(Slot slot, DateTime now)
+    {
+        int hover = _hover;
+        var lit = hover >> 8 == slot.Surface ? (PanelPart)(hover & 0xff) : PanelPart.None;
+        if (slot.Config is not { } config)
+            return PanelContent.Create(now, _weather, _status, lit);
+
+        var status = _sideStatus;
+        status = status with
+        {
+            AudioGlyph = config.ShowVolume ? status.AudioGlyph : null,
+            Volume = config.ShowVolume ? status.Volume : null,
+            Meters = config.ShowMeters ? status.Meters : null,
+            Media = config.ShowMedia ? status.Media : null,
+        };
+        return PanelContent.Create(now, config.ShowWeather ? _weather : null, status, lit, config.ShowClock);
+    }
+
+    private static bool CreateWindow(Slot slot, nint taskbar)
     {
         var window = new PanelWindow();
         try
@@ -449,30 +773,39 @@ internal sealed class TaskbarPanel : IDisposable
             return false;
         }
 
-        _window = window;
-        _taskbar = taskbar;
-        _visible = false;
-        _stale = true;
+        slot.Window = window;
+        slot.Taskbar = taskbar;
+        slot.Visible = false;
+        slot.Stale = true;
         return true;
     }
 
-    private void DestroyWindow()
+    private static void DestroyWindow(Slot slot)
     {
-        _hotspots = null;
-        _showing = false;
-        if (_window != null)
+        slot.Hotspots = null;
+        if (slot.Window != null)
         {
-            if (_window.Handle != 0)
-                _window.DestroyHandle();
-            _window = null;
+            if (slot.Window.Handle != 0)
+                slot.Window.DestroyHandle();
+            slot.Window = null;
         }
 
-        _taskbar = 0;
-        _visible = false;
+        slot.Taskbar = 0;
+        slot.Visible = false;
     }
 
-    /// <summary>Where the panel goes: full taskbar height, ending a small gap before the tray.</summary>
-    private static bool TryGetAnchor(nint taskbar, out Anchor anchor)
+    private static void Discard(Slot slot)
+    {
+        DestroyWindow(slot);
+        slot.Frame?.Dispose();
+        slot.Frame = null;
+    }
+
+    private bool TryGetAnchor(Slot slot, nint taskbar, out Anchor anchor) =>
+        slot.Config == null ? TryGetMainAnchor(taskbar, out anchor) : TryGetSideAnchor(slot, taskbar, out anchor);
+
+    /// <summary>Where the main panel goes: full taskbar height, ending a small gap before the tray.</summary>
+    private static bool TryGetMainAnchor(nint taskbar, out Anchor anchor)
     {
         anchor = default;
 
@@ -494,8 +827,446 @@ internal sealed class TaskbarPanel : IDisposable
 
         // A point that is inside the panel whatever its width turns out to be.
         var probe = new Native.POINT { X = right - (int)MathF.Round(12f * dpiScale), Y = (bar.Top + bar.Bottom) / 2 };
-        anchor = new Anchor(right, bar.Top, bar.Bottom - bar.Top, bar.Left, dpiScale, probe);
+        anchor = new Anchor(bar.Left, right, PanelFlush.Right, bar.Top, bar.Bottom - bar.Top, dpiScale, probe, Fit: false);
         return probe.X > bar.Left;
+    }
+
+    /// <summary>
+    /// Where a panel goes on another monitor's taskbar: in the empty space
+    /// beside the buttons, as that taskbar was last read.
+    /// </summary>
+    private bool TryGetSideAnchor(Slot slot, nint taskbar, out Anchor anchor)
+    {
+        anchor = default;
+
+        if (!Native.GetWindowRect(taskbar, out var bar))
+            return false;
+
+        if (!SameRect(bar, slot.Bar))
+        {
+            // The taskbar moved or changed size: the monitors may have been
+            // rearranged, and the buttons are certainly somewhere else.
+            if (slot.Bar.Right != slot.Bar.Left)
+            {
+                _sidesChanged = true;
+                ButtonsMayHaveMoved();
+            }
+
+            slot.Bar = bar;
+        }
+
+        if (bar.Right - bar.Left <= bar.Bottom - bar.Top)
+            return false;
+
+        if (!_rooms.TryGetValue(taskbar, out var occupied))
+            return false;
+
+        float dpiScale = Native.GetDpiForWindow(taskbar) / 96f;
+        string? align = slot.Config?.Align;
+        if (!ReferenceEquals(occupied, slot.SpanFrom) || !SameRect(bar, slot.SpanBar) || !ReferenceEquals(align, slot.SpanAlign))
+        {
+            slot.Span = FreeSpan(bar, occupied, dpiScale, align);
+            slot.SpanFrom = occupied;
+            slot.SpanBar = bar;
+            slot.SpanAlign = align;
+        }
+
+        var (left, right, flush) = slot.Span;
+        int inset = (int)MathF.Round(12f * dpiScale);
+        if (right - left < 2 * inset)
+            return false;
+
+        // A point that is inside the panel whatever its width turns out to be.
+        int x = flush switch
+        {
+            PanelFlush.Left => left + inset,
+            PanelFlush.Centre => (left + right) / 2,
+            _ => right - inset,
+        };
+        var probe = new Native.POINT { X = x, Y = (bar.Top + bar.Bottom) / 2 };
+        anchor = new Anchor(left, right, flush, bar.Top, bar.Bottom - bar.Top, dpiScale, probe, Fit: true);
+        return true;
+    }
+
+    /// <summary>
+    /// The stretch of a taskbar a panel may use, and which end of it the
+    /// panel sits against. <paramref name="occupied"/> is everything on the
+    /// taskbar: Start, the buttons, the clock.
+    ///
+    /// "left" and anything unrecognised: the taskbar's left end when that is
+    /// free, as it is with the icons in the middle, and otherwise beside the
+    /// clock. "right": just left of the clock. "center": the middle of the
+    /// widest gap.
+    /// </summary>
+    internal static (int Left, int Right, PanelFlush Flush) FreeSpan(Native.RECT bar, Native.RECT[] occupied, float dpiScale, string? align)
+    {
+        int gap = (int)MathF.Round(GapDips * dpiScale);
+
+        // Things closer together than this are one group, such as a row of buttons.
+        int join = (int)MathF.Round(16f * dpiScale);
+
+        var sorted = new List<Native.RECT>(occupied.Length);
+        foreach (var r in occupied)
+        {
+            if (r.Right > bar.Left && r.Left < bar.Right)
+                sorted.Add(r);
+        }
+
+        sorted.Sort((a, b) => a.Left.CompareTo(b.Left));
+
+        var groups = new List<(int Left, int Right)>();
+        foreach (var r in sorted)
+        {
+            int from = Math.Max(r.Left, bar.Left);
+            int to = Math.Min(r.Right, bar.Right);
+            if (groups.Count > 0 && from <= groups[^1].Right + join)
+                groups[^1] = (groups[^1].Left, Math.Max(groups[^1].Right, to));
+            else
+                groups.Add((from, to));
+        }
+
+        // The gaps: before the first group, between each two, after the last.
+        var gaps = new List<(int Left, int Right)>(groups.Count + 1);
+        int start = bar.Left + gap;
+        foreach (var group in groups)
+        {
+            gaps.Add((start, group.Left - gap));
+            start = group.Right + gap;
+        }
+
+        gaps.Add((start, bar.Right - gap));
+
+        // The last group is the clock when it reaches the taskbar's right end.
+        bool hasTray = groups.Count > 0 && groups[^1].Right >= bar.Right - (int)MathF.Round(24f * dpiScale);
+        var atLeft = gaps[0];
+        var byClock = hasTray ? gaps[^2] : gaps[^1];
+
+        // The left end counts as free when a good stretch of it is, not when
+        // a button happens to stop a little short of the edge.
+        bool leftFree = atLeft.Right - atLeft.Left >= (bar.Right - bar.Left) / 8;
+
+        switch ((align ?? "").Trim().ToLowerInvariant())
+        {
+            case "right":
+                return (byClock.Left, byClock.Right, PanelFlush.Right);
+
+            case "center" or "centre" or "middle":
+                var widest = gaps[0];
+                foreach (var candidate in gaps)
+                {
+                    if (candidate.Right - candidate.Left > widest.Right - widest.Left)
+                        widest = candidate;
+                }
+
+                return (widest.Left, widest.Right, PanelFlush.Centre);
+
+            default:
+                return leftFree
+                    ? (atLeft.Left, atLeft.Right, PanelFlush.Left)
+                    : (byClock.Left, byClock.Right, PanelFlush.Right);
+        }
+    }
+
+    private void TickSides(long now)
+    {
+        if (!_enabled || !_otherTaskbars)
+        {
+            _sidesChanged = false;
+            _sidesStale = false;
+            _sidesResolved = false;
+            if (_sides.Count > 0 || _shellWatch != null)
+                ClearSides();
+            return;
+        }
+
+        if (_sidesChanged || now - _sidesFoundAt >= FindSidesMs)
+            FindSides(now);
+
+        bool stale = _sidesStale;
+        _sidesStale = false;
+        bool meters = false;
+        foreach (var slot in _sides)
+        {
+            if (stale)
+                slot.Stale = true;
+
+            bool there = Native.IsWindow(slot.Home);
+            if (!there)
+                _sidesChanged = true;
+
+            TickSlot(slot, there ? slot.Home : 0);
+            meters |= slot.Visible && slot.Config is { ShowMeters: true };
+        }
+
+        _sideShowsMeters = meters;
+        PublishSides();
+
+        if (_sides.Count > 0 && _scanDueAt != 0 && now >= _scanDueAt)
+            StartScan(now);
+    }
+
+    /// <summary>Finds the taskbars on the other monitors, and makes the list of panels match.</summary>
+    private void FindSides(long now)
+    {
+        // A look that fails is made again at the usual pace, not on every tick.
+        bool changed = _sidesChanged || !_sidesResolved;
+        _sidesChanged = false;
+        _sidesFoundAt = now;
+
+        var found = new List<nint>();
+        nint next = 0;
+        while ((next = Native.FindWindowExW(0, next, "Shell_SecondaryTrayWnd", null)) != 0)
+            found.Add(next);
+
+        if (!changed && found.Count == _sideTaskbars)
+        {
+            // Nothing asked for a fresh look, so one is only needed when a
+            // taskbar came or went.
+            bool allThere = true;
+            foreach (var slot in _sides)
+                allThere &= found.Contains(slot.Home);
+            if (allThere)
+                return;
+        }
+
+        _sidesResolved = false;
+        var monitors = found.Count > 0 ? Monitors.List() : [];
+        var config = _sideConfig;
+        var slots = new List<Slot>(found.Count);
+        int wants = 0;
+        foreach (nint taskbar in found)
+        {
+            if (!Native.GetWindowRect(taskbar, out var bar))
+                continue;
+
+            // Which monitor it is on decides its name, and so its settings.
+            int x = (bar.Left + bar.Right) / 2;
+            int y = (bar.Top + bar.Bottom) / 2;
+            int index = Array.FindIndex(monitors, m => m.Bounds.Contains(x, y));
+            if (index <= 0)
+                continue;
+
+            var entry = config.For(monitors[index].Name);
+            if (!entry.Enabled)
+                continue;
+
+            var slot = _sides.Find(s => s.Home == taskbar && s.Surface == index) ?? new Slot { Home = taskbar, Surface = index };
+            slot.Config = entry;
+            slot.Stale = true;
+            slots.Add(slot);
+
+            wants |= WantsAny
+                | (entry.ShowVolume ? WantsVolume : 0)
+                | (entry.ShowMeters ? WantsMeters : 0)
+                | (entry.ShowMedia ? WantsMedia : 0);
+        }
+
+        foreach (var slot in _sides)
+        {
+            if (!slots.Contains(slot))
+                Discard(slot);
+        }
+
+        bool added = slots.Exists(s => !_sides.Contains(s));
+        _sides = slots;
+        _sideTaskbars = found.Count;
+        _sideWants = wants;
+        _sidesResolved = true;
+
+        // Only taskbars that have a panel are worth watching and reading.
+        if (slots.Count == 0)
+        {
+            StopShellWatch();
+            _scanDueAt = 0;
+        }
+        else
+        {
+            if (_shellWatch == null)
+                StartShellWatch();
+            if (added || _scanDueAt == 0)
+            {
+                // Now, and again shortly: a taskbar that has only just
+                // appeared, after Explorer restarts, may still be filling in.
+                _scanDueAt = now;
+                _scanAgainAt = now + 2 * ScanAgainMs;
+                _scanIsRoutine = false;
+            }
+        }
+    }
+
+    private void StartShellWatch()
+    {
+        var watch = new ShellWatch(ButtonsMayHaveMoved);
+        try
+        {
+            if (!watch.Start())
+                Log.Write("Windows wouldn't report windows opening and closing; the panels on other monitors will follow their taskbars' buttons up to a minute late");
+            _shellWatch = watch;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Watching for windows opening and closing", ex);
+        }
+    }
+
+    private void StopShellWatch()
+    {
+        try
+        {
+            _shellWatch?.Stop();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Stopping the watch for windows opening and closing", ex);
+        }
+
+        _shellWatch = null;
+    }
+
+    // Called on the panel thread. A run of reports is answered by one reading
+    // shortly after the last of them, and a second one later.
+    private void ButtonsMayHaveMoved()
+    {
+        long now = Environment.TickCount64;
+        _scanDueAt = now + ScanSettleMs;
+        _scanAgainAt = now + ScanAgainMs;
+        _scanIsRoutine = false;
+    }
+
+    private void StartScan(long now)
+    {
+        // The reading made by the clock, not by a report, can wait for a game to end.
+        if (_scanIsRoutine && MouseHook.IsFullScreenAppInFront())
+        {
+            _scanDueAt = now + ScanSafetyMs;
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _scanning, 1, 0) != 0)
+            return; // The last reading is still going; this one starts when it is done.
+
+        if (_scanAgainAt != 0)
+        {
+            _scanDueAt = Math.Max(_scanAgainAt, now + 1);
+            _scanAgainAt = 0;
+            _scanIsRoutine = false;
+        }
+        else
+        {
+            _scanDueAt = now + ScanSafetyMs;
+            _scanIsRoutine = true;
+        }
+
+        var taskbars = new nint[_sides.Count];
+        for (int i = 0; i < taskbars.Length; i++)
+            taskbars[i] = _sides[i].Home;
+
+        ThreadPool.UnsafeQueueUserWorkItem(ReadRooms, taskbars, preferLocal: false);
+    }
+
+    // On a pool thread. A taskbar that can't be read keeps what was known of it.
+    private void ReadRooms(nint[] taskbars)
+    {
+        try
+        {
+            var before = _rooms;
+            var rooms = new Dictionary<nint, Native.RECT[]>(taskbars.Length);
+            bool changed = before.Count != taskbars.Length;
+            foreach (nint taskbar in taskbars)
+            {
+                before.TryGetValue(taskbar, out var known);
+                Native.RECT[]? read = null;
+                try
+                {
+                    read = TaskbarLayout.Scan([taskbar])?.Occupied;
+                }
+                catch (Exception ex)
+                {
+                    // Explorer restarting mid-read lands here; the next reading recovers.
+                    Log.Error("Reading a taskbar on another monitor", ex);
+                }
+
+                // The same array is kept when nothing moved, so the panel has nothing to work out.
+                if (read != null && known != null && SameRects(read, known))
+                    read = known;
+
+                var use = read ?? known;
+                if (use != null)
+                    rooms[taskbar] = use;
+                changed |= !ReferenceEquals(use, known);
+            }
+
+            if (changed)
+            {
+                _rooms = rooms;
+                RequestRefresh(RefreshSides);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Reading the taskbars on other monitors", ex);
+        }
+        finally
+        {
+            Volatile.Write(ref _scanning, 0);
+        }
+    }
+
+    private static bool SameRects(Native.RECT[] a, Native.RECT[] b)
+    {
+        if (a.Length != b.Length)
+            return false;
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (!SameRect(a[i], b[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    // The list other threads read is only made again when a panel moved, came or went.
+    private void PublishSides()
+    {
+        var current = _sideHotspots;
+        int count = 0;
+        bool same = true;
+        foreach (var slot in _sides)
+        {
+            if (slot.Hotspots is not { } spots)
+                continue;
+
+            if (count >= current.Length || !ReferenceEquals(current[count], spots))
+                same = false;
+            count++;
+        }
+
+        if (same && count == current.Length)
+            return;
+
+        var fresh = new PanelHotspots[count];
+        int i = 0;
+        foreach (var slot in _sides)
+        {
+            if (slot.Hotspots is { } spots)
+                fresh[i++] = spots;
+        }
+
+        _sideHotspots = fresh;
+    }
+
+    private void ClearSides()
+    {
+        foreach (var slot in _sides)
+            Discard(slot);
+        _sides = new List<Slot>();
+        _sideTaskbars = 0;
+        _sideHotspots = [];
+        _sideShowsMeters = false;
+        _sideWants = 0;
+        _scanDueAt = 0;
+        StopShellWatch();
     }
 
     /// <summary>

@@ -46,9 +46,20 @@ internal sealed class PanelConfig
 
     /// <summary>Resting the cursor on a part of the panel opens a card with more about it.</summary>
     public bool ShowCards { get; set; } = true;
+
+    /// <summary>
+    /// Show a panel on the taskbars Windows puts on other monitors too, in
+    /// the empty space beside their buttons. What each one shows is set per
+    /// monitor, under <see cref="SideBarsConfig.Monitors"/>.
+    /// </summary>
+    public bool OtherTaskbars { get; set; } = true;
 }
 
-/// <summary>What the bar on one monitor shows. A monitor with no entry takes these defaults.</summary>
+/// <summary>
+/// What one of the other monitors shows: on its Windows taskbar if it has
+/// one, and otherwise on a bar of TaskbarKit's own. A monitor with no entry
+/// takes these defaults.
+/// </summary>
 internal sealed class MonitorBarConfig
 {
     /// <summary>
@@ -58,7 +69,7 @@ internal sealed class MonitorBarConfig
     /// </summary>
     public string Monitor { get; set; } = "";
 
-    /// <summary>Show a bar on this monitor.</summary>
+    /// <summary>Show anything on this monitor.</summary>
     public bool Enabled { get; set; } = true;
 
     public bool ShowClock { get; set; } = true;
@@ -67,16 +78,25 @@ internal sealed class MonitorBarConfig
     public bool ShowMedia { get; set; }
     public bool ShowMeters { get; set; }
 
-    /// <summary>Where on the bar the parts sit: "left", "center" or "right".</summary>
-    public string Align { get; set; } = "right";
+    /// <summary>
+    /// Where the parts sit: "left", "center", "right", or "auto". On a bar,
+    /// auto is the right. On a Windows taskbar, where only the empty space
+    /// can be used, auto and "left" are the left end when that is free (the
+    /// icons are in the middle) and otherwise beside the clock; "right" is
+    /// beside the clock; "center" is the middle of the widest gap.
+    /// </summary>
+    public string Align { get; set; } = "auto";
 }
 
 /// <summary>
 /// TaskbarKit's own bars: a strip like the taskbar on each monitor that has no
-/// Windows taskbar, holding the panel. Each monitor chooses its own parts.
+/// Windows taskbar, holding the panel. Each monitor chooses its own parts, and
+/// the same choices apply to the panel on a Windows taskbar there
+/// (<see cref="PanelConfig.OtherTaskbars"/>), whether or not bars are on.
 /// </summary>
 internal sealed class SideBarsConfig
 {
+    /// <summary>Put a bar on each monitor that has no Windows taskbar.</summary>
     public bool Enabled { get; set; }
     public List<MonitorBarConfig> Monitors { get; set; } = new();
 

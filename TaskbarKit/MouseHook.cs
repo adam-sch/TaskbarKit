@@ -98,6 +98,12 @@ internal sealed unsafe class MouseHook : IDisposable
     private nint[] _taskbars = [];
     private long _taskbarsRefreshedAt = -TaskbarRefreshMs;
     private long _layoutRequestedAt = -LayoutRestRefreshMs;
+
+    // The Windows taskbar the cursor was last found on, and the one the map
+    // of buttons was last asked for. Only that one is read: with a taskbar
+    // on every monitor, reading them all costs twice as much.
+    private nint _taskbarUnder;
+    private nint[] _layoutTaskbar = [0];
     private Native.POINT _lastCursor;
     private long _activeAt;
     private bool _wasOverTaskbar;
@@ -135,6 +141,13 @@ internal sealed unsafe class MouseHook : IDisposable
     /// a bar counts as empty space. Set before Start.
     /// </summary>
     public Func<BarSpot[]>? Bars { get; init; }
+
+    /// <summary>
+    /// Where the parts of the panels on other monitors' Windows taskbars
+    /// are. Those taskbars are taskbars like the main one, buttons and all;
+    /// this only adds the panels' parts. Set before Start.
+    /// </summary>
+    public Func<PanelHotspots[]>? SidePanels { get; init; }
 
     /// <summary>Posted with MediaNext, MediaPrevious or MediaPlayPause in wParam. Set before Start.</summary>
     public uint MediaMessage { get; init; }
@@ -346,11 +359,16 @@ internal sealed unsafe class MouseHook : IDisposable
             // Keep the map of taskbar buttons fresh while the cursor is there,
             // so a click or an Alt press can be judged without waiting on Explorer.
             // A bar of our own has no buttons to read.
+            // Arriving on another taskbar asks at once: the map in hand is
+            // of the one the cursor left.
             long every = now - _activeAt <= LayoutActiveMs ? LayoutRefreshMs : LayoutRestRefreshMs;
-            if (overTaskbar && needsLayout && now - _layoutRequestedAt >= every && !IsOnBar(pt))
+            if (overTaskbar && needsLayout && _taskbarUnder != 0 && !IsOnBar(pt)
+                && (_taskbarUnder != _layoutTaskbar[0] || now - _layoutRequestedAt >= every))
             {
                 _layoutRequestedAt = now;
-                _layout.RequestScan(_taskbars);
+                if (_taskbarUnder != _layoutTaskbar[0])
+                    _layoutTaskbar = [_taskbarUnder];
+                _layout.RequestScan(_layoutTaskbar);
             }
         }
         else if (_hook != 0 && !_middleDownSwallowed && now - _lastWantedAt > DisarmDelayMs)
@@ -448,7 +466,7 @@ internal sealed unsafe class MouseHook : IDisposable
     }
 
     /// <summary>
-    /// The panel the point is on: the one on the Windows taskbar, or a bar's.
+    /// The panel the point is on: one on a Windows taskbar, or a bar's.
     /// <paramref name="any"/> says whether any panel is on screen at all.
     /// </summary>
     private PanelHotspots? PanelAt(Native.POINT pt, bool cursorKnown, out bool any)
@@ -460,6 +478,16 @@ internal sealed unsafe class MouseHook : IDisposable
             any = true;
             if (cursorKnown && main.Panel.Contains(pt.X, pt.Y))
                 found = main;
+        }
+
+        if (SidePanels?.Invoke() is { } sides)
+        {
+            foreach (var spots in sides)
+            {
+                any = true;
+                if (cursorKnown && spots.Panel.Contains(pt.X, pt.Y))
+                    found = spots;
+            }
         }
 
         if (Bars?.Invoke() is { } bars)
@@ -478,11 +506,20 @@ internal sealed unsafe class MouseHook : IDisposable
         return found;
     }
 
-    /// <summary>True while that panel is on screen: 0 is the taskbar's, any other number a bar's.</summary>
+    /// <summary>True while that panel is on screen: 0 is the main taskbar's, any other number another monitor's.</summary>
     private bool IsPanelUp(int surface)
     {
         if (surface == 0)
             return Hotspots?.Invoke() != null;
+
+        if (SidePanels?.Invoke() is { } sides)
+        {
+            foreach (var spots in sides)
+            {
+                if (spots.Surface == surface)
+                    return true;
+            }
+        }
 
         if (Bars?.Invoke() is { } bars)
         {
@@ -738,6 +775,7 @@ internal sealed unsafe class MouseHook : IDisposable
             if (Native.GetWindowRect(taskbar, out var r)
                 && pt.X >= r.Left && pt.X < r.Right && pt.Y >= r.Top && pt.Y < r.Bottom)
             {
+                _taskbarUnder = taskbar;
                 return true;
             }
         }

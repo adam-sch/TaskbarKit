@@ -13,7 +13,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
   - **What's playing:** the cover, title, artist and album, a progress bar you can click or drag where the app allows it, and previous, play or pause, and next.
   - **Meter:** the processor core by core, memory, network speed, and the apps using the most processor and memory.
 - **Media controls on the panel.** Scroll over what's playing to skip tracks; middle-click it to play or pause.
-- **A bar on your other monitors.** On each monitor that has no Windows taskbar, TaskbarKit can show a slim bar of its own on the same edge, holding the panel. Each monitor picks its own parts, so a narrow or portrait monitor can show only the clock while a wide one shows everything. Scrolling, middle-click, the cards and the cheat sheet work on a bar as they do on the taskbar. Off until you turn it on.
+- **On your other monitors too.** Where Windows shows its taskbar on another monitor, the panel goes on that one as well, in the empty space beside its buttons. On a monitor with no Windows taskbar, TaskbarKit can show a slim bar of its own on the same edge instead (off until you turn it on). Each monitor picks its own parts, so a narrow or portrait monitor can show only the clock while a wide one shows everything. Scrolling, middle-click, the cards and the cheat sheet work there as they do on the main taskbar.
 - **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
 
 It runs as its own program and does not inject anything into Explorer, so Windows updates that change the taskbar don't break it.
@@ -68,8 +68,9 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `panel.showMeters` | `true` | Show CPU and memory use and network speed on the panel |
 | `panel.showMedia` | `true` | Show what's playing on the panel, with scroll to skip and middle-click to play or pause |
 | `panel.showCards` | `true` | Open a card when the cursor rests on a part of the panel. Also in the tray menu |
+| `panel.otherTaskbars` | `true` | Show a panel on the taskbars Windows puts on other monitors too |
 | `sideBars.enabled` | `false` | Show a bar on each monitor that has no Windows taskbar. Also in the tray menu |
-| `sideBars.monitors` | none | What each monitor's bar shows. See below |
+| `sideBars.monitors` | none | What each of the other monitors shows, on its taskbar or its bar. See below |
 | `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
 | `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
 | `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu |
@@ -91,13 +92,15 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `keepAwake` | `false` | Keep the PC from sleeping and the screen from turning off. Also in the tray menu |
 | `autoUpdate` | `true` | Install new releases automatically |
 
-### Bars on other monitors
+### Other monitors
 
-A bar is a strip the height of the taskbar, on the same edge of the screen. Windows keeps other windows clear of it the way it does for the taskbar: maximised and snapped windows stop at it, and a full-screen app or video covers it. Turning bars on or off, or starting and closing TaskbarKit, moves the windows on those monitors by the bar's height.
+What another monitor gets depends on whether Windows shows a taskbar there (**Settings > Personalization > Taskbar > Taskbar behaviors > Show my taskbar on all displays**).
 
-Only a monitor with no Windows taskbar gets one. If Windows is set to show its taskbar on all displays, there is nowhere for a bar to go.
+**With a Windows taskbar**, the panel goes on it (`panel.otherTaskbars`). It only uses empty space: the left end of the taskbar when the icons are in the middle, and otherwise the gap between the buttons and the clock. As windows open and the buttons take up the room, the panel leaves parts out, starting with what's playing, and hides when nothing fits. It follows the buttons about half a second after a window opens, closes or moves to another monitor. The taskbar itself is Windows' own, so its buttons work as on the main one, including scrolling for an app's volume and middle-click to close.
 
-The **Monitors** page of the settings window lists the monitors and what each bar shows. In `config.json` a monitor is named by where it is from the main one: `"left"`, `"right"`, `"above"` or `"below"`, and `"left 2"` for a second one on the same side. `TaskbarKit.exe --monitors` lists the names on your PC. A monitor with no entry gets a bar with the clock, the weather and the volume.
+**With no Windows taskbar**, TaskbarKit can put a bar of its own there (`sideBars.enabled`). A bar is a strip the height of the taskbar, on the same edge of the screen. Windows keeps other windows clear of it the way it does for the taskbar: maximised and snapped windows stop at it, and a full-screen app or video covers it. Turning bars on or off, or starting and closing TaskbarKit, moves the windows on those monitors by the bar's height. A bar has no app buttons.
+
+The **Monitors** page of the settings window lists the monitors and what each one shows. In `config.json` a monitor is named by where it is from the main one: `"left"`, `"right"`, `"above"` or `"below"`, and `"left 2"` for a second one on the same side. `TaskbarKit.exe --monitors` lists the names on your PC. A monitor with no entry shows the clock, the weather and the volume.
 
 ```json
 "sideBars": {
@@ -112,15 +115,15 @@ The **Monitors** page of the settings window lists the monitors and what each ba
 | In a monitor's entry | Default | What it does |
 |---|---|---|
 | `monitor` | | Which monitor the entry is for |
-| `enabled` | `true` | Show a bar on this monitor |
+| `enabled` | `true` | Show anything on this monitor |
 | `showClock` | `true` | The time, day and date |
 | `showWeather` | `true` | The weather icon, temperature and range |
 | `showVolume` | `true` | The output device and its volume |
 | `showMedia` | `false` | What's playing |
 | `showMeters` | `false` | CPU, memory and network |
-| `align` | `"right"` | Where on the bar the parts sit: `"left"`, `"center"` or `"right"` |
+| `align` | `"auto"` | Where the parts sit: `"left"`, `"center"`, `"right"` or `"auto"`. On a bar, auto is the right. On a Windows taskbar, auto and `"left"` are the left end when that is free and otherwise beside the clock, `"right"` is beside the clock, and `"center"` is the middle of the widest gap |
 
-A red microphone shows on every bar while the microphone is muted. If a bar is too narrow for everything picked, parts are left out, starting with what's playing.
+A red microphone shows on every one of them while the microphone is muted. If there isn't room for everything picked, parts are left out, starting with what's playing.
 
 ## Command line
 
@@ -136,7 +139,8 @@ A red microphone shows on every bar while the microphone is muted. If a bar is t
 
 - Scrolling and middle-clicking on the taskbar don't work while an app running as administrator has focus.
 - The clock and weather panel only supports a taskbar at the top or bottom of the screen.
-- On a monitor where Windows shows its own second taskbar, there is no panel and no bar.
+- Windows has one icon alignment for all its taskbars, so the icons can't be in the middle on one monitor and at the left on another.
+- On another monitor's taskbar the panel finds the buttons by reading the taskbar after Windows reports a window opening or closing. For about half a second after that, a new button can sit under the panel.
 
 ## Building
 

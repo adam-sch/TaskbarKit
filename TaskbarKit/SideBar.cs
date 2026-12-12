@@ -755,24 +755,7 @@ internal sealed class SideBars : IDisposable
 
             // A narrow monitor may not hold everything asked for. Parts are
             // then left out, the least needed first, until what is left fits.
-            Bitmap panel;
-            PanelSpan[] spans;
-            for (int dropped = 0; ; dropped++)
-            {
-                panel = PanelRenderer.Render(content, Bounds.Height, scale, light, out spans);
-                if (panel.Width <= room || dropped >= 4)
-                    break;
-
-                panel.Dispose();
-                content = dropped switch
-                {
-                    0 => content with { Status = content.Status with { Media = null } },
-                    1 => content with { Status = content.Status with { Meters = null } },
-                    2 => content with { Status = content.Status with { AudioGlyph = null, Volume = null } },
-                    _ => content with { Weather = null },
-                };
-            }
-
+            var panel = PanelFit.Render(content, Bounds.Height, scale, light, room, out var spans, out _);
             using (panel)
             {
                 int x = align switch

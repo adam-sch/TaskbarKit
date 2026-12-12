@@ -284,10 +284,12 @@ internal sealed class SettingsForm : Form
     private void MonitorsPage(TableLayoutPanel page)
     {
         var bars = _config.SideBars;
-        Heading(page, "Monitors without a taskbar");
-        Note(page, "TaskbarKit can put a bar of its own on each of them: a strip like the taskbar, on the same edge, "
-            + "with the parts of the panel you pick for that monitor. Windows keeps other windows clear of it, "
-            + "as it does for the taskbar. Right-click a bar for this app's menu.");
+        Heading(page, "Other monitors");
+        Note(page, "Where Windows shows a taskbar on another monitor, the panel can go on it too, in the empty space "
+            + "beside its buttons. It leaves parts out, and then hides, as the buttons take up the room.");
+        Check(page, "Show the panel on the taskbars of other monitors", _config.Panel.OtherTaskbars, on => _config.Panel.OtherTaskbars = on);
+        Note(page, "On a monitor with no taskbar, TaskbarKit can put a bar of its own: a strip like the taskbar, on the same edge. "
+            + "Windows keeps other windows clear of it. Right-click a bar for this app's menu.");
         Check(page, "Show a bar on monitors that have no taskbar", bars.Enabled, on => bars.Enabled = on);
 
         MonitorInfo[] monitors;
@@ -312,10 +314,7 @@ internal sealed class SettingsForm : Form
             string title = char.ToUpperInvariant(monitor.Name[0]) + monitor.Name[1..];
             Heading(page, $"{title} monitor ({monitor.Bounds.Width} × {monitor.Bounds.Height})");
             if (monitor.HasTaskbar)
-            {
-                Note(page, "Windows shows a taskbar here, so it gets no bar.");
-                continue;
-            }
+                Note(page, "Windows shows a taskbar here, so the panel goes on that.");
 
             // Settings typed in by hand are kept; a monitor with none gets an entry on Save.
             var entry = bars.Monitors.FirstOrDefault(m => string.Equals(m.Monitor?.Trim(), monitor.Name, StringComparison.OrdinalIgnoreCase));
@@ -327,7 +326,7 @@ internal sealed class SettingsForm : Form
                     bars.Monitors.Add(entry);
             });
 
-            Check(page, "Show a bar on this monitor", entry.Enabled, on => entry.Enabled = on);
+            Check(page, monitor.HasTaskbar ? "Show the panel on this monitor" : "Show a bar on this monitor", entry.Enabled, on => entry.Enabled = on);
             Checks(page,
                 ("Clock", entry.ShowClock, on => entry.ShowClock = on),
                 ("Weather", entry.ShowWeather, on => entry.ShowWeather = on),
@@ -335,7 +334,9 @@ internal sealed class SettingsForm : Form
                 ("Playing", entry.ShowMedia, on => entry.ShowMedia = on),
                 ("Meters", entry.ShowMeters, on => entry.ShowMeters = on));
             Choice(page, "Where the parts sit", entry.Align,
-                [("left", "At the left"), ("center", "In the middle"), ("right", "At the right")],
+                monitor.HasTaskbar
+                    ? [("auto", "Wherever is free"), ("left", "At the left end"), ("center", "In the widest gap"), ("right", "Beside the clock")]
+                    : [("auto", "At the right"), ("left", "At the left"), ("center", "In the middle"), ("right", "At the right (always)")],
                 value => entry.Align = value);
         }
     }

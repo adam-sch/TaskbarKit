@@ -24,7 +24,8 @@ internal sealed record TaskbarScan(Native.RECT[] Occupied, TaskButton[] Buttons)
 
 internal sealed class TaskbarLayout : IDisposable
 {
-    private sealed record Snapshot(Native.RECT[] Occupied, TaskButton[] Buttons, long TakenAt);
+    /// <summary><see cref="Bars"/> is where the taskbars that were read are; a point on any other taskbar is unknown.</summary>
+    private sealed record Snapshot(Native.RECT[] Occupied, TaskButton[] Buttons, Native.RECT[] Bars, long TakenAt);
 
     private const string AppIdPrefix = "Appid: ";
     private const string TaskButtonClass = "Taskbar.TaskListButtonAutomationPeer";
@@ -49,7 +50,11 @@ internal sealed class TaskbarLayout : IDisposable
         _thread.Start();
     }
 
-    /// <summary>Asks for a fresh snapshot. Returns immediately.</summary>
+    /// <summary>
+    /// Asks for a fresh snapshot of these taskbars. Returns immediately. The
+    /// snapshot replaces the last one whole, so it knows nothing of a
+    /// taskbar that is not among them.
+    /// </summary>
     public void RequestScan(nint[] taskbars)
     {
         Volatile.Write(ref _taskbars, taskbars);
@@ -81,13 +86,15 @@ internal sealed class TaskbarLayout : IDisposable
 
     /// <summary>
     /// True only when a recent snapshot shows nothing at that point. With no
-    /// usable snapshot the answer is false, so the click is left alone.
+    /// usable snapshot, or one of another taskbar, the answer is false, so
+    /// the click is left alone.
     /// </summary>
     public bool IsEmptyAt(Native.POINT pt)
     {
         var snapshot = Volatile.Read(ref _snapshot);
         return snapshot != null
             && Environment.TickCount64 - snapshot.TakenAt <= MaxSnapshotAgeMs
+            && !IsEmpty(snapshot.Bars, pt)
             && IsEmpty(snapshot.Occupied, pt);
     }
 
@@ -216,9 +223,19 @@ internal sealed class TaskbarLayout : IDisposable
 
             try
             {
-                var scan = Scan(Volatile.Read(ref _taskbars));
+                nint[] taskbars = Volatile.Read(ref _taskbars);
+                var scan = Scan(taskbars);
                 if (scan != null)
-                    Volatile.Write(ref _snapshot, new Snapshot(scan.Occupied, scan.Buttons, Environment.TickCount64));
+                {
+                    var bars = new List<Native.RECT>(taskbars.Length);
+                    foreach (nint taskbar in taskbars)
+                    {
+                        if (Native.GetWindowRect(taskbar, out var bar))
+                            bars.Add(bar);
+                    }
+
+                    Volatile.Write(ref _snapshot, new Snapshot(scan.Occupied, scan.Buttons, bars.ToArray(), Environment.TickCount64));
+                }
             }
             catch (Exception ex)
             {
