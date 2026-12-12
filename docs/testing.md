@@ -138,7 +138,7 @@ Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in
 
 ## Installs and updates
 
-- [ ] **Install on another PC.** Run the one-line install command from the README on a PC without TaskbarKit, ideally one without the .NET 10 runtime too. → The runtime installs, the app starts, the settings window opens with the welcome, and it starts with Windows after a restart.
+- [ ] **Install on another PC.** Run the one-line install command from the README on a PC without TaskbarKit, ideally one without the .NET 10 runtime too. → The runtime installs, the app starts, the settings window opens with the welcome, and it starts with Windows after a restart. Partly passed on 2026-12-08, on a PC with neither: the runtime installed through winget and, once the checksum check was fixed (see **Problems found**), the app installed and started. That run was from a Claude session, so its start-up entry went to the session's private copy of the registry and was written again through `StdRegProv`. Still to see: the one-line command from an ordinary PowerShell window, the welcome, and the start after a restart.
 - [ ] **Automatic update.** Leave a copy running on an older version while a newer release is published. → Within 6 hours, or at once after **Check for updates**, it updates and restarts by itself, with no popup unless you asked from the menu. Partly passed on 2026-12-03: `TaskbarKit.exe --update` took this PC's installed 0.6.0 to the v0.7.0 release, checked against its SHA-256, and both accounts' running copies restarted into it. Still to see: the 6-hour timer and the menu item doing the same on their own.
 - [ ] **Uninstall.** Run the uninstall command from the README. → The app, its folder, shortcut and start-up entry are gone.
 - [x] **Hand-over started by `Work`.** With both accounts signed in, rebuild from `Work`. → `Adam`'s copy restarts into the new build. Passed several times on 2026-12-03, according to the log.
@@ -150,6 +150,8 @@ Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in
 - [ ] **Small screen with many app buttons.** → The panel doesn't cover any buttons.
 
 ## Problems found
+
+- **2026-12-08: the one-line install stopped at "The download did not match its checksum".** Fixed the same day. On a second PC, with Windows PowerShell 5.1, the download was intact, but GitHub serves `TaskbarKit.exe.sha256` as bytes and `install.ps1` split them as if they were text, so it compared the file's hash with "55", the number of the first byte. Every install failed there. The script now turns the bytes into text first. Run again from the fixed file on that PC, it installed over the running copy and kept the settings, and a download with bytes added was still refused.
 
 - **2026-12-05: a middle-click on a button was dropped.** Not fixed; it is the safe side of a trade-off. With the cursor resting on a button, the volume mixer was opened and closed, which moved the buttons. A middle-click in the next few seconds was dropped and logged ("the taskbar had changed"), because the app's picture of the taskbar was up to 4 seconds old and it won't close windows on an old one. Moving the cursor onto the button first, as a person does, makes the app look again, and the click then closed the window.
 

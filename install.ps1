@@ -67,7 +67,11 @@ if (-not $asset -or -not $sums) { throw "Release $($release.tag_name) is missing
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $download = Join-Path $dir 'TaskbarKit.download.tmp'
 Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $download -UseBasicParsing
-$expected = ((Invoke-WebRequest -Uri $sums.browser_download_url -UseBasicParsing).Content -split '\s+')[0]
+# GitHub serves the checksum file as application/octet-stream, so Content
+# comes back as bytes, not text.
+$sumsText = (Invoke-WebRequest -Uri $sums.browser_download_url -UseBasicParsing).Content
+if ($sumsText -is [byte[]]) { $sumsText = [Text.Encoding]::ASCII.GetString($sumsText) }
+$expected = ("$sumsText".Trim() -split '\s+')[0]
 if (-not $expected) { $expected = '' }
 $actual = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash
 if ($actual -ne $expected.ToUpperInvariant()) {
