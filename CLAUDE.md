@@ -58,7 +58,7 @@ Other PCs don't build. They install from GitHub with the one-line command in `RE
 To release:
 
 1. Raise `<Version>` in `TaskbarKit\TaskbarKit.csproj` and commit.
-2. Run `powershell -ExecutionPolicy Bypass -File release.ps1`. It tags `v<Version>` and pushes `main` and the tag.
+2. Run `powershell -ExecutionPolicy Bypass -File release.ps1`. It tags `v<Version>` and pushes `main` and the tag together. It stops before tagging if GitHub's `main` has commits this checkout lacks; on 2026-12-11, before that check, the tag for 0.9.0 went up while the push of `main` was refused, and `main` needed a merge afterwards.
 3. `.github\workflows\release.yml` builds `TaskbarKit.exe` and attaches it, with its SHA-256 in `TaskbarKit.exe.sha256`, to a GitHub release.
 
 Every running copy checks the latest release a minute after starting and every 6 hours (`Updater.cs`), and the tray menu's **Check for updates** checks at once. A newer release is downloaded next to the exe and checked against its SHA-256 and version. The running exe is then moved aside and the new file put in its place, and `SelfUpdate.cs` hands over to it the same way it does after `publish.ps1`. A lock file makes sure only one account installs. Automatic updates are quiet; a check from the menu shows the result in a popup. `"autoUpdate": false` turns the automatic checks off.

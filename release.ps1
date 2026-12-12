@@ -34,9 +34,23 @@ if ((Invoke-Git rev-parse --abbrev-ref HEAD) -ne 'main') { throw 'Releases are m
 if (Invoke-Git status --porcelain) { throw 'There are uncommitted changes. Commit them first.' }
 
 Invoke-Git fetch --tags --quiet origin
+
+# GitHub refuses a push of main that lacks commits it has, and without this
+# check the tag, which is what starts the release, went up on its own.
+$behind = [int](Invoke-Git rev-list --count HEAD..origin/main)
+if ($behind -gt 0) { throw "GitHub's main has $behind commit(s) this checkout doesn't. Bring them in first (git pull), then run this again." }
+
 if (Invoke-Git tag --list $tag) { throw "$tag already exists. Raise <Version> in TaskbarKit\TaskbarKit.csproj and commit it first." }
 
+# --atomic: main and the tag go up together or not at all.
 Invoke-Git tag -a $tag -m "TaskbarKit $tag"
-Invoke-Git push --quiet origin main $tag
+try {
+    Invoke-Git push --quiet --atomic origin main $tag
+}
+catch {
+    # Nothing went up, so the tag is taken back and the next run starts clean.
+    & git tag -d $tag | Out-Null
+    throw
+}
 
 Write-Host "Pushed $tag. GitHub is building it: https://github.com/adam-sch/TaskbarKit/actions"
