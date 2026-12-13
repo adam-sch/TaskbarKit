@@ -362,7 +362,8 @@ internal sealed class TaskbarPanel : IDisposable
     private long _sidesFoundAt;
 
     // How many taskbars the last look found on other monitors, with or without a panel.
-    private int _sideTaskbars;
+    private long _sidesSeen;
+    private bool _sidesUnplaced;
     private long _scanDueAt;
     private long _scanAgainAt;
     private bool _scanIsRoutine;
@@ -1013,23 +1014,40 @@ internal sealed class TaskbarPanel : IDisposable
         _sidesChanged = false;
         _sidesFoundAt = now;
 
+        // What was seen is summed up in one number: which taskbars there are,
+        // where each one is, and how the screens are laid out. A fresh look is
+        // only needed when that is different. Counting the taskbars was not
+        // enough: after the screens woke up, the taskbars were there before
+        // they were on their monitors, no panel was given a place, and with
+        // the count unchanged nothing was looked at again.
         var found = new List<nint>();
+        var seen = new HashCode();
         nint next = 0;
         while ((next = Native.FindWindowExW(0, next, "Shell_SecondaryTrayWnd", null)) != 0)
-            found.Add(next);
-
-        if (!changed && found.Count == _sideTaskbars)
         {
-            // Nothing asked for a fresh look, so one is only needed when a
-            // taskbar came or went.
-            bool allThere = true;
-            foreach (var slot in _sides)
-                allThere &= found.Contains(slot.Home);
-            if (allThere)
-                return;
+            found.Add(next);
+            seen.Add(next);
+            if (Native.GetWindowRect(next, out var at))
+            {
+                seen.Add(at.Left);
+                seen.Add(at.Top);
+                seen.Add(at.Right);
+                seen.Add(at.Bottom);
+            }
         }
 
+        seen.Add(Native.GetSystemMetrics(Native.SM_CMONITORS));
+        seen.Add(Native.GetSystemMetrics(Native.SM_XVIRTUALSCREEN));
+        seen.Add(Native.GetSystemMetrics(Native.SM_YVIRTUALSCREEN));
+        seen.Add(Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN));
+        seen.Add(Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN));
+        long sum = ((long)found.Count << 32) | (uint)seen.ToHashCode();
+
+        if (!changed && sum == _sidesSeen)
+            return;
+
         _sidesResolved = false;
+        bool unplaced = false;
         var monitors = found.Count > 0 ? Monitors.List() : [];
         var config = _sideConfig;
         var slots = new List<Slot>(found.Count);
@@ -1037,14 +1055,22 @@ internal sealed class TaskbarPanel : IDisposable
         foreach (nint taskbar in found)
         {
             if (!Native.GetWindowRect(taskbar, out var bar))
+            {
+                unplaced = true;
                 continue;
+            }
 
             // Which monitor it is on decides its name, and so its settings.
             int x = (bar.Left + bar.Right) / 2;
             int y = (bar.Top + bar.Bottom) / 2;
             int index = Array.FindIndex(monitors, m => m.Bounds.Contains(x, y));
             if (index <= 0)
+            {
+                // On no monitor in the list, or on the main one: the screens
+                // are still settling.
+                unplaced = true;
                 continue;
+            }
 
             var entry = config.For(monitors[index].Name);
             if (!entry.Enabled)
@@ -1069,9 +1095,19 @@ internal sealed class TaskbarPanel : IDisposable
 
         bool added = slots.Exists(s => !_sides.Contains(s));
         _sides = slots;
-        _sideTaskbars = found.Count;
+        _sidesSeen = sum;
         _sideWants = wants;
-        _sidesResolved = true;
+
+        // A taskbar that could not be matched to a monitor is looked for
+        // again at the usual pace until it can be.
+        _sidesResolved = !unplaced;
+        if (unplaced != _sidesUnplaced)
+        {
+            _sidesUnplaced = unplaced;
+            Log.Write(unplaced
+                ? "A taskbar on another monitor isn't on a monitor the app can name yet; looking again until it is"
+                : "The taskbars on other monitors are all placed now");
+        }
 
         // Only taskbars that have a panel are worth watching and reading.
         if (slots.Count == 0)
@@ -1261,7 +1297,7 @@ internal sealed class TaskbarPanel : IDisposable
         foreach (var slot in _sides)
             Discard(slot);
         _sides = new List<Slot>();
-        _sideTaskbars = 0;
+        _sidesSeen = 0;
         _sideHotspots = [];
         _sideShowsMeters = false;
         _sideWants = 0;
