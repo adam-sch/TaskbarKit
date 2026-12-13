@@ -150,10 +150,15 @@ internal static class SelfTest
         Check("the same name in another folder is not", !running.IsRunning(new LaunchIdentity(Path.Combine(Path.GetTempPath(), "elsewhere-zz", Path.GetFileName(self)), null, null)));
 
         // An app that updates itself runs from a folder below the one its
-        // Start menu entry names.
+        // Start menu entry names, called after its version. This program's
+        // own folder stands in for that where its name has a number.
         string? above = Path.GetDirectoryName(Path.GetDirectoryName(self));
         if (above is { Length: > 3 })
-            Check("the same program in a folder below counts", running.IsRunning(new LaunchIdentity(Path.Combine(above, Path.GetFileName(self)), null, null)));
+        {
+            bool numbered = Path.GetFileName(Path.GetDirectoryName(self))!.Any(char.IsAsciiDigit);
+            Check("the same program one folder below counts only in a numbered folder",
+                running.IsRunning(new LaunchIdentity(Path.Combine(above, Path.GetFileName(self)), null, null)) == numbered);
+        }
 
         Check("a version's folder below counts", RunningApps.IsVersionOf(@"C:\Apps\Chat\app-1.0.9271\Chat.exe", @"C:\Apps\Chat\Chat.exe"));
         Check("a folder with no number does not", !RunningApps.IsVersionOf(@"C:\Apps\Chat\beta\Chat.exe", @"C:\Apps\Chat\Chat.exe"));
