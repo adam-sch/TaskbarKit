@@ -171,6 +171,11 @@ internal static unsafe class Native
     [DllImport("user32.dll")]
     public static extern nint GetAncestor(nint hwnd, uint gaFlags);
 
+    public const uint GW_OWNER = 4;
+
+    [DllImport("user32.dll")]
+    public static extern nint GetWindow(nint hwnd, uint uCmd);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassNameW(nint hWnd, char* lpClassName, int nMaxCount);
 

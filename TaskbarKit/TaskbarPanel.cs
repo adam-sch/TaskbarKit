@@ -216,6 +216,11 @@ internal sealed class TaskbarPanel : IDisposable
     private const long ScanAgainMs = 1500;
     private const long ScanSafetyMs = 60000;
 
+    // How often a panel checks that its taskbar still owns it, and how long
+    // it waits before trying again for a window the taskbar wouldn't own.
+    private const long OwnerCheckMs = 1000;
+    private const long OwnerRetryMs = 2000;
+
     private const int WantsVolume = 1;
     private const int WantsMeters = 2;
     private const int WantsMedia = 4;
@@ -249,6 +254,9 @@ internal sealed class TaskbarPanel : IDisposable
         /// <summary>The taskbar that owns the window now.</summary>
         public nint Taskbar;
         public PanelWindow? Window;
+        public long OwnerCheckedAt;
+        public long CreateAfter;
+        public bool Unowned;
         public Bitmap? Frame;
         public bool Fits = true;
         public PanelContent? Shown;
@@ -637,8 +645,33 @@ internal sealed class TaskbarPanel : IDisposable
         if (slot.Window != null && (slot.Window.Handle == 0 || taskbar != slot.Taskbar))
             DestroyWindow(slot);
 
-        if (slot.Window == null && !CreateWindow(slot, taskbar))
-            return;
+        // The panel is above its taskbar only because the taskbar owns it.
+        // Windows gives a panel no owner when it is made while the taskbar
+        // is raised above ordinary windows, as it is while Start is open,
+        // and such a panel sits under the taskbar for good. So a panel
+        // without its owner is made again, and that is tried every couple
+        // of seconds until the taskbar takes it.
+        long now = Environment.TickCount64;
+        if (slot.Window != null && now - slot.OwnerCheckedAt >= OwnerCheckMs)
+        {
+            slot.OwnerCheckedAt = now;
+            if (Native.GetWindow(slot.Window.Handle, Native.GW_OWNER) != taskbar)
+                DestroyWindow(slot);
+        }
+
+        if (slot.Window == null)
+        {
+            if (now < slot.CreateAfter)
+                return;
+
+            if (!CreateWindow(slot, taskbar))
+            {
+                slot.CreateAfter = now + OwnerRetryMs;
+                return;
+            }
+
+            slot.OwnerCheckedAt = now;
+        }
 
         nint handle = slot.Window!.Handle;
 
@@ -771,6 +804,21 @@ internal sealed class TaskbarPanel : IDisposable
         catch (Exception ex)
         {
             Log.Error("Creating the taskbar panel", ex);
+            return false;
+        }
+
+        bool owned = Native.GetWindow(window.Handle, Native.GW_OWNER) == taskbar;
+        if (owned != !slot.Unowned)
+        {
+            slot.Unowned = !owned;
+            Log.Write(owned
+                ? "The taskbar took its panel back"
+                : "A taskbar wouldn't take its panel (Windows has it above ordinary windows, as while Start is open); trying again until it does");
+        }
+
+        if (!owned)
+        {
+            window.DestroyHandle();
             return false;
         }
 
