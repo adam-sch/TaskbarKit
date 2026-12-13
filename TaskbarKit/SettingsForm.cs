@@ -64,6 +64,7 @@ internal sealed class SettingsForm : Form
         tabs.TabPages.Add(Page("Hotkeys", HotkeysPage));
         tabs.TabPages.Add(Page("Mouse", MousePage));
         tabs.TabPages.Add(Page("Panel and weather", PanelPage));
+        tabs.TabPages.Add(Page(LauncherPageTitle, LauncherPage));
         tabs.TabPages.Add(Page("Monitors", MonitorsPage));
         tabs.TabPages.Add(Page("General", GeneralPage));
 
@@ -98,6 +99,18 @@ internal sealed class SettingsForm : Form
             });
         }
         Controls.Add(buttons);
+    }
+
+    public const string LauncherPageTitle = "Launcher";
+
+    /// <summary>Brings the page with that title to the front, if there is one.</summary>
+    public void ShowPage(string? title)
+    {
+        foreach (TabPage page in Tabs.TabPages)
+        {
+            if (page.Text == title)
+                Tabs.SelectedTab = page;
+        }
     }
 
     private void SaveAndClose()
@@ -382,6 +395,243 @@ internal sealed class SettingsForm : Form
         };
         Full(page, file);
         Note(page, $"TaskbarKit {Updater.CurrentVersionText}");
+    }
+
+    // The launcher's groups and what is in them. Everything here works on
+    // this window's own copy of the settings, like the other pages, and is
+    // written with Save.
+    private void LauncherPage(TableLayoutPanel page)
+    {
+        var launcher = _config.Launcher;
+        Heading(page, "Launcher");
+        Check(page, "Show the launcher: groups of apps, files and links to start", launcher.Enabled, on => launcher.Enabled = on);
+        Check(page, "Add shortcuts into the Claude app, where it is installed", launcher.ShowClaude, on => launcher.ShowClaude = on);
+        Note(page, "Its button is on the panel. A click on an item starts it, Start all starts whatever in a group isn't running yet, and a right-click on the launcher changes things in place.");
+
+        Heading(page, "Groups");
+        var groups = new ListBox { Height = 104, Dock = DockStyle.Fill, IntegralHeight = false };
+        var items = new ListBox { Height = 168, Dock = DockStyle.Fill, IntegralHeight = false, AllowDrop = true };
+        var hotkey = new HotkeyBox { Width = 150 };
+        hotkey.Enter += (_, _) => _host.SuspendHotkeys();
+        hotkey.Leave += (_, _) => _host.ResumeHotkeys();
+        var hotkeyShown = new Label { AutoSize = true, Margin = new Padding(3, 7, 8, 3), MinimumSize = new Size(100, 0) };
+
+        LauncherGroupConfig? Group() => groups.SelectedIndex >= 0 && groups.SelectedIndex < launcher.Groups.Count ? launcher.Groups[groups.SelectedIndex] : null;
+
+        static string Describe(LauncherItemConfig item) =>
+            string.IsNullOrWhiteSpace(item.Name) ? item.Target : $"{item.Name}    ({item.Target})";
+
+        void FillItems(int select = -1)
+        {
+            items.BeginUpdate();
+            items.Items.Clear();
+            if (Group() is { } group)
+            {
+                foreach (var item in group.Items)
+                    items.Items.Add(Describe(item));
+                hotkeyShown.Text = string.IsNullOrWhiteSpace(group.Hotkey) ? "No hotkey" : group.Hotkey.Trim();
+            }
+            else
+            {
+                hotkeyShown.Text = "";
+            }
+
+            if (items.Items.Count > 0)
+                items.SelectedIndex = Math.Clamp(select, 0, items.Items.Count - 1);
+            items.EndUpdate();
+        }
+
+        void FillGroups(int select)
+        {
+            groups.BeginUpdate();
+            groups.Items.Clear();
+            foreach (var group in launcher.Groups)
+                groups.Items.Add(group.Name.Length > 0 ? group.Name : "Group");
+            if (groups.Items.Count > 0)
+                groups.SelectedIndex = Math.Clamp(select, 0, groups.Items.Count - 1);
+            groups.EndUpdate();
+            FillItems();
+        }
+
+        static Button Small(string text, Action click)
+        {
+            var button = new Button { Text = text, AutoSize = true, Margin = new Padding(0, 3, 6, 3) };
+            button.Click += (_, _) => click();
+            return button;
+        }
+
+        static void Shift<T>(List<T> list, int index, int by)
+        {
+            int to = index + by;
+            if (index >= 0 && index < list.Count && to >= 0 && to < list.Count)
+                (list[index], list[to]) = (list[to], list[index]);
+        }
+
+        void Add(string name, string target, string? args = null)
+        {
+            if (Group() is not { } group || string.IsNullOrWhiteSpace(target))
+                return;
+
+            var item = new LauncherItemConfig { Name = name, Target = target, Args = args };
+            item.Name = Launcher.NameOf(item);
+            group.Items.Add(item);
+            FillItems(group.Items.Count - 1);
+        }
+
+        groups.SelectedIndexChanged += (_, _) => FillItems();
+
+        var groupButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0) };
+        groupButtons.Controls.Add(Small("New…", () =>
+        {
+            if (LauncherDialogs.Ask("New group", "Name", "") is { Length: > 0 } name)
+            {
+                launcher.Groups.Add(new LauncherGroupConfig { Name = name });
+                FillGroups(launcher.Groups.Count - 1);
+            }
+        }));
+        groupButtons.Controls.Add(Small("Rename…", () =>
+        {
+            if (Group() is { } group && LauncherDialogs.Ask("Rename group", "Name", group.Name) is { Length: > 0 } name)
+            {
+                group.Name = name;
+                FillGroups(groups.SelectedIndex);
+            }
+        }));
+        groupButtons.Controls.Add(Small("Delete", () =>
+        {
+            if (Group() is { } group)
+            {
+                int at = groups.SelectedIndex;
+                launcher.Groups.Remove(group);
+                FillGroups(at);
+            }
+        }));
+        groupButtons.Controls.Add(Small("Up", () =>
+        {
+            int at = groups.SelectedIndex;
+            Shift(launcher.Groups, at, -1);
+            FillGroups(at - 1);
+        }));
+        groupButtons.Controls.Add(Small("Down", () =>
+        {
+            int at = groups.SelectedIndex;
+            Shift(launcher.Groups, at, 1);
+            FillGroups(at + 1);
+        }));
+
+        var hotkeyRow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0) };
+        hotkeyRow.Controls.Add(new Label { Text = "Starts the whole group:", AutoSize = true, Margin = new Padding(3, 7, 6, 3) });
+        hotkeyRow.Controls.Add(hotkeyShown);
+        hotkeyRow.Controls.Add(hotkey);
+        hotkeyRow.Controls.Add(Small("Set", () =>
+        {
+            if (Group() is { } group && hotkey.Spec is { } spec)
+            {
+                group.Hotkey = spec;
+                hotkey.Clear();
+                FillItems(items.SelectedIndex);
+            }
+        }));
+        hotkeyRow.Controls.Add(Small("None", () =>
+        {
+            if (Group() is { } group)
+            {
+                group.Hotkey = null;
+                hotkey.Clear();
+                FillItems(items.SelectedIndex);
+            }
+        }));
+
+        var itemButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0) };
+        itemButtons.Controls.Add(Small("Add app…", () =>
+        {
+            if (Group() != null && LauncherDialogs.PickApp() is { } app)
+                Add(app.Name, app.Target);
+        }));
+        itemButtons.Controls.Add(Small("Add file…", () =>
+        {
+            if (Group() != null && LauncherDialogs.PickFile() is { } file)
+                Add("", file);
+        }));
+        itemButtons.Controls.Add(Small("Add folder…", () =>
+        {
+            if (Group() != null && LauncherDialogs.PickFolder() is { } folder)
+                Add("", folder);
+        }));
+        itemButtons.Controls.Add(Small("Add link…", () =>
+        {
+            if (Group() != null && LauncherDialogs.EditItem(new LauncherItemConfig(), "Add a link", "A web address, or a link an app answers to: steam://…, claude://… A claude.ai address opens in the Claude app.") is { } link)
+                Add(link.Name, link.Target, link.Args);
+        }));
+        itemButtons.Controls.Add(Small("Change…", () =>
+        {
+            int at = items.SelectedIndex;
+            if (Group() is { } group && at >= 0 && at < group.Items.Count && LauncherDialogs.EditItem(group.Items[at]) is { } edited)
+            {
+                group.Items[at] = edited;
+                FillItems(at);
+            }
+        }));
+        itemButtons.Controls.Add(Small("Remove", () =>
+        {
+            int at = items.SelectedIndex;
+            if (Group() is { } group && at >= 0 && at < group.Items.Count)
+            {
+                group.Items.RemoveAt(at);
+                FillItems(at);
+            }
+        }));
+        itemButtons.Controls.Add(Small("Up", () =>
+        {
+            int at = items.SelectedIndex;
+            if (Group() is { } group)
+            {
+                Shift(group.Items, at, -1);
+                FillItems(at - 1);
+            }
+        }));
+        itemButtons.Controls.Add(Small("Down", () =>
+        {
+            int at = items.SelectedIndex;
+            if (Group() is { } group)
+            {
+                Shift(group.Items, at, 1);
+                FillItems(at + 1);
+            }
+        }));
+
+        // Files, shortcuts and folders can be dropped onto the list.
+        items.DragEnter += (_, e) =>
+        {
+            if (Group() != null && e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
+                e.Effect = DragDropEffects.Link;
+        };
+        items.DragDrop += (_, e) =>
+        {
+            if (e.Data?.GetData(DataFormats.FileDrop) is string[] dropped)
+            {
+                foreach (string path in dropped)
+                    Add("", path);
+            }
+        };
+        items.DoubleClick += (_, _) =>
+        {
+            int at = items.SelectedIndex;
+            if (Group() is { } group && at >= 0 && at < group.Items.Count && LauncherDialogs.EditItem(group.Items[at]) is { } edited)
+            {
+                group.Items[at] = edited;
+                FillItems(at);
+            }
+        };
+
+        Full(page, groups);
+        Full(page, groupButtons);
+        Full(page, hotkeyRow);
+        Heading(page, "In the group");
+        Full(page, items);
+        Full(page, itemButtons);
+        Note(page, "Drop files, shortcuts or folders onto the list to add them. In config.json a target can use %NAMES% of environment variables.");
+        FillGroups(0);
     }
 
     // ---- Building blocks ------------------------------------------------------

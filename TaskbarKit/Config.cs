@@ -147,6 +147,7 @@ internal sealed class AppConfig
     public PanelConfig Panel { get; set; } = new();
     public SideBarsConfig SideBars { get; set; } = new();
     public WeatherConfig Weather { get; set; } = new();
+    public LauncherConfig Launcher { get; set; } = new();
 
     /// <summary>
     /// The devices the swap goes through, in order, two or more. Picked from
@@ -261,6 +262,8 @@ internal static class ConfigStore
             config.SideBars.Monitors ??= new();
             config.SideBars.Monitors.RemoveAll(m => m == null);
             config.Weather ??= new();
+            config.Launcher ??= new();
+            config.Launcher.Tidy();
             return config;
         }
         catch (Exception ex)

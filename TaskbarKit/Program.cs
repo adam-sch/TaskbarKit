@@ -63,6 +63,12 @@ internal static class Cli
                 case "--monitors":
                     return ListMonitors();
 
+                case "--launcher":
+                    return ListLauncher(args.Length > 1 ? args[1] : null);
+
+                case "--start-apps":
+                    return ListStartApps(args.Length > 1 ? args[1] : null);
+
                 case "--dump-panel":
                     return DumpPanel(args.Length > 1 ? args[1] : AppContext.BaseDirectory);
 
@@ -256,6 +262,73 @@ internal static class Cli
     }
 
     /// <summary>The monitors by the names config.json uses, and what each would show.</summary>
+    // What the launcher holds and what it makes of each item: how a running
+    // copy would be known, and whether one is running now. With a folder,
+    // every item's icon is written there too.
+    private static int ListLauncher(string? iconFolder)
+    {
+        var config = ConfigStore.TryLoad(out string? error);
+        if (config == null)
+        {
+            Console.WriteLine(error ?? "No config.json yet.");
+            return 1;
+        }
+
+        var launcher = config.Launcher;
+        var timer = Stopwatch.StartNew();
+        var running = RunningApps.Snapshot();
+        Console.WriteLine($"launcher {(launcher.Enabled ? "on" : "off")}, {launcher.Groups.Count} group(s); reading what is running took {timer.Elapsed.TotalMilliseconds:0.0} ms");
+        if (iconFolder != null)
+            Directory.CreateDirectory(iconFolder);
+
+        int number = 0;
+        foreach (var group in launcher.Groups)
+        {
+            Console.WriteLine($"{group.Name}{(string.IsNullOrWhiteSpace(group.Hotkey) ? "" : $"  [{group.Hotkey.Trim()}]")}");
+            foreach (var item in group.Items)
+            {
+                timer.Restart();
+                var identity = Launcher.Identify(item);
+                bool isRunning = running.IsRunning(identity);
+                double identifyMs = timer.Elapsed.TotalMilliseconds;
+                string target = Launcher.Resolve(item.Target);
+                timer.Restart();
+                using var icon = ShellApps.IsUrl(target) ? ShellApps.IconForUrl(target, 35) : ShellApps.Icon(target, 35);
+                double iconMs = timer.Elapsed.TotalMilliseconds;
+                string known = identity == null ? "not an app"
+                    : identity.ExePath != null ? $"program {Path.GetFileName(identity.ExePath)}"
+                    : identity.AppId != null && identity.Name == null ? "packaged app" : $"by its name, \"{identity.Name}\"";
+                Console.WriteLine($"  {Launcher.NameOf(item),-28} {(isRunning ? "running" : "-      ")}  {known}; icon {(icon != null ? "ok" : "none")} ({identifyMs:0.0} + {iconMs:0.0} ms)");
+                if (iconFolder != null && icon != null)
+                    icon.Save(Path.Combine(iconFolder, $"launcher-icon-{++number:00}.png"), ImageFormat.Png);
+            }
+        }
+
+        if (launcher.ShowClaude)
+        {
+            using var claude = ShellApps.IconForUrl(ClaudeLinks.NewChat, 35);
+            Console.WriteLine(claude != null ? "Claude app: found" : "Claude app: not installed, so no Claude shortcuts");
+            Console.WriteLine($"  recent sessions the app's records give: {ClaudeLinks.RecentSessions(50).Count}; folders from Claude Code's files: {ClaudeLinks.RecentFolders(50).Count}");
+        }
+
+        return 0;
+    }
+
+    // The apps the Start menu lists, as launcher targets. With some text, only those whose name has it.
+    private static int ListStartApps(string? filter)
+    {
+        var timer = Stopwatch.StartNew();
+        var apps = ShellApps.StartApps();
+        Console.WriteLine($"{apps.Count} apps, read in {timer.ElapsedMilliseconds} ms");
+        foreach (var app in apps)
+        {
+            if (filter == null || app.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+                Console.WriteLine($"  {app.Name}  =>  {app.Target}");
+        }
+
+        return 0;
+    }
+
     private static int ListMonitors()
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);

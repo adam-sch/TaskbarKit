@@ -411,10 +411,11 @@ internal sealed class TrayApp : ApplicationContext
 
     private SettingsForm? _settings;
 
-    private void OpenSettings(bool firstRun = false)
+    private void OpenSettings(bool firstRun = false, string? page = null)
     {
         if (_settings is { IsDisposed: false })
         {
+            _settings.ShowPage(page);
             _settings.Activate();
             return;
         }
@@ -440,6 +441,7 @@ internal sealed class TrayApp : ApplicationContext
         };
 
         _settings = new SettingsForm(_config, host, firstRun);
+        _settings.ShowPage(page);
         _settings.FormClosed += (_, _) => _settings = null;
         _settings.Show();
         _settings.Activate();
@@ -486,6 +488,17 @@ internal sealed class TrayApp : ApplicationContext
         Register(_config.MicMuteHotkeys, ToggleMicMute, isSwap: false);
         if (_hotkeys.Count > before)
             _micHotkeyLabel = _config.MicMuteHotkeys.FirstOrDefault(s => Hotkey.TryParse(s?.Trim() ?? "", out _, out _, out _))?.Trim();
+
+        // A launcher group can have a hotkey that starts all of it.
+        if (_config.Launcher.Enabled)
+        {
+            foreach (var group in _config.Launcher.Groups)
+            {
+                if (!string.IsNullOrWhiteSpace(group.Hotkey))
+                    Register([group.Hotkey], () => StartGroup(group), isSwap: false);
+            }
+        }
+
         return problems.Count == 0 ? null : string.Join(", ", problems);
 
         void Register(List<string> specs, Action action, bool isSwap)
@@ -611,8 +624,86 @@ internal sealed class TrayApp : ApplicationContext
         PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, ToggleMicMute, () => _micHotkeyLabel, OpenMixer, () => RefreshStatus())),
         PanelPart.Clock => new ClockCard(),
         PanelPart.Weather => new WeatherCard(() => _weather.Current),
+        PanelPart.Launcher => new LauncherCard(new LauncherHost
+        {
+            Config = () => _config.Launcher,
+            Edit = EditLauncher,
+            ShowMenu = ShowCardMenu,
+            OpenSettings = () => OpenSettings(page: SettingsForm.LauncherPageTitle),
+            Problem = message => _osd.ShowMessage(Glyphs.Warning, message),
+            TaskbarApps = TaskbarApps,
+        }),
         _ => null,
     };
+
+    // ---- Launcher ---------------------------------------------------------
+
+    // A change made on the launcher itself: saved at once, like one made from the tray menu.
+    private void EditLauncher(Action<LauncherConfig> change)
+    {
+        change(_config.Launcher);
+        _config.Launcher.Tidy();
+        SaveConfig();
+        if (ApplyHotkeys() is { } problem)
+            _osd.ShowMessage(Glyphs.Warning, problem);
+        RefreshStatus();
+    }
+
+    // A menu opened from a card. The card stays while the menu is up, though
+    // the cursor has left it.
+    private void ShowCardMenu(ContextMenuStrip menu, Point at)
+    {
+        var context = SynchronizationContext.Current;
+        _cards.Hold(true);
+        menu.Closed += (_, _) =>
+        {
+            _cards.Hold(false);
+
+            // Not yet: the item that was clicked still has to do its work.
+            if (context != null)
+                context.Post(_ => menu.Dispose(), null);
+        };
+
+        try
+        {
+            // A menu only closes on a click elsewhere when its app is in front.
+            Native.SetForegroundWindow(_hwnd);
+            menu.Show(at);
+        }
+        catch (Exception ex)
+        {
+            _cards.Hold(false);
+            Log.Error("Opening a card's menu", ex);
+        }
+    }
+
+    // The apps on the taskbars now, pinned and running, read afresh: this is
+    // only asked when something is being added to the launcher.
+    private static IReadOnlyList<TaskButton> TaskbarApps()
+    {
+        try
+        {
+            return TaskbarLayout.Scan(TaskbarLayout.FindTaskbars())?.Buttons ?? [];
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Reading the taskbar's apps", ex);
+            return [];
+        }
+    }
+
+    private void StartGroup(LauncherGroupConfig group)
+    {
+        string name = group.Name.Length > 0 ? group.Name : "the group";
+        int starting = Launcher.StartGroup(group, problem => _osd.ShowMessage(Glyphs.Warning, problem));
+        _osd.ShowMessage(Glyphs.Launcher, starting > 0 ? $"Starting {name}: {starting} {(starting == 1 ? "app" : "apps")}" : $"All of {name} is running");
+    }
+
+    private void StartItem(LauncherItemConfig item)
+    {
+        if (Launcher.Start(item) is { } problem)
+            _osd.ShowMessage(Glyphs.Warning, problem);
+    }
 
     private void SwitchOutput(AudioDevice device)
     {
@@ -912,6 +1003,31 @@ internal sealed class TrayApp : ApplicationContext
         };
         mic.Click += (_, _) => ToggleMicMute();
         _menu.Items.Add(mic);
+
+        // The launcher's groups, for when the panel isn't to hand.
+        if (_config.Launcher.Enabled && _config.Launcher.Groups.Count > 0)
+        {
+            var launch = new ToolStripMenuItem("Launch");
+            foreach (var group in _config.Launcher.Groups)
+            {
+                var entry = new ToolStripMenuItem(group.Name.Length > 0 ? group.Name : "Group") { ShortcutKeyDisplayString = group.Hotkey?.Trim() };
+                var all = new ToolStripMenuItem("Start all") { Font = _boldFont, Enabled = group.Items.Count > 0 };
+                all.Click += (_, _) => StartGroup(group);
+                entry.DropDownItems.Add(all);
+                if (group.Items.Count > 0)
+                    entry.DropDownItems.Add(new ToolStripSeparator());
+                foreach (var item in group.Items)
+                {
+                    var one = new ToolStripMenuItem(Launcher.NameOf(item));
+                    one.Click += (_, _) => StartItem(item);
+                    entry.DropDownItems.Add(one);
+                }
+
+                launch.DropDownItems.Add(entry);
+            }
+
+            _menu.Items.Add(launch);
+        }
 
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(BuildDevicePicker(active));
@@ -1279,9 +1395,10 @@ internal sealed class TrayApp : ApplicationContext
 
             // With two devices to swap between, the device's icon is a button that swaps.
             bool canSwap = Switcher.Configured(_config).Count >= 2;
-            _status = new PanelStatus(_micMuted == true, glyph, volume, meters, media, canSwap);
+            _status = new PanelStatus(_micMuted == true, glyph, volume, meters, media, canSwap, _config.Launcher.Enabled);
             _panel.Status = _status with
             {
+                Launcher = _status.Launcher && panel.ShowLauncher,
                 AudioGlyph = panel.ShowVolume ? glyph : null,
                 Volume = panel.ShowVolume ? volume : null,
                 Meters = panel.ShowMeters ? meters : null,

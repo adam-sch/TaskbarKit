@@ -92,8 +92,9 @@ internal enum PanelPart
 /// for a notch away from the user and -1 for a notch towards.
 /// <paramref name="Slide"/> makes the place a slider: it gets how far along
 /// its width the cursor is, from 0 to 1, on a press and while dragging.
+/// <paramref name="Menu"/> answers a right-click, and gets where on screen it was.
 /// </summary>
-internal sealed record CardHit(Rectangle Bounds, Action? Click = null, Action<int>? Wheel = null, Action<double>? Slide = null, bool Round = false);
+internal sealed record CardHit(Rectangle Bounds, Action? Click = null, Action<int>? Wheel = null, Action<double>? Slide = null, bool Round = false, Action<Point>? Menu = null);
 
 /// <summary>A drawn card: its picture and the places on it that answer the mouse.</summary>
 internal sealed class CardImage(Bitmap bitmap, IReadOnlyList<CardHit> hits) : IDisposable
@@ -529,8 +530,8 @@ internal sealed unsafe class CardCanvas : IDisposable
     public void Glyph(string glyph, RectangleF box, Color color) => Glyphs.Draw(G, glyph, box, color);
 
     /// <summary>Marks a place that answers the mouse. <paramref name="round"/> lights it as a circle, for a round button.</summary>
-    public void Hit(Rectangle bounds, Action? click = null, Action<int>? wheel = null, Action<double>? slide = null, bool round = false) =>
-        _hits.Add(new CardHit(bounds, click, wheel, slide, round));
+    public void Hit(Rectangle bounds, Action? click = null, Action<int>? wheel = null, Action<double>? slide = null, bool round = false, Action<Point>? menu = null) =>
+        _hits.Add(new CardHit(bounds, click, wheel, slide, round, menu));
 
     /// <summary>
     /// Hands over the finished card, cut off below <paramref name="height"/>

@@ -36,6 +36,8 @@ internal static class CheatSheet
         var swap = new List<SheetRow>();
         foreach (var combo in Combos(config.SwapHotkeys, ref usesEither))
             swap.Add(new("anywhere", combo));
+        if (config.Panel.Enabled && config.Panel.ShowVolume && Switcher.Configured(config).Count >= 2)
+            swap.Add(new("panel, device icon", [Mouse("Click")]));
         swap.Add(new("tray icon", [Mouse("Left-click")]));
 
         var volume = new List<SheetRow>();
@@ -75,6 +77,25 @@ internal static class CheatSheet
             mixer.Add(new("taskbar", [.. modifiers, Plus, Mouse("Middle-click")]));
         mixer.Add(new("tray icon", [Mouse("Right-click"), Then, new("Volume mixer", TokenKind.Text)]));
 
+        var launcher = new List<SheetRow>();
+        if (config.Launcher.Enabled)
+        {
+            if (config.Panel.Enabled && config.Panel.ShowLauncher && config.Panel.ShowCards)
+            {
+                launcher.Add(new("panel, launcher", [Mouse("Click"), Then, new("groups to start", TokenKind.Text)]));
+                launcher.Add(new("on the launcher", [Mouse("Right-click"), Then, new("change", TokenKind.Text)]));
+            }
+
+            foreach (var group in config.Launcher.Groups)
+            {
+                if (string.IsNullOrWhiteSpace(group.Hotkey))
+                    continue;
+
+                foreach (var combo in Combos([group.Hotkey], ref usesEither))
+                    launcher.Add(new(group.Name.Length > 0 ? $"start {group.Name}" : "start a group", combo));
+            }
+        }
+
         var sections = new List<SheetSection>
         {
             new("Swap output", swap.ToArray()),
@@ -84,6 +105,7 @@ internal static class CheatSheet
             new("Volume mixer", mixer.ToArray()),
             new("Media", media.ToArray()),
             new("Apps", apps.ToArray()),
+            new("Launcher", launcher.ToArray()),
         };
         sections.RemoveAll(section => section.Rows.Length == 0);
 
@@ -95,7 +117,7 @@ internal static class CheatSheet
         if (string.Equals((config.Mixer ?? "classic").Trim(), "classic", StringComparison.OrdinalIgnoreCase))
             notes.Add("Mixer: the same action closes it");
         if (config.Panel.Enabled && config.Panel.ShowCards)
-            notes.Add("Rest on a panel item for its card");
+            notes.Add("Rest on a panel item, or click it, for its card");
         notes.Add("Shown while Alt is held over empty taskbar");
 
         return new SheetContent(sections.ToArray(), notes.ToArray());

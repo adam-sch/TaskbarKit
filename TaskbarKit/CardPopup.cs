@@ -41,6 +41,7 @@ internal sealed class CardPopup : Form
     // The slider being dragged, as its place on the card, or empty.
     private Rectangle _sliding;
     private volatile bool _dragging;
+    private volatile bool _held;
 
     // A boxed Rectangle, swapped whole, so the mouse watcher's thread can read it.
     private volatile object _screenBounds = Rectangle.Empty;
@@ -69,7 +70,13 @@ internal sealed class CardPopup : Form
     public Card? Current => _card;
 
     /// <summary>True while a slider on the card is being dragged. Read from any thread.</summary>
-    public bool Dragging => _dragging;
+    public bool Dragging => _dragging || _held;
+
+    /// <summary>
+    /// Keeps the card open while something that belongs to it is: a menu
+    /// opened from it, which the cursor has to leave the card to reach.
+    /// </summary>
+    public void Hold(bool on) => _held = on;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -154,6 +161,7 @@ internal sealed class CardPopup : Form
         _wheelRemainder = 0;
         _sliding = Rectangle.Empty;
         _dragging = false;
+        _held = false;
 
         if (Visible)
             Hide();
@@ -475,7 +483,24 @@ internal sealed class CardPopup : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (!_interactive || e.Button != MouseButtons.Left || _image == null)
+        if (!_interactive || _image == null)
+            return;
+
+        // A right-click opens the menu of whatever is under it, if it has one.
+        if (e.Button == MouseButtons.Right)
+        {
+            int under = HitAt(e.Location, hit => hit.Menu != null);
+            if (under >= 0)
+            {
+                var menu = _image.Hits[under].Menu!;
+                var at = PointToScreen(e.Location);
+                Run(() => menu(at));
+            }
+
+            return;
+        }
+
+        if (e.Button != MouseButtons.Left)
             return;
 
         int index = HitAt(e.Location, hit => hit.Click != null || hit.Slide != null);

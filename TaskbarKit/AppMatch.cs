@@ -67,6 +67,23 @@ internal static class AppMatch
         return found;
     }
 
+    /// <summary>Every window the taskbar would show a button for, with the process it belongs to.</summary>
+    public static List<(nint Window, uint Pid)> AppWindows()
+    {
+        var found = new List<(nint, uint)>();
+        EnumWindows((window, _) =>
+        {
+            if (IsTaskbarWindow(window))
+            {
+                GetWindowThreadProcessId(window, out uint pid);
+                found.Add((window, pid));
+            }
+
+            return true;
+        }, 0);
+        return found;
+    }
+
     private const string FileExplorerAppId = "Microsoft.Windows.Explorer";
 
     private static string ClassOf(nint window)
