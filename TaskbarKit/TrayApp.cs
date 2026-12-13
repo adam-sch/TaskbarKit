@@ -416,7 +416,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_settings is { IsDisposed: false })
         {
             _settings.ShowPage(page);
-            _settings.Activate();
+            ToFront(_settings);
             return;
         }
 
@@ -451,7 +451,20 @@ internal sealed class TrayApp : ApplicationContext
         _settings.ShowPage(page);
         _settings.FormClosed += (_, _) => _settings = null;
         _settings.Show();
-        _settings.Activate();
+        ToFront(_settings);
+    }
+
+    // Asked for from a card, the app is not the one in front, and Windows
+    // may not let it take the keyboard: the window would open behind
+    // whatever is. Being topmost for a moment puts it above the rest all
+    // the same.
+    private static void ToFront(Form window)
+    {
+        if (window.WindowState == FormWindowState.Minimized)
+            window.WindowState = FormWindowState.Normal;
+        window.TopMost = true;
+        window.TopMost = false;
+        window.Activate();
     }
 
     // ---- Audio swap -------------------------------------------------------
