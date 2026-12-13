@@ -1,0 +1,304 @@
+using System.Diagnostics;
+
+namespace TaskbarKit;
+
+/// <summary>
+/// Checks of the parts that can be checked without a screen or a click: where
+/// a panel may go on a taskbar, which apps count as running, how the settings
+/// are tidied, and the launcher card's places to click. Run with --self-test.
+/// Nothing is started, changed or saved.
+/// </summary>
+internal static class SelfTest
+{
+    private static int _failed;
+    private static int _passed;
+
+    public static int Run()
+    {
+        _failed = 0;
+        _passed = 0;
+
+        LeftEnd();
+        Targets();
+        Running();
+        Settings();
+        Card();
+
+        Console.WriteLine(_failed == 0 ? $"all {_passed} checks passed" : $"{_failed} of {_passed + _failed} checks FAILED");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static void Check(string what, bool ok, string? got = null)
+    {
+        if (ok)
+        {
+            _passed++;
+            return;
+        }
+
+        _failed++;
+        Console.WriteLine($"FAILED  {what}{(got != null ? $"  (got {got})" : "")}");
+    }
+
+    private static Native.RECT Box(int left, int right) => new() { Left = left, Top = 0, Right = right, Bottom = 40 };
+
+    // ---- The left end of the main taskbar -----------------------------------
+
+    private static void LeftEnd()
+    {
+        var bar = Box(0, 3840);
+        var tray = Box(3600, 3840);
+
+        var span = TaskbarPanel.LeadSpan(bar, [Box(1356, 2484), tray], 1.25f);
+        Check("left end, icons in the middle", span.Left is > 0 and < 40 && span.Right is > 1300 and < 1356, $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [Box(0, 600), tray], 1.25f);
+        Check("left end, icons at the left and few of them: none", span == (0, 0), $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [Box(0, 3000), tray], 1.25f);
+        Check("left end, icons at the left and many of them: none", span == (0, 0), $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [Box(0, 150), Box(1356, 2484), tray], 1.25f);
+        Check("left end, a Widgets button at the edge: after it", span.Left is > 150 and < 200 && span.Right is > 1300 and < 1356, $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [Box(1356, 2484)], 1.25f);
+        Check("left end, no clock seen", span.Left is > 0 and < 40 && span.Right is > 1300 and < 1356, $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [], 1.25f);
+        Check("left end, nothing read: none", span == (0, 0), $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [Box(300, 3500), tray], 1.25f);
+        Check("left end, too little room: none", span == (0, 0), $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [tray], 1.25f);
+        Check("left end, an empty taskbar with a clock: none", span == (0, 0), $"{span}");
+
+        // A monitor to the left of the main one has negative coordinates.
+        span = TaskbarPanel.LeadSpan(Box(-1440, 0), [Box(-851, -588), Box(-56, 0)], 1f);
+        Check("left end, a taskbar left of the main monitor", span.Left is > -1440 and < -1400 && span.Right is > -900 and < -851, $"{span}");
+
+        var free = TaskbarPanel.FreeSpan(bar, [Box(1356, 2484), tray], 1.25f, "auto");
+        Check("a side panel, icons in the middle: the left end", free.Flush == PanelFlush.Left && free.Left < 40, $"{free}");
+
+        free = TaskbarPanel.FreeSpan(bar, [Box(0, 600), tray], 1.25f, "auto");
+        Check("a side panel, icons at the left: beside the clock", free.Flush == PanelFlush.Right && free.Left > 600 && free.Right < 3600, $"{free}");
+
+        Check("parts by name", PanelPartNames.Parse(["launcher", " METERS ", null!, "nonsense", "mic"]) == (PanelParts.Launcher | PanelParts.Meters));
+        Check("no parts", PanelPartNames.Parse(null) == PanelParts.None);
+    }
+
+    // ---- Launcher targets -------------------------------------------------
+
+    private static void Targets()
+    {
+        Check("a claude.ai address becomes the app's", Launcher.TargetFromText(" https://claude.ai/chat/abc-123 ", true) == "claude://claude.ai/chat/abc-123");
+        Check("and stays as it is without the app", Launcher.TargetFromText("https://claude.ai/chat/abc-123", false) == "https://claude.ai/chat/abc-123");
+        Check("another address is left alone", Launcher.TargetFromText("https://example.com/claude.ai/x", true) == "https://example.com/claude.ai/x");
+        Check("quotes come off a pasted path", Launcher.TargetFromText("\"C:\\Program Files\\App\\app.exe\"", true) == "C:\\Program Files\\App\\app.exe");
+
+        Check("a server path is on the network", Launcher.OnNetwork(@"\\server\share\app.exe"));
+        Check("the Windows folder is not", !Launcher.OnNetwork(Environment.GetFolderPath(Environment.SpecialFolder.Windows)));
+        Check("nor is nothing", !Launcher.OnNetwork(""));
+        Check("nor a link", !Launcher.OnNetwork("https://example.com"));
+
+        Check("environment names are filled in", Launcher.Resolve("%WINDIR%\\x.exe").EndsWith("\\x.exe") && !Launcher.Resolve("%WINDIR%\\x.exe").Contains('%'));
+
+        var link = new LauncherItemConfig { Name = "", Target = "https://example.com/a" };
+        Check("a link is not an app", Launcher.Identify(link) == null);
+        Check("a link is named by its end", Launcher.NameOf(link) == "a", Launcher.NameOf(link));
+
+        var bare = Launcher.Identify(new LauncherItemConfig { Target = "charmap.exe" });
+        Check("a bare program name is known by that name", bare is { ExePath: "charmap.exe", AppId: null });
+
+        var timer = Stopwatch.StartNew();
+        var far = new LauncherItemConfig { Name = "", Target = @"\\no-such-host-zz\share\tool.exe" };
+        var farIdentity = Launcher.Identify(far);
+        string farName = Launcher.NameOf(far);
+        Check("a file on a PC that is off is not asked after", timer.ElapsedMilliseconds < 500 && farName == "tool.exe" && farIdentity?.ExePath == far.Target, $"{timer.ElapsedMilliseconds} ms, {farName}");
+
+        var named = new LauncherItemConfig { Name = "  Mine  ", Target = "C:\\x.exe" };
+        Check("an item's own name comes first", Launcher.NameOf(named) == "Mine");
+
+        var empty = new LauncherItemConfig { Target = "" };
+        Check("nothing to start says so", Launcher.Identify(empty) == null);
+    }
+
+    // ---- Which apps are running --------------------------------------------
+
+    private static void Running()
+    {
+        string? self = Environment.ProcessPath;
+        if (self == null)
+        {
+            Check("this program's own path", false);
+            return;
+        }
+
+        var timer = Stopwatch.StartNew();
+        var running = RunningApps.Snapshot();
+        Check("reading what is running is quick", timer.ElapsedMilliseconds < 250, $"{timer.ElapsedMilliseconds} ms");
+
+        Check("this program is running", running.IsRunning(new LaunchIdentity(self, null, null)));
+        Check("by its bare name too", running.IsRunning(new LaunchIdentity(Path.GetFileName(self), null, null)));
+        Check("a program that isn't there is not", !running.IsRunning(new LaunchIdentity(Path.Combine(Path.GetDirectoryName(self)!, "no-such-program-zz.exe"), null, null)));
+        Check("the same name in another folder is not", !running.IsRunning(new LaunchIdentity(Path.Combine(Path.GetTempPath(), "elsewhere-zz", Path.GetFileName(self)), null, null)));
+
+        // An app that updates itself runs from a folder below the one its
+        // Start menu entry names.
+        string? above = Path.GetDirectoryName(Path.GetDirectoryName(self));
+        if (above is { Length: > 3 })
+            Check("the same program in a folder below counts", running.IsRunning(new LaunchIdentity(Path.Combine(above, Path.GetFileName(self)), null, null)));
+
+        Check("nothing is not running", !running.IsRunning(null));
+        Check("an app ID nobody has is not running", !running.IsRunning(new LaunchIdentity(null, "No.Such.App_zz!App", null)));
+        Check("and has no windows", running.WindowsOf(new LaunchIdentity(null, "No.Such.App_zz!App", null)).Count == 0);
+        Check("this program has no window to close", running.WindowsOf(new LaunchIdentity(self, null, null)).Count == 0);
+    }
+
+    // ---- Settings ----------------------------------------------------------
+
+    private static void Settings()
+    {
+        var launcher = new LauncherConfig
+        {
+            Groups =
+            [
+                null!,
+                new LauncherGroupConfig { Name = null!, Items = null! },
+                new LauncherGroupConfig
+                {
+                    Name = "A",
+                    Hotkey = "Ctrl+Alt+F9",
+                    Items = [null!, new LauncherItemConfig { Name = null!, Target = null! }, new LauncherItemConfig { Name = null!, Target = "  " }, new LauncherItemConfig { Name = null!, Target = "C:\\x.exe" }],
+                },
+            ],
+        };
+        launcher.Tidy();
+        Check("tidying drops what is empty", launcher.Groups.Count == 2 && launcher.Groups[0].Items.Count == 0 && launcher.Groups[1].Items.Count == 1 && launcher.Groups[1].Items[0].Name == "");
+
+        var config = new AppConfig { Launcher = launcher };
+        var copy = ConfigStore.Clone(config);
+        Check("the launcher survives a round trip", ConfigStore.Text(copy.Launcher) == ConfigStore.Text(config.Launcher) && copy.Launcher.Groups[1].Hotkey == "Ctrl+Alt+F9");
+
+        copy.Launcher.Groups[1].Items.Add(new LauncherItemConfig { Name = "B", Target = "C:\\y.exe" });
+        Check("and a change shows", ConfigStore.Text(copy.Launcher) != ConfigStore.Text(config.Launcher));
+
+        var sheet = CheatSheet.Build(config);
+        var section = sheet.Sections.FirstOrDefault(s => s.Title == "Launcher");
+        Check("a group's hotkey is on the cheat sheet", section != null && section.Rows.Any(row => row.Where == "start A"));
+
+        config.Launcher.Enabled = false;
+        Check("and not with the launcher off", CheatSheet.Build(config).Sections.All(s => s.Title != "Launcher"));
+
+        var defaults = new AppConfig();
+        Check("defaults: launcher on, with no groups", defaults.Launcher.Enabled && defaults.Launcher.Groups.Count == 0);
+        Check("defaults: the launcher and the meter at the left end", PanelPartNames.Parse(defaults.Panel.LeftParts) == (PanelParts.Launcher | PanelParts.Meters));
+        Check("defaults: no network speed on the panel", !defaults.Panel.ShowNetwork);
+    }
+
+    // ---- The launcher's card -------------------------------------------------
+
+    private static void Card()
+    {
+        // Enough groups that the card can't fit any screen.
+        var launcher = new LauncherConfig { ShowClaude = false };
+        for (int g = 0; g < 60; g++)
+        {
+            var group = new LauncherGroupConfig { Name = $"Group {g}" };
+            for (int i = 0; i < g % 9; i++)
+                group.Items.Add(new LauncherItemConfig { Name = $"Item {g}.{i}", Target = $"C:\\no-such-folder-zz\\{g}-{i}.exe" });
+            launcher.Groups.Add(group);
+        }
+
+        var card = new LauncherCard(new LauncherHost
+        {
+            Config = () => launcher,
+            Edit = _ => { },
+            ShowMenu = (_, _) => { },
+            OpenSettings = () => { },
+            Problem = _ => { },
+            TaskbarApps = () => [],
+        });
+
+        try
+        {
+            int room = Screen.FromPoint(Cursor.Position).WorkingArea.Height;
+            using var top = card.Render(1f);
+            card.Settle(10000);
+
+            Check("a card too tall for the screen is cut to it", top.Bitmap.Height <= room && top.Bitmap.Height > room / 2, $"{top.Bitmap.Height} of {room}");
+            Check("its first place is the wheel's, over all of it", top.Hits.Count > 0 && top.Hits[0].Wheel != null && top.Hits[0].Bounds.Height == top.Bitmap.Height);
+            Check("only that place has a wheel", top.Hits.Count(hit => hit.Wheel != null) == 1);
+            Check("every place is inside the picture", top.Hits.All(hit => hit.Bounds.Top >= 0 && hit.Bounds.Bottom <= top.Bitmap.Height && hit.Bounds.Height > 0));
+
+            // Three turns of the wheel towards the user move it down.
+            top.Hits[0].Wheel!(-3);
+            using var moved = card.Render(1f);
+            Check("the wheel moves it", moved.Bitmap.Height == top.Bitmap.Height && !SamePlaces(top, moved));
+            Check("and every place is still inside", moved.Hits.All(hit => hit.Bounds.Top >= 0 && hit.Bounds.Bottom <= moved.Bitmap.Height && hit.Bounds.Height > 0));
+
+            // Turned back by more than it was moved, it stops at the top.
+            moved.Hits[0].Wheel!(50);
+            using var back = card.Render(1f);
+            Check("it stops at the top", SamePlaces(top, back));
+
+            // And at the bottom, where the last thing is the pair of buttons.
+            back.Hits[0].Wheel!(-100000);
+            using var end = card.Render(1f);
+            var last = end.Hits[^1].Bounds;
+            Check("it stops at the bottom", last.Bottom <= end.Bitmap.Height && last.Bottom > end.Bitmap.Height - 40, $"{last}");
+        }
+        finally
+        {
+            card.Closed();
+        }
+
+        // A short card is left whole and has no wheel.
+        var small = new LauncherConfig { ShowClaude = false };
+        small.Groups.Add(new LauncherGroupConfig { Name = "One", Items = [new LauncherItemConfig { Name = "x", Target = "C:\\no-such-folder-zz\\x.exe" }] });
+        var little = new LauncherCard(new LauncherHost
+        {
+            Config = () => small,
+            Edit = _ => { },
+            ShowMenu = (_, _) => { },
+            OpenSettings = () => { },
+            Problem = _ => { },
+            TaskbarApps = () => [],
+        });
+
+        try
+        {
+            using var image = little.Render(1f);
+            little.Settle(5000);
+            Check("a short card has no wheel", image.Hits.All(hit => hit.Wheel == null));
+
+            // Item, Start all, Add, the group's name (a menu), New group, Edit.
+            Check("a short card's places", image.Hits.Count(hit => hit.Click != null) == 5 && image.Hits.Count(hit => hit.Menu != null) == 2, $"{image.Hits.Count(hit => hit.Click != null)} to click, {image.Hits.Count(hit => hit.Menu != null)} with a menu");
+        }
+        finally
+        {
+            little.Closed();
+        }
+
+        // Four in a group fill its one row, and adding moves up beside the name.
+        var full = new LauncherSection("Full", null, Enumerable.Range(0, 4).Select(i => new LauncherCell($"Item {i}", $"C:\\{i}.exe", false, null)).ToList());
+        var three = new LauncherSection("Three", null, Enumerable.Range(0, 3).Select(i => new LauncherCell($"Item {i}", $"C:\\{i}.exe", false, null)).ToList());
+        using var fullCard = LauncherCard.Draw([full], null, 1f);
+        using var threeCard = LauncherCard.Draw([three], null, 1f);
+        Check("a full row doesn't make a row for adding", fullCard.Bitmap.Height == threeCard.Bitmap.Height, $"{fullCard.Bitmap.Height} against {threeCard.Bitmap.Height}");
+    }
+
+    private static bool SamePlaces(CardImage a, CardImage b)
+    {
+        if (a.Hits.Count != b.Hits.Count)
+            return false;
+
+        for (int i = 0; i < a.Hits.Count; i++)
+        {
+            if (a.Hits[i].Bounds != b.Hits[i].Bounds)
+                return false;
+        }
+
+        return true;
+    }
+}

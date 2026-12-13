@@ -1017,7 +1017,7 @@ internal sealed class TrayApp : ApplicationContext
             var launch = new ToolStripMenuItem("Launch");
             foreach (var group in _config.Launcher.Groups)
             {
-                var entry = new ToolStripMenuItem(group.Name.Length > 0 ? group.Name : "Group") { ShortcutKeyDisplayString = group.Hotkey?.Trim() };
+                var entry = new ToolStripMenuItem(group.Name.Length > 0 ? Launcher.MenuText(group.Name) : "Group") { ShortcutKeyDisplayString = group.Hotkey?.Trim() };
                 var all = new ToolStripMenuItem("Start all") { Font = _boldFont, Enabled = group.Items.Count > 0 };
                 all.Click += (_, _) => StartGroup(group);
                 entry.DropDownItems.Add(all);
@@ -1025,7 +1025,7 @@ internal sealed class TrayApp : ApplicationContext
                     entry.DropDownItems.Add(new ToolStripSeparator());
                 foreach (var item in group.Items)
                 {
-                    var one = new ToolStripMenuItem(Launcher.NameOf(item));
+                    var one = new ToolStripMenuItem(Launcher.MenuText(Launcher.NameOf(item)));
                     one.Click += (_, _) => StartItem(item);
                     entry.DropDownItems.Add(one);
                 }

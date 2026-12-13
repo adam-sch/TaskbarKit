@@ -88,6 +88,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `ShellApps.cs` | What the Windows shell knows of a launcher target: the Start menu's apps, an icon, a name, and the program or app ID a running copy is known by |
 | `ProcessSampler.cs` | Per-core load and the heaviest apps, for the System card |
 | `CardPreviews.cs` | Draws and times every card from made-up contents |
+| `SelfTest.cs` | Checks of what needs no screen or click: where a panel may go, which apps count as running, the settings, the launcher card's places to click |
 | `SettingsForm.cs` | The settings window and its hotkey recorder; opens by itself on a first run (no config.json yet) |
 | `TaskbarLayout.cs` | Works out which parts of the taskbar are empty, and which app button is where |
 | `AppMatch.cs` | Finds a taskbar button's windows and audio sessions |
@@ -134,6 +135,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--dump-icons <dir>` | Writes the tray icons as images |
 | `--taskbar-scan` | Prints what the app sees on the taskbars, and for each one how long reading it takes and where a panel would go on it |
 | `--monitors` | Lists the monitors by the names `config.json` uses, and what each one has: a Windows taskbar and its panel, a bar and its parts, or nothing |
+| `--self-test` | Runs the checks in `SelfTest.cs` and prints the ones that fail. Starts, changes and saves nothing. Run it after changing the launcher, the panel's placing or the settings classes |
 | `--dump-launcher <dir> [scale] [notches]` | Draws the launcher's card as it would open now, with the real icons and running marks, to `launcher-preview.png`. The picture names this PC's apps. With notches, a card too tall for the screen is moved down by that many turns of the wheel first |
 | `--launcher [dir]` | Lists the launcher's groups and, for each item, how a running copy would be known, whether one is running, and how long that and its icon took. With a folder, writes every icon there |
 | `--start-apps [text]` | Lists the Start menu's apps as launcher targets; with some text, those whose name has it |

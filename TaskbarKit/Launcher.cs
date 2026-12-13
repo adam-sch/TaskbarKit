@@ -186,6 +186,9 @@ internal static class Launcher
         return windows.Count;
     }
 
+    /// <summary>A name as a menu shows it: a menu takes "&amp;" for the mark of a shortcut letter and leaves it out.</summary>
+    public static string MenuText(string name) => name.Replace("&", "&&");
+
     /// <summary>The name to show for an item: its own, or else the shell's, or else the end of its target.</summary>
     public static string NameOf(LauncherItemConfig item)
     {

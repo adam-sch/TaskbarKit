@@ -66,6 +66,9 @@ internal static class Cli
                 case "--launcher":
                     return ListLauncher(args.Length > 1 ? args[1] : null);
 
+                case "--self-test":
+                    return SelfTest.Run();
+
                 case "--dump-launcher":
                     return DumpLauncher(args.Length > 1 ? args[1] : AppContext.BaseDirectory,
                         args.Length > 2 && float.TryParse(args[2], System.Globalization.CultureInfo.InvariantCulture, out float launcherScale) ? launcherScale : 1.25f,
@@ -312,6 +315,11 @@ internal static class Cli
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "launcher-preview.png");
         image.Bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+
+        // The places that answer the mouse, in the order they were drawn, for a test to aim at.
+        File.WriteAllLines(Path.Combine(directory, "launcher-places.txt"), image.Hits.Select(hit =>
+            $"{hit.Bounds.X},{hit.Bounds.Y},{hit.Bounds.Width},{hit.Bounds.Height}"
+            + $"{(hit.Click != null ? " click" : "")}{(hit.Menu != null ? " menu" : "")}{(hit.Wheel != null ? " wheel" : "")}"));
         card.Closed();
         Console.WriteLine($"{path}  {image.Bitmap.Width} x {image.Bitmap.Height} px, {image.Hits.Count} places to click; read in {readMs:0} ms, drawn in {drawMs:0.0} ms");
         return 0;

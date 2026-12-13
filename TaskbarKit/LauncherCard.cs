@@ -717,7 +717,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             var move = new ToolStripMenuItem("Move to");
             foreach (var other in others)
             {
-                move.DropDownItems.Add(Item(other.Name.Length > 0 ? other.Name : "Group", () => Change(_ =>
+                move.DropDownItems.Add(Item(other.Name.Length > 0 ? Launcher.MenuText(other.Name) : "Group", () => Change(_ =>
                 {
                     group.Items.Remove(item);
                     other.Items.Add(item);
@@ -757,7 +757,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         menu.Items.Add(Item("Move up", () => Change(_ => Move(groups, index, -1)), index > 0));
         menu.Items.Add(Item("Move down", () => Change(_ => Move(groups, index, 1)), index >= 0 && index < groups.Count - 1));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item(group.Items.Count > 0 ? $"Delete the group and its {group.Items.Count}" : "Delete the group", () => Change(_ => groups.Remove(group))));
+        menu.Items.Add(Item(group.Items.Count > 1 ? $"Delete the group and its {group.Items.Count} items" : group.Items.Count == 1 ? "Delete the group and its item" : "Delete the group", () => Change(_ => groups.Remove(group))));
         _host.ShowMenu(menu, at);
     }
 
@@ -778,7 +778,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             if (button.DisplayName.Length == 0 || !seen.Add(button.AppId))
                 continue;
 
-            taskbar.DropDownItems.Add(Item(button.DisplayName, () =>
+            taskbar.DropDownItems.Add(Item(Launcher.MenuText(button.DisplayName), () =>
             {
                 if (Launcher.TargetOf(button) is { } target)
                     Add(group, button.DisplayName, target);
