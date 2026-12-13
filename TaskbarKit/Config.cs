@@ -233,6 +233,9 @@ internal static class ConfigStore
     public static bool CreatedFresh { get; private set; }
 
     /// <summary>A separate copy, for the settings window to change until Save.</summary>
+    /// <summary>A part of the settings as the file would hold it, to tell whether two are the same.</summary>
+    public static string Text<T>(T part) => JsonSerializer.Serialize(part, Options);
+
     public static AppConfig Clone(AppConfig config) =>
         JsonSerializer.Deserialize<AppConfig>(JsonSerializer.Serialize(config, Options), Options) ?? new AppConfig();
 

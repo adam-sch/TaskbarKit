@@ -111,6 +111,7 @@ internal sealed unsafe class MouseHook : IDisposable
     private long _keyboardWantedAt;
     private bool _middleDownSwallowed;
     private bool _leftDownSwallowed;
+    private long _leftDownAt;
     private long _middleDownAt;
     private long _altDownAt;
     private bool _cheatSheetShown;
@@ -317,7 +318,9 @@ internal sealed unsafe class MouseHook : IDisposable
         bool middleClick = _middleClickEnabled;
         bool cheatSheet = _cheatSheetEnabled;
         bool taskbarWanted = _wheelEnabled || middleClick || cheatSheet || _closeEnabled || _mixerModifiers.Length > 0;
-        bool needsLayout = middleClick || cheatSheet || _closeEnabled || (_wheelEnabled && _appVolumeEnabled);
+        // A click on a panel is only taken where the taskbar under it is known to be empty.
+        bool needsLayout = middleClick || cheatSheet || _closeEnabled || (_wheelEnabled && _appVolumeEnabled)
+            || _cardsEnabled || PanelClickMessage != 0;
 
         // The rectangle test is the cheap one and fails nearly always. The
         // window test after it keeps the hooks out while a full-screen app
@@ -338,6 +341,8 @@ internal sealed unsafe class MouseHook : IDisposable
         // armed until it arrives, but not forever if it never does.
         if (_middleDownSwallowed && now - _middleDownAt > MiddleButtonTimeoutMs)
             _middleDownSwallowed = false;
+        if (_leftDownSwallowed && now - _leftDownAt > MiddleButtonTimeoutMs)
+            _leftDownSwallowed = false;
 
         if (now - _fullScreenCheckedAt >= FullScreenCheckMs)
         {
@@ -378,7 +383,7 @@ internal sealed unsafe class MouseHook : IDisposable
                 _layout.RequestScan(_layoutTaskbar);
             }
         }
-        else if (_hook != 0 && !_middleDownSwallowed && now - _lastWantedAt > DisarmDelayMs)
+        else if (_hook != 0 && !_middleDownSwallowed && !_leftDownSwallowed && now - _lastWantedAt > DisarmDelayMs)
         {
             Disarm();
         }
@@ -724,6 +729,9 @@ internal sealed unsafe class MouseHook : IDisposable
             Native.UnhookWindowsHookEx(_hook);
             _hook = 0;
         }
+
+        // With the hook out, a release that was waited for goes by unseen.
+        _leftDownSwallowed = false;
     }
 
     // The anywhere key counts while it is held, except with a full-screen app
@@ -853,8 +861,11 @@ internal sealed unsafe class MouseHook : IDisposable
                     // the mouse through, so the click would otherwise land on
                     // the empty taskbar under them, which has no use for it.
                     // A button on the panel is pressed; any other part opens
-                    // its card at once, without the wait.
-                    if (Keyboard.HeldModifiers() == 0 && PanelPartAt(data->pt) is { IsNone: false } spot)
+                    // its card at once, without the wait. Only where the
+                    // taskbar is known to be empty there: a panel can lie over
+                    // an app's button, on a crowded taskbar or for a moment
+                    // after a window opens, and that click is the button's.
+                    if (Keyboard.HeldModifiers() == 0 && PanelPartAt(data->pt) is { IsNone: false } spot && IsEmptyAt(data->pt))
                     {
                         if (spot.Part == PanelPart.Swap)
                         {
@@ -872,6 +883,7 @@ internal sealed unsafe class MouseHook : IDisposable
                         }
 
                         _leftDownSwallowed = true;
+                        _leftDownAt = Environment.TickCount64;
                         return 1;
                     }
                     break;

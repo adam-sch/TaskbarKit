@@ -109,6 +109,14 @@ internal static class Launcher
     }
 
     /// <summary>
+    /// Starts one item on a thread of its own, so that a target that is slow
+    /// to answer (a file on a PC that is off takes seconds) holds nothing up.
+    /// <paramref name="failed"/> is called on the caller's thread if it wouldn't start.
+    /// </summary>
+    public static void StartLater(LauncherItemConfig item, Action<string>? failed = null) =>
+        StartEach([item], failed);
+
+    /// <summary>
     /// Starts every item of a group that isn't running already, one after the
     /// other with a short gap, on a thread of its own. Returns how many are
     /// being started. <paramref name="failed"/> is called on the caller's
@@ -124,8 +132,14 @@ internal static class Launcher
                 wanted.Add(item);
         }
 
+        StartEach(wanted, failed);
+        return wanted.Count;
+    }
+
+    private static void StartEach(List<LauncherItemConfig> wanted, Action<string>? failed)
+    {
         if (wanted.Count == 0)
-            return 0;
+            return;
 
         var context = SynchronizationContext.Current;
         var thread = new Thread(() =>
@@ -149,7 +163,6 @@ internal static class Launcher
         // The shell wants a single-threaded apartment for some of what it starts.
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        return wanted.Count;
     }
 
     /// <summary>
@@ -179,13 +192,44 @@ internal static class Launcher
         if (!string.IsNullOrWhiteSpace(item.Name))
             return item.Name.Trim();
 
+        // Only an item typed into the file by hand has no name. The shell's
+        // name for it is kept, since this is asked at every drawing of the card.
         string target = Resolve(item.Target);
-        if (!ShellApps.IsUrl(target) && ShellApps.NameOf(target) is { Length: > 0 } name)
-            return name;
+        if (ShellNames.TryGetValue(target, out string? known))
+            return known;
 
-        string tail = target.TrimEnd('\\', '/');
-        int cut = tail.LastIndexOfAny(['\\', '/']);
-        return cut >= 0 && cut < tail.Length - 1 ? tail[(cut + 1)..] : tail;
+        // A file on another PC is not asked after: one that is off takes
+        // seconds to say so.
+        string? name = ShellApps.IsUrl(target) || OnNetwork(target) ? null : ShellApps.NameOf(target);
+        if (string.IsNullOrEmpty(name))
+        {
+            string tail = target.TrimEnd('\\', '/');
+            int cut = tail.LastIndexOfAny(['\\', '/']);
+            name = cut >= 0 && cut < tail.Length - 1 ? tail[(cut + 1)..] : tail;
+        }
+
+        if (ShellNames.Count < 500)
+            ShellNames[target] = name;
+        return name;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ShellNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a target is a file on another PC: a \\server path, or a drive letter mapped to one.</summary>
+    public static bool OnNetwork(string target)
+    {
+        if (target.StartsWith(@"\\", StringComparison.Ordinal))
+            return true;
+
+        try
+        {
+            return target.Length > 2 && target[1] == ':' && char.IsAsciiLetter(target[0])
+                && new DriveInfo(target[..2]).DriveType == DriveType.Network;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -198,19 +242,30 @@ internal static class Launcher
         if (target.Length == 0 || ShellApps.IsUrl(target))
             return null;
 
+        // A program named without its folder is found on the search path
+        // when it starts; any program of that name is taken for it.
+        if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && target.IndexOfAny(['\\', '/', ':']) < 0)
+            return new LaunchIdentity(target, null, null);
+
+        // A file on another PC is taken for what it is called, not asked
+        // after: one that is off takes seconds to say so.
+        if (OnNetwork(target))
+            return target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? new LaunchIdentity(target, null, null) : null;
+
         var (exe, appId) = ShellApps.Identify(target);
 
         // Apps that update themselves are started through a small updater,
         // which is gone again a moment later. Their own name is all there is
         // to know them by.
-        if (exe != null && Path.GetFileName(exe).Equals("Update.exe", StringComparison.OrdinalIgnoreCase))
+        bool updater = exe != null && Path.GetFileName(exe).Equals("Update.exe", StringComparison.OrdinalIgnoreCase);
+        if (updater)
             exe = null;
 
-        if (exe == null && appId == null)
+        if (exe == null && appId == null && !updater)
             return null;
 
-        string? name = target.StartsWith(ShellApps.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase) ? ShellApps.NameOf(target) : null;
-        return new LaunchIdentity(exe, appId, name);
+        string? name = updater || target.StartsWith(ShellApps.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase) ? ShellApps.NameOf(target) : null;
+        return exe == null && appId == null && name == null ? null : new LaunchIdentity(exe, appId, name);
     }
 
     /// <summary>
@@ -255,6 +310,10 @@ internal sealed class RunningApps
     private readonly Dictionary<string, List<uint>> _byProgram = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(nint Window, uint Pid)> _windows;
 
+    // The app each window says it belongs to, asked for once and only when
+    // something is looked for by its app ID.
+    private string?[]? _windowAppIds;
+
     private RunningApps(List<(nint Window, uint Pid)> windows) => _windows = windows;
 
     public static RunningApps Snapshot()
@@ -292,9 +351,9 @@ internal sealed class RunningApps
         if (identity.ExePath != null && ProcessesOf(identity.ExePath).Any())
             return true;
 
-        foreach (var (_, pid) in _windows)
+        for (int i = 0; i < _windows.Count; i++)
         {
-            if (Matches(AppMatch.Describe(pid), identity))
+            if (Matches(i, identity))
                 return true;
         }
 
@@ -316,10 +375,10 @@ internal sealed class RunningApps
                 pids.Add(pid);
         }
 
-        foreach (var (window, pid) in _windows)
+        for (int i = 0; i < _windows.Count; i++)
         {
-            if (pids?.Contains(pid) == true || Matches(AppMatch.Describe(pid), identity))
-                found.Add(window);
+            if (pids?.Contains(_windows[i].Pid) == true || Matches(i, identity))
+                found.Add(_windows[i].Window);
         }
 
         return found;
@@ -342,16 +401,32 @@ internal sealed class RunningApps
 
             // A process that can't be opened (it runs as administrator) is
             // taken at its name.
+            // An app that updates itself keeps each version in a folder of
+            // its own, below the one its Start menu entry names: the same
+            // program anywhere under that folder is the app.
             string? path = AppMatch.Describe(pid).ExePath;
-            if (path == null || string.Equals(path, exePath, StringComparison.OrdinalIgnoreCase))
+            if (path == null || !Path.IsPathFullyQualified(exePath)
+                || string.Equals(path, exePath, StringComparison.OrdinalIgnoreCase)
+                || (Path.GetDirectoryName(exePath) is { Length: > 3 } folder
+                    && path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)))
                 yield return pid;
         }
     }
 
-    private static bool Matches(ProcessInfo info, LaunchIdentity identity)
+    private bool Matches(int index, LaunchIdentity identity)
     {
-        if (identity.AppId != null && string.Equals(info.PackagedAppId, identity.AppId, StringComparison.OrdinalIgnoreCase))
-            return true;
+        var info = AppMatch.Describe(_windows[index].Pid);
+        if (identity.AppId != null)
+        {
+            if (string.Equals(info.PackagedAppId, identity.AppId, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // A Store app's window belongs to a host process that every such
+            // app shares; the window itself says which app it is.
+            _windowAppIds ??= _windows.Select(entry => AppMatch.WindowAppId(entry.Window)).ToArray();
+            if (string.Equals(_windowAppIds[index], identity.AppId, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
 
         // With no program to go by, the name the app gives itself has to do.
         return identity.ExePath == null && identity.Name is { Length: >= 3 } name

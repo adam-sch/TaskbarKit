@@ -377,6 +377,12 @@ internal sealed class TaskbarPanel : IDisposable
     private readonly Slot _lead = new() { Surface = LeadSurface, Lead = true };
     private bool _leadDue = true;
     private long _leadRescanAt;
+    private long _leadRescanMs = LeadRescanMs;
+
+    // Whether the main taskbar's buttons are worth reading: there is something
+    // to put at its left end, and the taskbar is showing.
+    private bool _leadScan;
+    private bool _leadHasContent;
     private bool _watchTried;
     private List<Slot> _sides = new();
     private ShellWatch? _shellWatch;
@@ -690,6 +696,13 @@ internal sealed class TaskbarPanel : IDisposable
         if (!ReferenceEquals(_hotspots, _main.Hotspots))
             _hotspots = _main.Hotspots;
 
+        // Under a full-screen app, or with nothing to show at the left end,
+        // the main taskbar is not read at all. It is read as soon as that changes.
+        bool leadScan = _leadParts != PanelParts.None && taskbar != 0 && _leadHasContent && (_main.Visible || _lead.Visible);
+        if (leadScan && !_leadScan)
+            ButtonsMayHaveMoved();
+        _leadScan = leadScan;
+
         if (sidesDue)
         {
             _sidesTickedAt = now;
@@ -705,6 +718,7 @@ internal sealed class TaskbarPanel : IDisposable
         _leadDue = false;
         bool was = _lead.Visible;
         var before = _lead.Hotspots;
+        _leadHasContent = _leadParts != PanelParts.None && taskbar != 0 && !ContentFor(_lead, DateTime.Now).IsEmpty;
         TickSlot(_lead, _leadParts != PanelParts.None ? taskbar : 0);
 
         // The main panel takes these parts back, or gives them up.
@@ -721,7 +735,7 @@ internal sealed class TaskbarPanel : IDisposable
     /// </summary>
     private void UpdateWatch(long now)
     {
-        bool wanted = _enabled && (_sides.Count > 0 || (_leadParts != PanelParts.None && _main.Taskbar != 0));
+        bool wanted = _enabled && (_sides.Count > 0 || _leadScan);
         if (!wanted)
         {
             if (_shellWatch != null)
@@ -1028,11 +1042,13 @@ internal sealed class TaskbarPanel : IDisposable
         if (!_rooms.TryGetValue(taskbar, out var occupied))
         {
             // Not read yet, or it couldn't be read: a taskbar gives nothing
-            // away while Start is open on it. Asked for again, now and then.
+            // away while Start is open on it. Asked for again, now and then,
+            // and less and less often while it keeps failing.
             long now = Environment.TickCount64;
             if (now >= _leadRescanAt && (_scanDueAt == 0 || _scanIsRoutine))
             {
-                _leadRescanAt = now + LeadRescanMs;
+                _leadRescanAt = now + _leadRescanMs;
+                _leadRescanMs = Math.Min(_leadRescanMs * 2, 60000);
                 if (!MouseHook.IsFullScreenAppInFront())
                     ButtonsMayHaveMoved();
             }
@@ -1040,6 +1056,7 @@ internal sealed class TaskbarPanel : IDisposable
             return false;
         }
 
+        _leadRescanMs = LeadRescanMs;
         float dpiScale = Native.GetDpiForWindow(taskbar) / 96f;
         if (!ReferenceEquals(occupied, slot.SpanFrom) || !SameRect(bar, slot.SpanBar))
         {
@@ -1190,12 +1207,18 @@ internal sealed class TaskbarPanel : IDisposable
     /// is none worth having. With the icons in the middle it runs from the
     /// edge to Start, or from the Widgets button to Start where that button
     /// is shown: the first good gap that begins in the taskbar's left quarter.
+    /// The stretch after the last button, which runs up to the clock, is never
+    /// it, even when it begins there, as it does with the icons at the left
+    /// and few of them: a panel there would move with every window that opens.
     /// </summary>
     internal static (int Left, int Right) LeadSpan(Native.RECT bar, Native.RECT[] occupied, float dpiScale)
     {
         int width = bar.Right - bar.Left;
-        foreach (var gap in Gaps(bar, occupied, dpiScale, out _))
+        var gaps = Gaps(bar, occupied, dpiScale, out bool hasTray);
+        int count = gaps.Count - (hasTray ? 2 : 1);
+        for (int i = 0; i < count; i++)
         {
+            var gap = gaps[i];
             if (gap.Left > bar.Left + width / 4)
                 break;
             if (gap.Right - gap.Left >= width / 8)
@@ -1467,7 +1490,7 @@ internal sealed class TaskbarPanel : IDisposable
             _scanIsRoutine = true;
         }
 
-        bool lead = _leadParts != PanelParts.None && _main.Taskbar != 0;
+        bool lead = _leadScan && _main.Taskbar != 0;
         var taskbars = new nint[_sides.Count + (lead ? 1 : 0)];
         for (int i = 0; i < _sides.Count; i++)
             taskbars[i] = _sides[i].Home;

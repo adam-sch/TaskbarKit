@@ -158,6 +158,8 @@ A group is a name, an optional hotkey that starts all of it, and a list of items
 
 A `claude.ai` address added as a link is turned into one the Claude app answers to, so a chat or a project opens in the app. The Code sessions on the launcher are read from the records the Claude app keeps on this PC; that list has no published format, so it may come up empty after a Claude update, and the fixed shortcuts stay.
 
+A launcher taller than the screen shows six icons across in place of four, and past that the wheel moves it.
+
 The launcher's button needs the cards turned on (`panel.showCards`). With cards off, the groups are still in the tray menu and on their hotkeys.
 
 ## Command line
@@ -172,8 +174,7 @@ The launcher's button needs the cards turned on (`panel.showCards`). With cards 
 
 ## Known limits
 
-- The launcher has no scrolling. With many groups it grows wider, up to eight icons across, and past that its bottom can run off a small screen.
-- An app that is running only in another signed-in Windows account, or as administrator in a way that hides its path, may be judged wrongly by **Start all**.
+- **Start all** knows an app running as administrator only by its program's name, and doesn't see an app that keeps no window and was started through a shortcut it can't read.
 - Scrolling and middle-clicking on the taskbar don't work while an app running as administrator has focus.
 - The clock and weather panel only supports a taskbar at the top or bottom of the screen.
 - Windows has one icon alignment for all its taskbars, so the icons can't be in the middle on one monitor and at the left on another.

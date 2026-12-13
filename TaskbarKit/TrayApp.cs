@@ -420,11 +420,18 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
+        string launcherAtOpen = ConfigStore.Text(_config.Launcher);
         var host = new SettingsHost
         {
             ActiveOutputs = () => _audio.GetActiveOutputs(),
             Save = config =>
             {
+                // The launcher can be changed on its own card while this
+                // window is open. Where the window left it alone, what the
+                // card did stands.
+                if (ConfigStore.Text(config.Launcher) == launcherAtOpen)
+                    config.Launcher = _config.Launcher;
+
                 Volatile.Write(ref _ignoreConfigEventsUntil, Environment.TickCount64 + 1500);
                 ConfigStore.Save(config);
                 ApplyConfig(config, "Settings saved");
@@ -629,6 +636,7 @@ internal sealed class TrayApp : ApplicationContext
             Config = () => _config.Launcher,
             Edit = EditLauncher,
             ShowMenu = ShowCardMenu,
+            Hold = on => _cards.Hold(on),
             OpenSettings = () => OpenSettings(page: SettingsForm.LauncherPageTitle),
             Problem = message => _osd.ShowMessage(Glyphs.Warning, message),
             TaskbarApps = TaskbarApps,
@@ -701,8 +709,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void StartItem(LauncherItemConfig item)
     {
-        if (Launcher.Start(item) is { } problem)
-            _osd.ShowMessage(Glyphs.Warning, problem);
+        Launcher.StartLater(item, problem => _osd.ShowMessage(Glyphs.Warning, problem));
     }
 
     private void SwitchOutput(AudioDevice device)

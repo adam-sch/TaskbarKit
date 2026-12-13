@@ -76,7 +76,14 @@ internal sealed class CardPopup : Form
     /// Keeps the card open while something that belongs to it is: a menu
     /// opened from it, which the cursor has to leave the card to reach.
     /// </summary>
-    public void Hold(bool on) => _held = on;
+    public void Hold(bool on)
+    {
+        // Counted: a menu and the window its item opens overlap.
+        _holds = Math.Max(0, _holds + (on ? 1 : -1));
+        _held = _holds > 0;
+    }
+
+    private int _holds;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -162,6 +169,7 @@ internal sealed class CardPopup : Form
         _sliding = Rectangle.Empty;
         _dragging = false;
         _held = false;
+        _holds = 0;
 
         if (Visible)
             Hide();

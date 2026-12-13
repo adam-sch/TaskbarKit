@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing.Imaging;
 
 namespace TaskbarKit;
 
@@ -9,6 +10,9 @@ internal sealed class LauncherHost
 
     /// <summary>Changes the launcher's settings, saves them and puts them to use.</summary>
     public required Action<Action<LauncherConfig>> Edit { get; init; }
+
+    /// <summary>Keeps the card open, or lets it go again, while a window of its own is up.</summary>
+    public Action<bool> Hold { get; init; } = _ => { };
 
     /// <summary>Shows a menu at a point on screen and keeps the card open under it.</summary>
     public required Action<ContextMenuStrip, Point> ShowMenu { get; init; }
@@ -45,7 +49,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
     // Icons across a group. More of them, on a wider card, when the groups
     // would otherwise make the card taller than the screen.
     private const int UsualColumns = 4;
-    private const int MostColumns = 8;
+    private const int MostColumns = 6;
     private const int MostClaudeRows = 5;
 
     private readonly object _gate = new();
@@ -56,6 +60,12 @@ internal sealed class LauncherCard(LauncherHost host) : Card
     private int _iconSize;
     private int _reading;
     private bool _closed;
+
+    // What a running copy of each item is known by. Only the reading touches it.
+    private readonly Dictionary<string, LaunchIdentity?> _identities = new(StringComparer.OrdinalIgnoreCase);
+
+    // How far down a card too tall for the screen has been moved, in pixels.
+    private int _scroll;
 
     // The group whose "Close all" has been pressed once and waits for a second press.
     private LauncherGroupConfig? _closing;
@@ -104,19 +114,78 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             }
         }
 
-        // As narrow as fits the screen the cursor is on, top to bottom.
-        int room = Screen.FromPoint(Cursor.Position).WorkingArea.Height - fonts.Px(48);
+        // As narrow as fits the screen the cursor is on, top to bottom; a
+        // little wider when it doesn't, and past that the wheel moves it.
+        int room = Math.Max(fonts.Px(240), Screen.FromPoint(Cursor.Position).WorkingArea.Height - fonts.Px(24));
         int columns = UsualColumns;
         while (columns < MostColumns && HeightOf(sections, claude, columns, fonts) > room)
             columns += 2;
 
-        return Draw(sections, claude, scale, this, _closing is { } closing ? config.Groups.IndexOf(closing) : -1, columns);
+        var whole = Draw(sections, claude, scale, this, _closing is { } closing ? config.Groups.IndexOf(closing) : -1, columns);
+        if (whole.Bitmap.Height <= room)
+        {
+            _scroll = 0;
+            return whole;
+        }
+
+        return Window(whole, room, fonts.Px(72), fonts.Px(3));
 
         LauncherCell Cell(string name, string target) =>
             new(name, target, _running.Contains(target), _icons.GetValueOrDefault(Launcher.Resolve(target)));
     }
 
+    // The stretch that is in view of a card too tall for the screen. The
+    // wheel moves it, and a thin bar at the right says where it is.
+    private CardImage Window(CardImage whole, int room, int step, int bar)
+    {
+        using (whole)
+        {
+            int width = whole.Bitmap.Width;
+            int most = whole.Bitmap.Height - room;
+            _scroll = Math.Clamp(_scroll, 0, most);
+            int top = _scroll;
+
+            var bitmap = new Bitmap(width, room, PixelFormat.Format32bppRgb);
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                g.DrawImage(whole.Bitmap, new Rectangle(0, 0, width, room), new Rectangle(0, top, width, room), GraphicsUnit.Pixel);
+                int thumb = Math.Max(bar * 8, (int)((long)room * room / whole.Bitmap.Height));
+                int y = (int)((long)(room - thumb) * top / most);
+                using var brush = new SolidBrush(Color.FromArgb(120, 255, 255, 255));
+                g.FillRectangle(brush, width - bar - 1, y, bar, thumb);
+            }
+
+            var view = new Rectangle(0, 0, width, room);
+            var hits = new List<CardHit>(whole.Hits.Count + 1)
+            {
+                // Under every other place, and the only one with a wheel.
+                new(view, Wheel: notches => _scroll = Math.Clamp(_scroll - notches * step, 0, most)),
+            };
+
+            foreach (var hit in whole.Hits)
+            {
+                var box = hit.Bounds;
+                box.Offset(0, -top);
+                var seen = Rectangle.Intersect(box, view);
+
+                // A place mostly out of view is not one to click.
+                if (seen.Height * 2 > box.Height)
+                    hits.Add(hit with { Bounds = seen });
+            }
+
+            return new CardImage(bitmap, hits);
+        }
+    }
+
     private static int IconSize(CardFonts fonts) => fonts.Px(28);
+
+    /// <summary>Waits for the reading in hand to end, for a picture of the finished card. Not for the app itself.</summary>
+    public void Settle(int milliseconds)
+    {
+        var timer = Stopwatch.StartNew();
+        while (Volatile.Read(ref _reading) != 0 && timer.ElapsedMilliseconds < milliseconds)
+            Thread.Sleep(20);
+    }
 
     // How long ago, in a word or two.
     private static string Ago(DateTime utc)
@@ -181,6 +250,11 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             string name = section.Name.Length > 0 ? section.Name : "Group";
             int right = header.Right - pad;
 
+            // Adding has the place after the last item, where the last row
+            // has one to spare, and otherwise a small button up here: a row
+            // for it alone would be mostly empty.
+            bool addAbove = AddsAbove(section.Cells.Count, columns);
+
             int buttonHeight = fonts.Px(22);
             int buttonTop = y + (headerHeight - buttonHeight) / 2 + fonts.Px(1);
             if (section.Cells.Count > 0)
@@ -197,6 +271,22 @@ internal sealed class LauncherCard(LauncherHost host) : Card
                     SmallButton(c, fonts, closeText, close, group == null ? null : () => card!.CloseAll(group), closing == index ? Theme.Warm : Theme.Ink2);
                     right = close.Left - fonts.Px(6);
                 }
+
+                if (addAbove)
+                {
+                    var add = new Rectangle(right - fonts.Px(26), buttonTop, fonts.Px(26), buttonHeight);
+                    SmallButton(c, fonts, "", add, group == null ? null : () => card!.AddMenu(group), Theme.Ink2);
+                    using (var pen = new Pen(Theme.Ink2, Math.Max(1f, MathF.Round(1.5f * scale))))
+                    {
+                        float arm = fonts.Px(10) / 2f;
+                        float cx = add.X + add.Width / 2f;
+                        float cy = add.Y + add.Height / 2f;
+                        c.G.DrawLine(pen, cx - arm, cy, cx + arm, cy);
+                        c.G.DrawLine(pen, cx, cy - arm, cx, cy + arm);
+                    }
+
+                    right = add.Left - fonts.Px(6);
+                }
             }
 
             int nameLeft = left + fonts.Px(4);
@@ -211,7 +301,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
                 c.Hit(new Rectangle(header.X, header.Y, Math.Max(1, right - header.X), header.Height), menu: at => card!.GroupMenu(group, at));
 
             int top = y + headerHeight;
-            int count = section.Cells.Count + 1;
+            int count = section.Cells.Count + (addAbove ? 0 : 1);
             for (int i = 0; i < count; i++)
             {
                 var box = new Rectangle(left + i % columns * cellWidth, top + i / columns * cellHeight, cellWidth, cellHeight);
@@ -300,12 +390,15 @@ internal sealed class LauncherCard(LauncherHost host) : Card
 
     private const int CellDips = 68;
 
+    // Whether a group's last row is full, so that adding to it moves up beside its name.
+    private static bool AddsAbove(int items, int columns) => items > 0 && items % columns == 0;
+
     // About how tall the card comes out with that many icons across; a little over, never under.
     private static int HeightOf(IReadOnlyList<LauncherSection> sections, LauncherSection? claude, int columns, CardFonts fonts)
     {
         int height = fonts.Px(90);
         foreach (var section in sections)
-            height += fonts.Px(34 + 14) + (section.Cells.Count + columns) / columns * fonts.Px(CellDips);
+            height += fonts.Px(34 + 14) + (section.Cells.Count + (AddsAbove(section.Cells.Count, columns) ? 0 : 1) + columns - 1) / columns * fonts.Px(CellDips);
         if (sections.Count == 0)
             height += fonts.Px(110);
         if (claude != null)
@@ -390,7 +483,11 @@ internal sealed class LauncherCard(LauncherHost host) : Card
                 var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var item in items)
                 {
-                    if (snapshot.IsRunning(Launcher.Identify(item)))
+                    // Worked out once for as long as the card is open: it
+                    // reads a shortcut or asks the shell, every time.
+                    if (!_identities.TryGetValue(item.Target, out var identity))
+                        _identities[item.Target] = identity = Launcher.Identify(item);
+                    if (snapshot.IsRunning(identity))
                         running.Add(item.Target);
                 }
 
@@ -436,7 +533,9 @@ internal sealed class LauncherCard(LauncherHost host) : Card
                 }
 
                 // Icons one by one, so the first ones show while the rest are read.
-                var targets = items.Select(item => Launcher.Resolve(item.Target)).ToList();
+                // Files on other PCs last: one that is off takes seconds to
+                // say so, and the rest shouldn't wait behind it.
+                var targets = items.Select(item => Launcher.Resolve(item.Target)).OrderBy(Launcher.OnNetwork).ToList();
                 List<ClaudeLink>? links;
                 lock (_gate)
                     links = _claude;
@@ -491,15 +590,13 @@ internal sealed class LauncherCard(LauncherHost host) : Card
 
     private void Open(LauncherItemConfig item)
     {
-        if (Launcher.Start(item) is { } problem)
-            _host.Problem(problem);
+        Launcher.StartLater(item, _host.Problem);
         Dismiss?.Invoke();
     }
 
     private void OpenLink(string name, string target)
     {
-        if (Launcher.Start(new LauncherItemConfig { Name = name, Target = target }) is { } problem)
-            _host.Problem(problem);
+        Launcher.StartLater(new LauncherItemConfig { Name = name, Target = target }, _host.Problem);
         Dismiss?.Invoke();
     }
 
@@ -533,10 +630,39 @@ internal sealed class LauncherCard(LauncherHost host) : Card
 
     // ---- Menus -------------------------------------------------------------
 
-    private static ToolStripMenuItem Item(string text, Action click, bool enabled = true)
+    // What an item does waits until its menu has closed, and runs from the
+    // message loop: some of it opens a window, and a menu must not be let
+    // go of while one of its items is still at work. The card stays open
+    // through both.
+    private ToolStripMenuItem Item(string text, Action click, bool enabled = true)
     {
         var item = new ToolStripMenuItem(text) { Enabled = enabled };
-        item.Click += (_, _) => click();
+        var context = SynchronizationContext.Current;
+        item.Click += (_, _) =>
+        {
+            _host.Hold(true);
+            if (context != null)
+                context.Post(_ => Work(), null);
+            else
+                Work();
+        };
+
+        void Work()
+        {
+            try
+            {
+                click();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("A launcher menu's action", ex);
+            }
+            finally
+            {
+                _host.Hold(false);
+            }
+        }
+
         return item;
     }
 
@@ -546,7 +672,10 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         menu.Items.Add(Item("Open", () => Open(item)));
 
         string target = Launcher.Resolve(item.Target);
-        string? file = !ShellApps.IsUrl(target) ? ShellApps.Identify(target).ExePath ?? (File.Exists(target) || Directory.Exists(target) ? target : null) : null;
+        // A file on another PC is not asked after here: one that is off would hold the menu up for seconds.
+        string? file = ShellApps.IsUrl(target) ? null
+            : Launcher.OnNetwork(target) ? target
+            : ShellApps.Identify(target).ExePath ?? (File.Exists(target) || Directory.Exists(target) ? target : null);
         if (file != null)
         {
             menu.Items.Add(Item("Show where it is", () =>

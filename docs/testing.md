@@ -68,7 +68,17 @@ Items marked "by test input" were passed on 2026-12-05 by a Claude session sendi
 - [ ] **The tray menu's Launch.** Each group, with Start all and its items.
 - [ ] **Claude on the launcher.** New chat, Chats, Projects and New Code open in the Claude app; `claude://claude.ai/recents` and `/projects` are untried. Each session under them opens that Code session. Add a link with a `claude.ai` chat or project address: it opens in the app, not the browser. On a PC without the Claude app the section isn't there.
 - [ ] **The launcher on the other account.** Its groups are shared through `config.json`; an app installed for one account only fails to start on the other with a popup, and an app running in the other account's session doesn't count as running.
-- [ ] **Many groups.** With enough groups to pass the screen's height, the card widens to six and then eight icons across.
+- [ ] **Many groups.** With enough groups to pass the screen's height, the card widens to six icons across, and past that the wheel moves it: a thin bar at its right edge shows where it is, the places to click move with it, and a menu opened on a moved card acts on the item under the cursor.
+- [ ] **A full row.** A group whose last row is full has a small plus beside its name in place of the Add cell; it opens the same menu.
+- [ ] **A click on a button under the panel.** With enough windows open that the main panel lies over app buttons, a left click there reaches the button and opens no card.
+- [ ] **Half a click.** Press on a panel part, drag off the taskbar, wait a second, release. The next click on a taskbar button works normally.
+- [ ] **Icons at the left.** With the taskbar's icons aligned left, the launcher and the meter stay beside the tray and don't sit after the last button.
+- [ ] **Opening Start.** Open Start and search on the main monitor and on a side one. The panels on that taskbar should stay, or come back within a couple of seconds of closing it; the log says when a taskbar "wouldn't take its panel".
+- [ ] **A Store app in a group.** Calculator or Settings, added from the app list, counts as running while its window is open, and Close all closes it.
+- [ ] **An app that updates itself** (Discord, Slack) counts as running while it sits in the tray with no window.
+- [ ] **Renaming from the card.** The card stays up behind the name box, and shows the new name if the cursor is still on it afterwards.
+- [ ] **Card and settings together.** With the settings window open on another page, add an item on the card, then Save the window: the item is still there.
+- [ ] **A file on a PC that is off**, as a launcher item: the other icons show at once, its own stays a letter, and a click on it gives a popup after a few seconds without freezing the card.
 - [ ] **Cost with the new parts.** `measure.ps1` on the desktop, with the cursor on the taskbar, with the launcher open, and with a game in front: the panel's thread should be where it was (about 1.5 on the desktop, 0.3 to 0.4 in a game).
 - [ ] **The cards' new look.** Open each card: Weather, Clock, Sound, Media, System, and the one under a muted microphone. → Each has a dark ground with its sections on lighter tiles, nothing is cut off at a tile's edge, and sliders, buttons and rows light up and answer where they are drawn.
 - [ ] **Weather on the taskbar.** Look at the weather part of the panel on a dry day and on a day with rain coming. → Beside the temperature are two small lines: the weather in words ("Partly cloudy"), or what is coming ("Rain in 25 min") in brighter text, over ↑ high and ↓ low. The minutes count down.

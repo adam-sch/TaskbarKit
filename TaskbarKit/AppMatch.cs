@@ -190,7 +190,7 @@ internal static class AppMatch
         return DwmGetWindowAttribute(window, DWMWA_CLOAKED, out int cloaked, sizeof(int)) != 0 || cloaked == 0;
     }
 
-    private static string? WindowAppId(nint window)
+    internal static string? WindowAppId(nint window)
     {
         var iid = typeof(IPropertyStore).GUID;
         if (SHGetPropertyStoreForWindow(window, ref iid, out var store) != 0 || store == null)

@@ -504,6 +504,7 @@ internal static unsafe class ShellApps
 
         int width = info.bmWidth, height = Math.Abs(info.bmHeight);
         var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        bool read;
         try
         {
             var bits = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
@@ -531,17 +532,19 @@ internal static unsafe class ShellApps
                     DeleteDC(dc);
                 }
 
-                if (rows != height)
-                {
-                    bitmap.Dispose();
-                    return null;
-                }
-
-                Unmultiply((uint*)bits.Scan0, width * height);
+                read = rows == height;
+                if (read)
+                    Unmultiply((uint*)bits.Scan0, width * height);
             }
             finally
             {
                 bitmap.UnlockBits(bits);
+            }
+
+            if (!read)
+            {
+                bitmap.Dispose();
+                return null;
             }
 
             if (width == size && height == size)

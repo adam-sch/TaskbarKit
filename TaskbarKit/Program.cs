@@ -66,6 +66,11 @@ internal static class Cli
                 case "--launcher":
                     return ListLauncher(args.Length > 1 ? args[1] : null);
 
+                case "--dump-launcher":
+                    return DumpLauncher(args.Length > 1 ? args[1] : AppContext.BaseDirectory,
+                        args.Length > 2 && float.TryParse(args[2], System.Globalization.CultureInfo.InvariantCulture, out float launcherScale) ? launcherScale : 1.25f,
+                        args.Length > 3 && int.TryParse(args[3], out int launcherNotches) ? launcherNotches : 0);
+
                 case "--start-apps":
                     return ListStartApps(args.Length > 1 ? args[1] : null);
 
@@ -265,6 +270,53 @@ internal static class Cli
     // What the launcher holds and what it makes of each item: how a running
     // copy would be known, and whether one is running now. With a folder,
     // every item's icon is written there too.
+    /// <summary>
+    /// Draws the launcher's card as it would open now, from the settings, with
+    /// the real icons and running marks. The picture names this PC's apps.
+    /// With a number of wheel notches, a card too tall for the screen is
+    /// moved down by that much first.
+    /// </summary>
+    private static int DumpLauncher(string directory, float scale, int notches)
+    {
+        var config = ConfigStore.TryLoad(out string? error);
+        if (config == null)
+        {
+            Console.WriteLine(error ?? "No config.json yet.");
+            return 1;
+        }
+
+        var card = new LauncherCard(new LauncherHost
+        {
+            Config = () => config.Launcher,
+            Edit = _ => { },
+            ShowMenu = (_, _) => { },
+            OpenSettings = () => { },
+            Problem = _ => { },
+            TaskbarApps = () => [],
+        });
+
+        // The first drawing starts the reading; the second has what it found.
+        var timer = Stopwatch.StartNew();
+        using (var first = card.Render(scale))
+        {
+            card.Settle(30000);
+            if (notches != 0 && first.Hits.FirstOrDefault(hit => hit.Wheel != null) is { } wheel)
+                wheel.Wheel!(-notches);
+        }
+
+        double readMs = timer.Elapsed.TotalMilliseconds;
+        timer.Restart();
+        using var image = card.Render(scale);
+        double drawMs = timer.Elapsed.TotalMilliseconds;
+
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "launcher-preview.png");
+        image.Bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        card.Closed();
+        Console.WriteLine($"{path}  {image.Bitmap.Width} x {image.Bitmap.Height} px, {image.Hits.Count} places to click; read in {readMs:0} ms, drawn in {drawMs:0.0} ms");
+        return 0;
+    }
+
     private static int ListLauncher(string? iconFolder)
     {
         var config = ConfigStore.TryLoad(out string? error);
