@@ -4,7 +4,7 @@ Everything here has been built and checked only with the command-line preview mo
 
 Each item says what to do, then what should happen.
 
-Items marked "by test input" were passed on 2026-12-05 by a Claude session sending real mouse and key input while nobody was at the PC. They are ticked, but a person hasn't tried them.
+Items marked "by test input" were passed on 2026-12-05, or on the date they give, by a Claude session sending real mouse and key input while nobody was at the PC. They are ticked, but a person hasn't tried them.
 
 ## Hotkeys and keys
 
@@ -60,7 +60,7 @@ Items marked "by test input" were passed on 2026-12-05 by a Claude session sendi
 - [ ] **The swap button.** With two devices ticked under Swap between, the device's icon on the volume tile is a button: it lights on its own, a click swaps the output and the icon changes within a second, and no card opens while the cursor rests on it. The rest of the tile still opens the Sound card. With the Sound card open, moving onto the button keeps the card.
 - [ ] **A click opens a card at once.** On every part, on the main taskbar, at its left end and on a side taskbar. A click on a part whose card is open does nothing. Dragging a window's title bar across the panel, and a right-click on the panel, behave as before (the taskbar's own menu).
 - [ ] **The left end.** With the icons in the middle, the launcher and the meter sit at the main taskbar's left end and are gone from beside the tray. With many windows open, so that the buttons reach the left end, they come back beside the tray. The same after Explorer restarts, after the screens wake, and while a full-screen app covers the taskbar (both ends hide together). With the Widgets button shown, they sit to its right. Unticking everything under "At the left end of the taskbar" puts all parts beside the tray.
-- [ ] **The launcher's card.** Opens under its button by resting or clicking. Icons fill in within a moment; an app that is running has a mark under its icon, and the group says how many are. A click starts the item and closes the card.
+- [x] **The launcher's card.** Opens under its button by resting or clicking. Icons fill in within a moment; an app that is running has a mark under its icon, and the group says how many are. A click starts the item and closes the card. (By test input, 2026-12-13.)
 - [ ] **Start all and Close all.** Start all starts only what isn't running, a little apart, and each window comes to the front in turn. Close all asks once ("Sure?"), then closes the group's windows; an app with unsaved work still asks. An app that only sits in the tray stays.
 - [ ] **Changing the launcher in place.** Add at the end of a group: an app from the list (type to narrow it), one from the taskbar, a file, a folder, a link. Right-click an item: Open, Show where it is, Change, Move left and right, Move to another group, Remove. Right-click a group's name: Start all, Close all, Rename, Move up and down, Delete. The card stays open while a menu is up and closes normally after. Each change is in `config.json` at once, and the other account's copy picks it up.
 - [ ] **The launcher's windows come to the front.** The name box, the item box, the app list and the file and folder pickers open in front of whatever is on screen, on the monitor the cursor is on.
@@ -177,7 +177,7 @@ Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in
 
 - [ ] **Taskbar at the bottom.** → The panel, cheat sheet, cards and popups all appear on the right edge, just above the taskbar. A card opens above its part, not under it.
 - [ ] **100% and 150% scaling.** → The panel and the cards are sharp and the right size.
-- [ ] **Small screen with many app buttons.** → The panel doesn't cover any buttons.
+- [ ] **Small screen with many app buttons.** → The panel doesn't cover any buttons. (It does: see **Problems found**, 2026-12-13.)
 
 ## Problems found
 
