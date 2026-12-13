@@ -69,8 +69,12 @@ internal sealed class SettingsForm : Form
         tabs.TabPages.Add(Page("General", GeneralPage));
 
         var save = new Button { Text = "Save", AutoSize = true, MinimumSize = new Size(88, 30) };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(88, 30), DialogResult = DialogResult.Cancel };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(88, 30) };
         save.Click += (_, _) => SaveAndClose();
+
+        // The window is not shown as a dialog, so a button's DialogResult
+        // would close nothing. Esc presses this button too.
+        cancel.Click += (_, _) => Close();
         AcceptButton = save;
         CancelButton = cancel;
 
