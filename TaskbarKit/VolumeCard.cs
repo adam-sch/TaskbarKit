@@ -352,18 +352,20 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
     public static CardImage Draw(VolumeModel model, float scale, VolumeActions? actions)
     {
         using var fonts = new CardFonts(scale);
-        int pad = fonts.Px(14);
-        int width = fonts.Px(330);
+        int pad = fonts.Px(20);
+        int width = fonts.Px(342);
         int row = fonts.Px(27);
         int right = width - pad;
         int figure = fonts.Px(42);
 
         // Tall enough for every row there is; Finish keeps what was used.
         using var c = new CardCanvas(width, fonts.Px(280) + row * (model.Outputs.Count + model.Apps.Count), fonts);
-        int y = c.Header("Sound", model.DeviceName, pad, pad);
+        int y = c.Heading("Sound", model.DeviceName);
 
         // ---- The main volume ----------------------------------------------
 
+        c.BeginTile(y);
+        y += fonts.Px(3);
         int big = fonts.Px(34);
         int icon = fonts.Px(18);
         var mute = new Rectangle(pad - fonts.Px(4), y, icon + fonts.Px(10), big);
@@ -383,13 +385,14 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
             c.Hit(new Rectangle(barLeft, y + fonts.Px(4), barRight - barLeft, big - fonts.Px(8)), slide: actions.SetMaster);
         }
 
-        y += big + fonts.Px(6);
+        y = c.EndTile(y + big + fonts.Px(3));
 
         // ---- Outputs ------------------------------------------------------
 
         if (model.Outputs.Count > 0)
         {
-            y = c.Label("Output", pad, y);
+            c.BeginTile(y);
+            y = c.Label("Output", pad, y + fonts.Px(8));
             int small = fonts.Px(16);
             for (int i = 0; i < model.Outputs.Count; i++)
             {
@@ -421,14 +424,15 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
                 y += row;
             }
 
-            y += fonts.Px(6);
+            y = c.EndTile(y + fonts.Px(4));
         }
 
         // ---- Apps ---------------------------------------------------------
 
         if (model.Apps.Count > 0)
         {
-            y = c.Label("Apps", pad, y);
+            c.BeginTile(y);
+            y = c.Label("Apps", pad, y + fonts.Px(8));
             int small = fonts.Px(16);
             int nameWidth = fonts.Px(112);
             int appBarLeft = pad + small + fonts.Px(10) + nameWidth + fonts.Px(10);
@@ -470,16 +474,15 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
                 y += row;
             }
 
-            y += fonts.Px(6);
+            y = c.EndTile(y + fonts.Px(4));
         }
 
         // ---- Microphone and the ways out ----------------------------------
 
-        c.Rule(pad, y, width - 2 * pad);
-        y += fonts.Px(6);
-
         if (model.MicMuted is bool micMuted)
         {
+            c.BeginTile(y);
+            y += fonts.Px(4);
             int small = fonts.Px(16);
             var box = new Rectangle(pad - fonts.Px(6), y, width - 2 * pad + fonts.Px(12), row);
             c.Glyph(micMuted ? Glyphs.MicrophoneOff : Glyphs.Microphone, new RectangleF(pad, y + (row - small) / 2f, small, small), micMuted ? Theme.Alert : Theme.Ink2);
@@ -490,17 +493,19 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
             c.TextRowRight(micMuted ? "Muted" : "On", fonts.Body, right, y, row, micMuted ? Theme.Alert : Theme.Ink2);
             if (actions != null)
                 c.Hit(box, actions.ToggleMic);
-            y += row + fonts.Px(6);
+            y = c.EndTile(y + row + fonts.Px(4));
         }
 
+        // The ways out sit on the ground, as wide as the tiles above them.
+        int edge = c.Edge;
         int gap = fonts.Px(8);
-        int half = (width - 2 * pad - gap) / 2;
-        int tall = fonts.Px(28);
-        c.Button("Volume mixer", new Rectangle(pad, y, half, tall), actions?.OpenMixer);
-        c.Button("Sound settings", new Rectangle(pad + half + gap, y, width - 2 * pad - half - gap, tall), actions?.OpenSettings);
+        int half = (width - 2 * edge - gap) / 2;
+        int tall = fonts.Px(30);
+        c.Button("Volume mixer", new Rectangle(edge, y, half, tall), actions?.OpenMixer);
+        c.Button("Sound settings", new Rectangle(edge + half + gap, y, width - 2 * edge - half - gap, tall), actions?.OpenSettings);
         y += tall;
 
-        return c.Finish(y + pad);
+        return c.Finish(y + edge);
     }
 
 }

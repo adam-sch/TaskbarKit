@@ -40,6 +40,9 @@ internal static class Theme
     public static readonly Color TileLight = Color.FromArgb(0x2c, 0x2c, 0x2c);
     public static readonly Color TileShade = Color.FromArgb(0x0e, 0x0e, 0x0e);
 
+    /// <summary>A button or a blank cover on a tile, where <see cref="Raised"/> would hardly show.</summary>
+    public static readonly Color Lifted = Color.FromArgb(0x33, 0x33, 0x33);
+
     /// <summary>One colour moved part of the way to another: 0 is all <paramref name="from"/>, 1 all <paramref name="to"/>.</summary>
     public static Color Blend(Color from, Color to, double amount)
     {
@@ -264,10 +267,14 @@ internal sealed unsafe class CardCanvas : IDisposable
     // every piece of text has the whole picture copied out to Windows and
     // back, which made a card with fifty pieces of text take five times as
     // long to draw.
-    /// <param name="ground">The colour the card starts filled with; the usual surface when left out.</param>
+    private readonly Color _ground;
+    private Rectangle _open;
+
+    /// <param name="ground">The colour the card starts filled with; the cards' dark ground when left out.</param>
     public CardCanvas(int width, int height, CardFonts fonts, Color? ground = null)
     {
-        Back = ground ?? Theme.Surface;
+        _ground = ground ?? Theme.Ground;
+        Back = _ground;
         Fonts = fonts;
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
@@ -353,26 +360,29 @@ internal sealed unsafe class CardCanvas : IDisposable
     public void TextRowRight(string text, Font font, int right, int top, int height, Color color) =>
         TextRight(text, font, right, top + (height - Fonts.LineHeight(font)) / 2, color);
 
+    /// <summary>From the card's edge to a tile, and from one tile to the next.</summary>
+    public int Edge => Px(8);
+
     /// <summary>
-    /// The top of a card: its title, a quieter note at the right when there is
-    /// room for one, and a rule. Returns where the card's body starts.
+    /// The top of a card, on its ground: the title and, when there is room
+    /// for one, a quieter note at the right. Returns where the first tile starts.
     /// </summary>
-    public int Header(string title, string? note, int pad, int y)
+    public int Heading(string title, string? note)
     {
-        Text(title, Fonts.Title, pad, y, Theme.Ink);
+        int side = Px(16);
+        int y = Px(11);
+        Text(title, Fonts.Title, side, y, Theme.Ink);
         if (!string.IsNullOrEmpty(note))
         {
-            int room = Width - 2 * pad - CardFonts.Width(title, Fonts.Title) - Px(14);
+            int room = Width - 2 * side - CardFonts.Width(title, Fonts.Title) - Px(14);
             if (room > Px(40))
             {
                 int drop = Fonts.LineHeight(Fonts.Title) - Fonts.LineHeight(Fonts.Small) - Px(1);
-                TextRight(CardFonts.Fit(note, Fonts.Small, room), Fonts.Small, Width - pad, y + drop, Theme.Ink3);
+                TextRight(CardFonts.Fit(note, Fonts.Small, room), Fonts.Small, Width - side, y + drop, Theme.Ink3);
             }
         }
 
-        y += Fonts.LineHeight(Fonts.Title) + Px(9);
-        Rule(pad, y, Width - 2 * pad);
-        return y + Px(9);
+        return y + Fonts.LineHeight(Fonts.Title) + Px(10);
     }
 
     /// <summary>A small heading over a group of rows. Returns where the rows start.</summary>
@@ -385,7 +395,8 @@ internal sealed unsafe class CardCanvas : IDisposable
     /// <summary>A raised button with its words in the middle.</summary>
     public void Button(string text, Rectangle box, Action? click, Color? ink = null)
     {
-        Fill(box, Theme.Raised, Px(5));
+        Fill(box, Theme.Raised, Px(6));
+        Outline(box, Theme.Blend(Theme.Raised, Theme.Ink, 0.07), Px(6), Math.Max(1, Px(1)));
         var before = Back;
         Back = Theme.Raised;
         TextIn(text, Fonts.Body, box, ink ?? Theme.Ink);
@@ -427,14 +438,63 @@ internal sealed unsafe class CardCanvas : IDisposable
     /// </summary>
     public void Tile(Rectangle box)
     {
+        Fill(box, Theme.Tile, Px(8));
+        Frame(box);
+    }
+
+    /// <summary>
+    /// Starts a tile whose height isn't known yet, the width of the card less
+    /// its edges. What is drawn from here to <see cref="EndTile"/> is on it.
+    /// </summary>
+    public void BeginTile(int top)
+    {
+        // The tile's colour is laid down to the bottom of the card, where
+        // nothing has been drawn yet; EndTile gives back what the tile didn't use.
+        _open = new Rectangle(Edge, top, Width - 2 * Edge, 0);
+        using var brush = new SolidBrush(Theme.Tile);
+        G.FillRectangle(brush, _open.X, top, _open.Width, Height - top);
+        Back = Theme.Tile;
+    }
+
+    /// <summary>Ends the tile at <paramref name="bottom"/> and returns where the next thing goes.</summary>
+    public int EndTile(int bottom)
+    {
+        var box = new Rectangle(_open.X, _open.Y, _open.Width, Math.Max(1, bottom - _open.Y));
+        using (var ground = new SolidBrush(_ground))
+        {
+            G.FillRectangle(ground, box.X, bottom, box.Width, Height - bottom);
+
+            // The corners are rounded by painting the ground back over them.
+            using var around = new GraphicsPath(FillMode.Alternate);
+            around.AddRectangle(new RectangleF(box.X - 1, box.Y - 1, box.Width + 2, box.Height + 2));
+            using var shape = Rounded(box, Px(8));
+            around.AddPath(shape, false);
+            G.FillPath(ground, around);
+        }
+
+        Back = _ground;
+        Frame(box);
+        return bottom + Edge;
+    }
+
+    // A tile's edge, the line of light along its top and the shade under it.
+    private void Frame(Rectangle box)
+    {
         float radius = Px(8);
         int line = Math.Max(1, Px(1));
 
-        // The shade: two copies a little lower, the further one fainter.
-        Fill(new RectangleF(box.X, box.Y + 2 * line, box.Width, box.Height), Theme.Blend(Back, Theme.TileShade, 0.5), radius);
-        Fill(new RectangleF(box.X, box.Y + line, box.Width, box.Height), Theme.TileShade, radius);
+        // The shade: two copies a little lower, the further one fainter, and
+        // only where they show from under the tile.
+        var state = G.Save();
+        using (var shape = Rounded(box, radius))
+        {
+            G.SetClip(shape, CombineMode.Exclude);
+            Fill(new RectangleF(box.X, box.Y + 2 * line, box.Width, box.Height), Theme.Blend(_ground, Theme.TileShade, 0.5), radius);
+            Fill(new RectangleF(box.X, box.Y + line, box.Width, box.Height), Theme.TileShade, radius);
+        }
 
-        Fill(box, Theme.Tile, radius);
+        G.Restore(state);
+
         Outline(box, Theme.TileEdge, radius, line);
         using var light = new SolidBrush(Theme.TileLight);
         G.FillRectangle(light, box.X + radius, box.Y + line, box.Width - 2 * radius, line);

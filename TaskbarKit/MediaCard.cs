@@ -287,20 +287,23 @@ internal sealed class MediaCard(MediaService media) : Card
     public static CardImage Draw(MediaModel model, float scale, MediaActions? actions)
     {
         using var fonts = new CardFonts(scale);
-        int pad = fonts.Px(14);
-        int width = fonts.Px(350);
+        int pad = fonts.Px(20);
+        int width = fonts.Px(362);
         int right = width - pad;
 
-        using var c = new CardCanvas(width, fonts.Px(300), fonts);
+        using var c = new CardCanvas(width, fonts.Px(330), fonts);
 
         if (model.Title.Length == 0)
         {
-            int top = c.Header("Nothing playing", null, pad, pad);
-            c.Text("Play something and it shows here.", fonts.Body, pad, top, Theme.Ink2);
-            return c.Finish(top + fonts.LineHeight(fonts.Body) + pad);
+            int top = c.Heading("Nothing playing", null);
+            c.BeginTile(top);
+            c.Text("Play something and it shows here.", fonts.Body, pad, top + fonts.Px(10), Theme.Ink2);
+            return c.Finish(c.EndTile(top + fonts.Px(10) + fonts.LineHeight(fonts.Body) + fonts.Px(11)));
         }
 
-        int y = c.Header(model.Playing ? "Now playing" : "Paused", model.Source, pad, pad);
+        int y = c.Heading(model.Playing ? "Now playing" : "Paused", model.Source);
+        c.BeginTile(y);
+        y += fonts.Px(12);
 
         // ---- The cover and what it is -------------------------------------
 
@@ -339,9 +342,12 @@ internal sealed class MediaCard(MediaService media) : Card
             c.Text(CardFonts.Fit(model.Album, fonts.Small, room), fonts.Small, textLeft, line, Theme.Ink3);
         }
 
-        y += art + fonts.Px(12);
+        y = c.EndTile(y + art + fonts.Px(12));
 
         // ---- Where playback has got to ------------------------------------
+
+        c.BeginTile(y);
+        y += fonts.Px(9);
 
         bool timed = model.Duration > TimeSpan.Zero;
         if (timed || model.Loading)
@@ -383,19 +389,18 @@ internal sealed class MediaCard(MediaService media) : Card
         SideButton(c, Glyphs.Next, next, model.CanNext, actions?.Next);
 
         // The one that matters most is the one filled in.
-        c.Fill(play, model.CanPlayPause ? Theme.Fill : Theme.Raised, big / 2f);
+        c.Fill(play, model.CanPlayPause ? Theme.Fill : Theme.Lifted, big / 2f);
         int playGlyph = fonts.Px(14);
         c.Glyph(model.Playing ? Glyphs.Pause : Glyphs.Play, Centred(play, playGlyph), model.CanPlayPause ? Theme.Surface : Theme.Dim);
         if (model.CanPlayPause && actions != null)
             c.Hit(play, actions.PlayPause, round: true);
 
-        y += big;
-        return c.Finish(y + pad);
+        return c.Finish(c.EndTile(y + big + fonts.Px(11)));
     }
 
     private static void SideButton(CardCanvas c, string glyph, Rectangle box, bool enabled, Action? click)
     {
-        c.Fill(box, Theme.Raised, box.Width / 2f);
+        c.Fill(box, Theme.Lifted, box.Width / 2f);
         c.Glyph(glyph, Centred(box, c.Px(12)), enabled ? Theme.Ink : Theme.Dim);
         if (enabled && click != null)
             c.Hit(box, click, round: true);
@@ -407,7 +412,7 @@ internal sealed class MediaCard(MediaService media) : Card
     {
         if (art == null || art.Width < 1 || art.Height < 1)
         {
-            c.Fill(box, Theme.Raised, radius);
+            c.Fill(box, Theme.Lifted, radius);
             c.Glyph(Glyphs.MusicNote, Centred(box, box.Width * 2 / 5), Theme.Ink3);
             return;
         }
@@ -425,7 +430,7 @@ internal sealed class MediaCard(MediaService media) : Card
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             // A cover with see-through parts, an app's icon for one, sits on the raised grey.
-            using (var back = new SolidBrush(Theme.Raised))
+            using (var back = new SolidBrush(Theme.Lifted))
                 g.FillRectangle(back, box);
             g.DrawImage(art, box, from, GraphicsUnit.Pixel);
         }

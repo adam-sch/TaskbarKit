@@ -104,7 +104,7 @@ internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
         int left = edge + inner;
         int room = width - 2 * left;
 
-        using var c = new CardCanvas(width, fonts.Px(780), fonts, Theme.Ground);
+        using var c = new CardCanvas(width, fonts.Px(780), fonts);
         int small = fonts.LineHeight(fonts.Small);
         int body = fonts.LineHeight(fonts.Body);
         int strong = fonts.LineHeight(fonts.Strong);

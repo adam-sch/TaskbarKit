@@ -104,8 +104,8 @@ internal sealed class SystemCard(Func<string?> network) : Card
     {
         var culture = CultureInfo.CurrentCulture;
         using var fonts = new CardFonts(scale);
-        int pad = fonts.Px(14);
-        int width = fonts.Px(350);
+        int pad = fonts.Px(20);
+        int width = fonts.Px(362);
         int right = width - pad;
         int row = fonts.Px(26);
         int labelWidth = fonts.Px(78);
@@ -113,8 +113,10 @@ internal sealed class SystemCard(Func<string?> network) : Card
         int thick = fonts.Px(6);
 
         using var c = new CardCanvas(width, fonts.Px(560), fonts);
-        int y = c.Header("System", "Up " + Span(model.Uptime), pad, pad);
+        int y = c.Heading("System", "Up " + Span(model.Uptime));
         var now = model.Snapshot;
+        c.BeginTile(y);
+        y += fonts.Px(5);
 
         // ---- Processor ----------------------------------------------------
 
@@ -185,11 +187,12 @@ internal sealed class SystemCard(Func<string?> network) : Card
             y += row;
         }
 
-        y += fonts.Px(4);
-        c.Rule(pad, y, width - 2 * pad);
-        y += fonts.Px(8);
+        y = c.EndTile(y + fonts.Px(5));
 
         // ---- The heaviest apps, by processor and by memory ------------------
+
+        c.BeginTile(y);
+        y += fonts.Px(9);
 
         int gutter = fonts.Px(18);
         int column = (width - 2 * pad - gutter) / 2;
@@ -215,24 +218,25 @@ internal sealed class SystemCard(Func<string?> network) : Card
                 AppRow(c, byMemory[i], Size(byMemory[i].MemoryBytes), second, column, rowTop, line, Theme.Ink);
         }
 
-        y = top + Rows * line + fonts.Px(6);
-        c.Rule(pad, y, width - 2 * pad);
-        y += fonts.Px(8);
+        y = c.EndTile(top + Rows * line + fonts.Px(6));
 
         // ---- Counts and the way out ---------------------------------------
 
-        int tall2 = fonts.Px(28);
+        // On the ground, in line with the title above and the tiles' edge.
+        int edge = c.Edge;
+        int side = fonts.Px(16);
+        int tall2 = fonts.Px(30);
         int buttonWidth = CardFonts.Width("Task Manager", fonts.Body) + fonts.Px(28);
         if (now != null)
         {
             string counts = $"{now.ProcessCount.ToString("N0", culture)} processes  ·  {now.ThreadCount.ToString("N0", culture)} threads";
-            c.TextRow(CardFonts.Fit(counts, fonts.Small, width - 2 * pad - buttonWidth - fonts.Px(10)), fonts.Small, pad, y, tall2, Theme.Ink3);
+            c.TextRow(CardFonts.Fit(counts, fonts.Small, width - side - edge - buttonWidth - fonts.Px(10)), fonts.Small, side, y, tall2, Theme.Ink3);
         }
 
-        c.Button("Task Manager", new Rectangle(right - buttonWidth, y, buttonWidth, tall2), taskManager);
+        c.Button("Task Manager", new Rectangle(width - edge - buttonWidth, y, buttonWidth, tall2), taskManager);
         y += tall2;
 
-        return c.Finish(y + pad);
+        return c.Finish(y + edge);
     }
 
     // The app's name, how many processes it is when more than one, and its figure at the right.

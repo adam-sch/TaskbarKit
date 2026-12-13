@@ -57,7 +57,7 @@ internal sealed class CardPopup : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
-        BackColor = Theme.Surface;
+        BackColor = Theme.Ground;
         DoubleBuffered = true;
         _refresh.Tick += (_, _) => OnRefreshTick();
     }

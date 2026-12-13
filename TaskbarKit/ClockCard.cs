@@ -37,14 +37,16 @@ internal sealed class ClockCard : Card
         var format = culture.DateTimeFormat;
         using var fonts = new CardFonts(scale);
 
-        int pad = fonts.Px(14);
+        int pad = fonts.Px(20);
         int cell = fonts.Px(30);
         int weekColumn = fonts.Px(26);
         int row = fonts.Px(26);
         int width = pad * 2 + weekColumn + cell * 7;
 
-        using var c = new CardCanvas(width, fonts.Px(420), fonts);
-        int y = pad;
+        using var c = new CardCanvas(width, fonts.Px(440), fonts);
+        int y = c.Edge;
+        c.BeginTile(y);
+        y += fonts.Px(7);
 
         // The time. The AM or PM sits where the widest time would end, so it
         // stays put as the digits change.
@@ -69,10 +71,10 @@ internal sealed class ClockCard : Card
         int daysInYear = DateTime.IsLeapYear(now.Year) ? 366 : 365;
         string facts = $"Week {WeekOf(now, culture)}  ·  Day {now.DayOfYear} of {daysInYear}";
         c.Text(facts, fonts.Small, pad, y, Theme.Ink3);
-        y += fonts.LineHeight(fonts.Small) + fonts.Px(10);
+        y = c.EndTile(y + fonts.LineHeight(fonts.Small) + fonts.Px(10));
 
-        c.Rule(pad, y, width - 2 * pad);
-        y += fonts.Px(8);
+        c.BeginTile(y);
+        y += fonts.Px(6);
 
         // The month, with arrows to turn it and a way back once it is turned.
         var month = new DateTime(now.Year, now.Month, 1).AddMonths(monthOffset);
@@ -91,10 +93,10 @@ internal sealed class ClockCard : Card
         {
             int todayWidth = CardFonts.Width("Today", fonts.Small) + fonts.Px(14);
             today = new Rectangle(previous.Left - todayWidth - fonts.Px(4), next.Top + fonts.Px(1), todayWidth, button - fonts.Px(2));
-            c.Fill(today, Theme.Raised, fonts.Px(5));
-            c.Back = Theme.Raised;
+            c.Fill(today, Theme.Lifted, fonts.Px(5));
+            c.Back = Theme.Lifted;
             c.TextIn("Today", fonts.Small, today, Theme.Ink2);
-            c.Back = Theme.Surface;
+            c.Back = Theme.Tile;
         }
 
         y += row + fonts.Px(2);
@@ -125,7 +127,7 @@ internal sealed class ClockCard : Card
                     c.Fill(new RectangleF(box.Left + (cell - dot) / 2f, box.Top + (row - dot) / 2f, dot, dot), Theme.Fill, dot / 2f);
                     c.Back = Theme.Fill;
                     c.TextIn(number, fonts.Strong, box, Theme.Surface);
-                    c.Back = Theme.Surface;
+                    c.Back = Theme.Tile;
                 }
                 else
                 {
@@ -150,7 +152,8 @@ internal sealed class ClockCard : Card
                 c.Hit(today, () => turn(0));
         }
 
-        return c.Finish(y + pad - fonts.Px(4));
+        y = c.EndTile(y + fonts.Px(6));
+        return c.Finish(y);
     }
 
     private static int WeekOf(DateTime date, CultureInfo culture)
@@ -185,12 +188,14 @@ internal sealed class MicCard(Func<string?> hotkey, Action unmute) : Card
     public static CardImage Draw(string? hotkey, float scale, Action? unmute)
     {
         using var fonts = new CardFonts(scale);
-        int pad = fonts.Px(14);
+        int pad = fonts.Px(20);
         string note = hotkey != null ? $"{hotkey} turns it back on." : "Apps can't hear you.";
         int width = pad * 2 + Math.Max(fonts.Px(210), CardFonts.Width(note, fonts.Body));
 
-        using var c = new CardCanvas(width, fonts.Px(160), fonts);
-        int y = pad;
+        using var c = new CardCanvas(width, fonts.Px(180), fonts);
+        int y = c.Edge;
+        c.BeginTile(y);
+        y += fonts.Px(10);
 
         int icon = fonts.Px(18);
         int titleHeight = fonts.LineHeight(fonts.Title);
@@ -199,12 +204,12 @@ internal sealed class MicCard(Func<string?> hotkey, Action unmute) : Card
         y += titleHeight + fonts.Px(6);
 
         c.Text(note, fonts.Body, pad, y, Theme.Ink2);
-        y += fonts.LineHeight(fonts.Body) + fonts.Px(12);
+        y = c.EndTile(y + fonts.LineHeight(fonts.Body) + fonts.Px(11));
 
-        var button = new Rectangle(pad, y, width - 2 * pad, fonts.Px(28));
+        var button = new Rectangle(c.Edge, y, width - 2 * c.Edge, fonts.Px(30));
         c.Button("Unmute", button, unmute);
         y += button.Height;
 
-        return c.Finish(y + pad);
+        return c.Finish(y + c.Edge);
     }
 }
