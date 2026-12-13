@@ -38,8 +38,26 @@ internal sealed class PanelConfig
     /// <summary>Show the output device and its volume.</summary>
     public bool ShowVolume { get; set; } = true;
 
-    /// <summary>Show CPU and memory use and network speed.</summary>
+    /// <summary>Show processor and memory use.</summary>
     public bool ShowMeters { get; set; } = true;
+
+    /// <summary>
+    /// Show the network speed beside the processor and memory figures, on
+    /// every panel that has them. Off, the speeds are still on the System card.
+    /// </summary>
+    public bool ShowNetwork { get; set; }
+
+    /// <summary>Show the launcher's button, which opens the groups of things to start.</summary>
+    public bool ShowLauncher { get; set; } = true;
+
+    /// <summary>
+    /// The parts that sit at the left end of the main taskbar when that end
+    /// is empty, as it is with the icons in the middle: any of "launcher",
+    /// "meters", "media", "volume", "clock" and "weather". Where the left
+    /// end is taken, or too small, they stay with the rest beside the tray.
+    /// Empty keeps everything beside the tray.
+    /// </summary>
+    public List<string> LeftParts { get; set; } = new() { "launcher", "meters" };
 
     /// <summary>Show what's playing. Scrolling over it skips tracks; a middle click plays or pauses.</summary>
     public bool ShowMedia { get; set; } = true;
@@ -77,6 +95,7 @@ internal sealed class MonitorBarConfig
     public bool ShowVolume { get; set; } = true;
     public bool ShowMedia { get; set; }
     public bool ShowMeters { get; set; }
+    public bool ShowLauncher { get; set; }
 
     /// <summary>
     /// Where the parts sit: "left", "center", "right", or "auto". On a bar,
@@ -237,6 +256,7 @@ internal static class ConfigStore
             config.MicMuteHotkeys ??= new();
             config.Wheel ??= new();
             config.Panel ??= new();
+            config.Panel.LeftParts ??= new();
             config.SideBars ??= new();
             config.SideBars.Monitors ??= new();
             config.SideBars.Monitors.RemoveAll(m => m == null);

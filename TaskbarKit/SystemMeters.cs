@@ -4,8 +4,16 @@ using System.Runtime.InteropServices;
 
 namespace TaskbarKit;
 
-/// <summary>What the panel's meter shows, already as text: two short lines.</summary>
-internal sealed record MeterView(string Load, string Network);
+/// <summary>
+/// What the panel's meter shows: processor and memory use in percent, and the
+/// network speed each way as short text ("1.2M"). <paramref name="ShowNetwork"/>
+/// says whether the panel shows the speeds; the System card always does.
+/// </summary>
+internal sealed record MeterView(int Cpu, int Memory, string Down, string Up, bool ShowNetwork = true)
+{
+    /// <summary>Both speeds on one line.</summary>
+    public string Network => $"↓ {Down}  ↑ {Up}";
+}
 
 /// <summary>
 /// CPU use, memory use and network speed, sampled about once a second. Each
@@ -81,13 +89,8 @@ internal sealed class SystemMeters : IDisposable
         var memory = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
         int ram = GlobalMemoryStatusEx(ref memory) ? (int)memory.dwMemoryLoad : 0;
 
-        return new MeterView(
-            $"CPU {Math.Clamp(cpu, 0, 100)}%  RAM {ram}%",
-            $"↓ {Rate(receivedDelta / seconds)}  ↑ {Rate(sentDelta / seconds)}");
+        return new MeterView(Math.Clamp(cpu, 0, 100), Math.Clamp(ram, 0, 100), Rate(receivedDelta / seconds), Rate(sentDelta / seconds));
     }
-
-    /// <summary>The widest each line can get, so the panel keeps its size as the figures change.</summary>
-    public static MeterView Widest { get; } = new("CPU 100%  RAM 100%", "↓ 99.9M  ↑ 99.9M");
 
     // Bytes per second as a short figure: "0K", "640K", "1.2M", "48M".
     private static string Rate(double bytesPerSecond)

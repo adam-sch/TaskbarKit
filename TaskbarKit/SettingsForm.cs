@@ -232,9 +232,21 @@ internal sealed class SettingsForm : Form
         Check(page, "Show the clock and weather on the taskbar", _config.Panel.Enabled, on => _config.Panel.Enabled = on);
         Check(page, "Show what's playing", _config.Panel.ShowMedia, on => _config.Panel.ShowMedia = on);
         Check(page, "Show the output device and volume", _config.Panel.ShowVolume, on => _config.Panel.ShowVolume = on);
-        Check(page, "Show CPU, memory and network", _config.Panel.ShowMeters, on => _config.Panel.ShowMeters = on);
+        Check(page, "Show processor and memory use", _config.Panel.ShowMeters, on => _config.Panel.ShowMeters = on);
+        Check(page, "Show network speed beside them", _config.Panel.ShowNetwork, on => _config.Panel.ShowNetwork = on);
+        Check(page, "Show the launcher's button", _config.Panel.ShowLauncher, on => _config.Panel.ShowLauncher = on);
         Check(page, "Open a card when the cursor rests on a part of the panel", _config.Panel.ShowCards, on => _config.Panel.ShowCards = on);
         Number(page, "Size", (decimal)Math.Clamp(_config.Panel.Scale, 0.5, 3.0), 0.5m, 3.0m, 0.1m, value => _config.Panel.Scale = (double)value, decimals: 1);
+
+        Heading(page, "At the left end of the taskbar");
+        Note(page, "These parts sit at the main taskbar's left end while it is empty, as it is with the icons in the middle. Otherwise they stay with the rest, beside the tray.");
+        var left = PanelPartNames.Parse(_config.Panel.LeftParts);
+        Checks(page, PanelPartNames.Movable.Select(part => (part.Text, (left & part.Part) != 0, (Action<bool>)(on =>
+        {
+            _config.Panel.LeftParts.RemoveAll(name => string.Equals(name?.Trim(), part.Name, StringComparison.OrdinalIgnoreCase));
+            if (on)
+                _config.Panel.LeftParts.Add(part.Name);
+        }))).ToArray());
 
         Heading(page, "Weather");
         Note(page, "A city (\"Chicago, IL\"), a postal code, or coordinates (\"41.88, -87.63\"). Empty for no weather.");
@@ -332,7 +344,8 @@ internal sealed class SettingsForm : Form
                 ("Weather", entry.ShowWeather, on => entry.ShowWeather = on),
                 ("Volume", entry.ShowVolume, on => entry.ShowVolume = on),
                 ("Playing", entry.ShowMedia, on => entry.ShowMedia = on),
-                ("Meters", entry.ShowMeters, on => entry.ShowMeters = on));
+                ("Meters", entry.ShowMeters, on => entry.ShowMeters = on),
+                ("Launcher", entry.ShowLauncher, on => entry.ShowLauncher = on));
             Choice(page, "Where the parts sit", entry.Align,
                 monitor.HasTaskbar
                     ? [("auto", "Wherever is free"), ("left", "At the left end"), ("center", "In the widest gap"), ("right", "Beside the clock")]

@@ -70,7 +70,10 @@ internal static class Theme
     public static readonly Color Alert = Color.FromArgb(0xff, 0x5a, 0x5a);
 }
 
-/// <summary>The parts of the panel that can open a card, left to right.</summary>
+/// <summary>
+/// The parts of the panel the mouse can be on. All but <see cref="Swap"/> open
+/// a card; that one is the output device's icon, a button that swaps the output.
+/// </summary>
 internal enum PanelPart
 {
     None = 0,
@@ -80,6 +83,8 @@ internal enum PanelPart
     Volume = 4,
     Clock = 5,
     Weather = 6,
+    Swap = 7,
+    Launcher = 8,
 }
 
 /// <summary>

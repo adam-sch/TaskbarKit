@@ -110,6 +110,7 @@ internal sealed unsafe class MouseHook : IDisposable
     private long _lastWantedAt;
     private long _keyboardWantedAt;
     private bool _middleDownSwallowed;
+    private bool _leftDownSwallowed;
     private long _middleDownAt;
     private long _altDownAt;
     private bool _cheatSheetShown;
@@ -158,6 +159,12 @@ internal sealed unsafe class MouseHook : IDisposable
     /// (<see cref="PanelHotspots.Surface"/>). Set before Start.
     /// </summary>
     public uint CardMessage { get; init; }
+
+    /// <summary>
+    /// Posted when a part of a panel that is a button is clicked: wParam is
+    /// the part, lParam the panel's number.
+    /// </summary>
+    public uint PanelClickMessage { get; init; }
 
     /// <summary>Posted when a full-screen app comes to the front or leaves it. Set before Start.</summary>
     public uint FullScreenMessage { get; init; }
@@ -435,18 +442,23 @@ internal sealed unsafe class MouseHook : IDisposable
             _hoverSince = now;
         }
 
+        // A button on a part's tile has no card of its own, and counts as
+        // part of the tile it is on while that tile's card is open.
+        bool hasCard = !over.IsNone && over.Part != PanelPart.Swap;
+        bool onOwnButton = over.Part == PanelPart.Swap && _cardPart == new PanelSpot(over.Surface, PanelPart.Volume);
+
         if (_cardPart.IsNone)
         {
             // Not while a button is down: that is something being dragged past.
-            if (!over.IsNone && now - _hoverSince >= CardOpenDelayMs && !IsMouseButtonDown())
+            if (hasCard && now - _hoverSince >= CardOpenDelayMs && !IsMouseButtonDown())
                 OpenCard(over);
         }
-        else if (over == _cardPart || nearCard || CardDragging?.Invoke() == true)
+        else if (over == _cardPart || onOwnButton || nearCard || CardDragging?.Invoke() == true)
         {
             // A slider being dragged keeps its card, wherever the drag wanders.
             _cardLeftAt = 0;
         }
-        else if (!over.IsNone)
+        else if (hasCard)
         {
             if (now - _hoverSince >= CardSwitchDelayMs)
                 OpenCard(over);
@@ -835,6 +847,44 @@ internal sealed unsafe class MouseHook : IDisposable
                     break;
                 }
 
+                case Native.WM_LBUTTONDOWN:
+                {
+                    // A click on a part of a panel. The panel's windows let
+                    // the mouse through, so the click would otherwise land on
+                    // the empty taskbar under them, which has no use for it.
+                    // A button on the panel is pressed; any other part opens
+                    // its card at once, without the wait.
+                    if (Keyboard.HeldModifiers() == 0 && PanelPartAt(data->pt) is { IsNone: false } spot)
+                    {
+                        if (spot.Part == PanelPart.Swap)
+                        {
+                            if (PanelClickMessage == 0)
+                                break;
+                            Native.PostMessageW(_targetWindow, PanelClickMessage, (nuint)(int)spot.Part, spot.Surface);
+                        }
+                        else if (!_cardsEnabled || CardMessage == 0)
+                        {
+                            break;
+                        }
+                        else if (spot != _cardPart)
+                        {
+                            OpenCard(spot);
+                        }
+
+                        _leftDownSwallowed = true;
+                        return 1;
+                    }
+                    break;
+                }
+
+                case Native.WM_LBUTTONUP:
+                    if (_leftDownSwallowed)
+                    {
+                        _leftDownSwallowed = false;
+                        return 1;
+                    }
+                    break;
+
                 case Native.WM_MBUTTONDOWN:
                 {
                     // A plain middle click on what's playing plays or pauses it.
@@ -870,6 +920,16 @@ internal sealed unsafe class MouseHook : IDisposable
         }
 
         return Native.CallNextHookEx(0, nCode, wParam, lParam);
+    }
+
+    /// <summary>The part of a panel at this point, where the taskbar or bar it is on is really showing.</summary>
+    private PanelSpot PanelPartAt(Native.POINT pt)
+    {
+        if (PanelAt(pt, cursorKnown: true, out _) is not { } spots)
+            return PanelSpot.None;
+
+        var part = spots.At(pt.X, pt.Y);
+        return part != PanelPart.None && IsTaskbarAt(pt) ? new PanelSpot(spots.Surface, part) : PanelSpot.None;
     }
 
     /// <summary>Which message a middle press at this point should become, or 0 to leave it alone.</summary>

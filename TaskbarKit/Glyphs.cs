@@ -25,6 +25,11 @@ internal static class Glyphs
     public const string Next = "";
     public const string Previous = "";
 
+    // Drawn by hand, like the device icons: nothing in the icon font reads at this size.
+    public const string Launcher = "\uF8E0";
+    public const string Processor = "\uF8E1";
+    public const string Memory = "\uF8E2";
+
     public const string ChevronLeft = "";
     public const string ChevronRight = "";
     public const string Settings = "";
@@ -69,6 +74,12 @@ internal static class Glyphs
                 DrawHeadphones(g, box, color);
             else if (glyph == Speakers)
                 DrawSpeaker(g, box, color);
+            else if (glyph == Launcher)
+                DrawLauncher(g, box, color);
+            else if (glyph == Processor)
+                DrawProcessor(g, box, color);
+            else if (glyph == Memory)
+                DrawMemory(g, box, color);
             else
                 DrawFontGlyph(g, glyph, box, color);
         }
@@ -107,6 +118,62 @@ internal static class Glyphs
         cabinet.AddEllipse(8f - 1.1f, 10.1f - 1.1f, 2.2f, 2.2f);
         using var brush = new SolidBrush(color);
         g.FillPath(brush, cabinet);
+    }
+
+    // Four blocks, the way an app list is usually drawn, with one of them
+    // turned on its corner to say "start something".
+    private static void DrawLauncher(Graphics g, RectangleF box, Color color)
+    {
+        UseGrid(g, box);
+
+        using var blocks = new GraphicsPath(FillMode.Winding);
+        AddRoundedRect(blocks, 1.4f, 1.4f, 5.8f, 5.8f, 1.5f);
+        AddRoundedRect(blocks, 1.4f, 8.8f, 5.8f, 5.8f, 1.5f);
+        AddRoundedRect(blocks, 8.8f, 8.8f, 5.8f, 5.8f, 1.5f);
+        blocks.StartFigure();
+        blocks.AddPolygon(new[] { new PointF(11.7f, 0.5f), new PointF(15.5f, 4.3f), new PointF(11.7f, 8.1f), new PointF(7.9f, 4.3f) });
+        using var brush = new SolidBrush(color);
+        g.FillPath(brush, blocks);
+    }
+
+    // A chip seen from above: a square body with a core, and legs on every side.
+    private static void DrawProcessor(Graphics g, RectangleF box, Color color)
+    {
+        UseGrid(g, box);
+
+        using var body = new Pen(color, 1.5f);
+        using var outline = new GraphicsPath();
+        AddRoundedRect(outline, 3.2f, 3.2f, 9.6f, 9.6f, 1.6f);
+        g.DrawPath(body, outline);
+
+        using var brush = new SolidBrush(color);
+        g.FillRectangle(brush, 6.1f, 6.1f, 3.8f, 3.8f);
+
+        using var leg = new Pen(color, 1.4f);
+        foreach (float at in (float[])[5.6f, 10.4f])
+        {
+            g.DrawLine(leg, at, 0.6f, at, 2.6f);
+            g.DrawLine(leg, at, 13.4f, at, 15.4f);
+            g.DrawLine(leg, 0.6f, at, 2.6f, at);
+            g.DrawLine(leg, 13.4f, at, 15.4f, at);
+        }
+    }
+
+    // A memory module on its edge: a long board, its chips, and the contacts below.
+    private static void DrawMemory(Graphics g, RectangleF box, Color color)
+    {
+        UseGrid(g, box);
+
+        using var board = new Pen(color, 1.5f);
+        using var outline = new GraphicsPath();
+        AddRoundedRect(outline, 1.2f, 3.8f, 13.6f, 7f, 1.2f);
+        g.DrawPath(board, outline);
+
+        using var brush = new SolidBrush(color);
+        g.FillRectangle(brush, 4.1f, 6.1f, 2.2f, 2.4f);
+        g.FillRectangle(brush, 9.7f, 6.1f, 2.2f, 2.4f);
+        foreach (float at in (float[])[2.6f, 6.1f, 9.6f, 13.1f])
+            g.FillRectangle(brush, at - 0.7f, 11.4f, 1.4f, 2.4f);
     }
 
     private static void UseGrid(Graphics g, RectangleF box)

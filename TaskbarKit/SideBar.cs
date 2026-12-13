@@ -716,6 +716,7 @@ internal sealed class SideBars : IDisposable
                     Volume = config.ShowVolume ? status.Volume : null,
                     Meters = config.ShowMeters ? status.Meters : null,
                     Media = config.ShowMedia ? status.Media : null,
+                    Launcher = config.ShowLauncher && status.Launcher,
                 };
 
                 var content = PanelContent.Create(DateTime.Now, config.ShowWeather ? _owner._weather : null, status, Hover, config.ShowClock);
@@ -738,7 +739,7 @@ internal sealed class SideBars : IDisposable
         // True when the parts this bar shows read the same in both.
         private static bool SameParts(PanelStatus now, PanelStatus? before, MonitorBarConfig config)
         {
-            if (before == null || now.MicMuted != before.MicMuted)
+            if (before == null || now.MicMuted != before.MicMuted || now.CanSwap != before.CanSwap || now.Launcher != before.Launcher)
                 return false;
             if (ReferenceEquals(now, before))
                 return true;

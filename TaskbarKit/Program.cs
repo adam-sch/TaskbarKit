@@ -341,6 +341,13 @@ internal static class Cli
 
             var (left, right, flush) = TaskbarPanel.FreeSpan(bar, one.Occupied, Native.GetDpiForWindow(taskbar) / 96f, null);
             Console.WriteLine($"  taskbar at {bar.Left},{bar.Top}: {one.Occupied.Length} things, {ms} ms; free for a panel: x {left}-{right} ({right - left} px), against the {flush.ToString().ToLowerInvariant()}");
+
+            // The main taskbar's own panel sits by the tray; this is where the parts moved to its left end would go.
+            if (taskbar == taskbars[0])
+            {
+                var (from, to) = TaskbarPanel.LeadSpan(bar, one.Occupied, Native.GetDpiForWindow(taskbar) / 96f);
+                Console.WriteLine(to > from ? $"    its left end is free: x {from}-{to} ({to - from} px)" : "    its left end is taken");
+            }
         }
 
         // What a middle click would close and what the wheel would turn, per app button.
@@ -688,8 +695,8 @@ internal static class Cli
         Color lightTaskbar = Color.FromArgb(238, 238, 238);
         var none = PanelStatus.None;
         var micMuted = none with { MicMuted = true };
-        var everything = new PanelStatus(true, Glyphs.Headphones, "38%", new MeterView("CPU 7%  RAM 41%", "↓ 1.2M  ↑ 64K"));
-        var speakers = new PanelStatus(false, Glyphs.Speakers, "100%", new MeterView("CPU 100%  RAM 93%", "↓ 48M  ↑ 2.5M"));
+        var everything = new PanelStatus(true, Glyphs.Headphones, "38%", new MeterView(7, 41, "1.2M", "64K"), CanSwap: true, Launcher: true);
+        var speakers = new PanelStatus(false, Glyphs.Speakers, "100%", new MeterView(100, 93, "48M", "2.5M", ShowNetwork: false), CanSwap: true, Launcher: true);
         var muted = new PanelStatus(false, Glyphs.Mute, "Muted", null, new MediaView("A Very Long Song Title That Will Not Fit In The Panel", "Some Artist", false));
         speakers = speakers with { Media = new MediaView("Clair de Lune", "Claude Debussy", true) };
 

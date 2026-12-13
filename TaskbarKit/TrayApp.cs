@@ -21,12 +21,14 @@ internal sealed class MessageWindow : NativeWindow
     public const int WM_BAR_HOVER = Native.WM_APP + 13;
     public const int WM_BARS_REFRESH = Native.WM_APP + 14;
     public const int WM_FULL_SCREEN = Native.WM_APP + 15;
+    public const int WM_PANEL_CLICK = Native.WM_APP + 16;
 
     public event Action? TaskCloseRequested;
 
     public event Action<bool>? CheatSheetRequested;
     public event Action<int>? MediaCommand;
     public event Action<int, int>? CardRequested;
+    public event Action<int, int>? PanelClicked;
     public event Action<int>? BarHover;
     public event Action? BarsRefresh;
     public event Action? FullScreenChanged;
@@ -70,6 +72,9 @@ internal sealed class MessageWindow : NativeWindow
                 return;
             case WM_CARD:
                 CardRequested?.Invoke((int)m.WParam, (int)m.LParam);
+                return;
+            case WM_PANEL_CLICK:
+                PanelClicked?.Invoke((int)m.WParam, (int)m.LParam);
                 return;
             case WM_BAR_HOVER:
                 BarHover?.Invoke((int)m.WParam);
@@ -299,6 +304,7 @@ internal sealed class TrayApp : ApplicationContext
         _window.CheatSheetRequested += OnCheatSheetRequested;
         _window.MediaCommand += OnMediaCommand;
         _window.CardRequested += OnCardRequested;
+        _window.PanelClicked += OnPanelClicked;
         _window.BarHover += key => _bars.SetHover(key);
         _window.BarsRefresh += () => _bars.Weather = _weather?.Current;
         _window.FullScreenChanged += () => _bars.CheckCovers();
@@ -334,6 +340,7 @@ internal sealed class TrayApp : ApplicationContext
             Bars = () => _bars.Spots,
             MediaMessage = MessageWindow.WM_MEDIA,
             CardMessage = MessageWindow.WM_CARD,
+            PanelClickMessage = MessageWindow.WM_PANEL_CLICK,
             CardWheelMessage = MessageWindow.WM_CARD_WHEEL,
             FullScreenMessage = MessageWindow.WM_FULL_SCREEN,
             CardBounds = () => _cards.ScreenBounds,
@@ -575,6 +582,17 @@ internal sealed class TrayApp : ApplicationContext
             Log.Error("Showing a card", ex);
             _cards.HideCard();
         }
+    }
+
+    // A click on a part of a panel that is a button. The output device's
+    // icon is the only one: it swaps the output, as the hotkey does.
+    private void OnPanelClicked(int part, int surface)
+    {
+        if ((PanelPart)part != PanelPart.Swap)
+            return;
+
+        Swap();
+        RefreshStatus();
     }
 
     private void OnCardWheel(int delta)
@@ -1254,9 +1272,14 @@ internal sealed class TrayApp : ApplicationContext
                 meters = null;
             else if (sampleMeters)
                 meters = _meters.Sample() ?? meters;
+            if (meters != null && meters.ShowNetwork != panel.ShowNetwork)
+                meters = meters with { ShowNetwork = panel.ShowNetwork };
 
             var media = panel.ShowMedia || _bars.WantsMedia || _panel.SideWantsMedia ? _media.Current : null;
-            _status = new PanelStatus(_micMuted == true, glyph, volume, meters, media);
+
+            // With two devices to swap between, the device's icon is a button that swaps.
+            bool canSwap = Switcher.Configured(_config).Count >= 2;
+            _status = new PanelStatus(_micMuted == true, glyph, volume, meters, media, canSwap);
             _panel.Status = _status with
             {
                 AudioGlyph = panel.ShowVolume ? glyph : null,
@@ -1320,6 +1343,7 @@ internal sealed class TrayApp : ApplicationContext
         _panel.Scale = double.IsFinite(scale) ? (float)Math.Clamp(scale, 0.5, 3.0) : 1f;
         _panel.LightTaskbar = IsLightTaskbar();
         _panel.SideConfig = _config.SideBars;
+        _panel.LeftParts = PanelPartNames.Parse(_config.Panel.LeftParts);
         _panel.OtherTaskbars = _config.Panel.OtherTaskbars;
         _panel.Enabled = _config.Panel.Enabled;
         _bars.Configure(_config.SideBars, _panel.Scale, _panel.LightTaskbar);
