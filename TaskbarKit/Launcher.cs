@@ -252,8 +252,10 @@ internal static class Launcher
 
         // A file on another PC is taken for what it is called, not asked
         // after: one that is off takes seconds to say so.
+        // By its name alone, too: a mapped drive's letter is not in the path
+        // Windows gives for the running program.
         if (OnNetwork(target))
-            return target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? new LaunchIdentity(target, null, null) : null;
+            return target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? new LaunchIdentity(Path.GetFileName(target), null, null) : null;
 
         var (exe, appId) = ShellApps.Identify(target);
 
@@ -404,16 +406,32 @@ internal sealed class RunningApps
 
             // A process that can't be opened (it runs as administrator) is
             // taken at its name.
-            // An app that updates itself keeps each version in a folder of
-            // its own, below the one its Start menu entry names: the same
-            // program anywhere under that folder is the app.
             string? path = AppMatch.Describe(pid).ExePath;
             if (path == null || !Path.IsPathFullyQualified(exePath)
                 || string.Equals(path, exePath, StringComparison.OrdinalIgnoreCase)
-                || (Path.GetDirectoryName(exePath) is { Length: > 3 } folder
-                    && path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)))
+                || IsVersionOf(path, exePath))
                 yield return pid;
         }
+    }
+
+    /// <summary>
+    /// An app that updates itself keeps each version in a folder of its own,
+    /// one below the folder its Start menu entry names and called after the
+    /// version ("app-1.2.3"). The same program there is the app. Any deeper,
+    /// or in a folder with no number to its name, it is something else that
+    /// happens to share the name, and is not to be closed with the group.
+    /// </summary>
+    internal static bool IsVersionOf(string running, string named)
+    {
+        if (Path.GetDirectoryName(named) is not { Length: > 3 } folder
+            || !running.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string below = running[(folder.Length + 1)..];
+        int cut = below.IndexOf('\\');
+        return cut > 0 && below.IndexOf('\\', cut + 1) < 0
+            && below[..cut].Any(char.IsAsciiDigit)
+            && string.Equals(below[(cut + 1)..], Path.GetFileName(named), StringComparison.OrdinalIgnoreCase);
     }
 
     private bool Matches(int index, LaunchIdentity identity)

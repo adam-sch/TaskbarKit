@@ -55,6 +55,12 @@ internal static class SelfTest
         span = TaskbarPanel.LeadSpan(bar, [Box(0, 600), tray], 1.25f);
         Check("left end, icons at the left and few of them: none", span == (0, 0), $"{span}");
 
+        span = TaskbarPanel.LeadSpan(bar, [Box(0, 600), Box(3380, 3560), tray], 1.25f);
+        Check("left end, icons at the left with Widgets beside the clock: none", span == (0, 0), $"{span}");
+
+        span = TaskbarPanel.LeadSpan(bar, [Box(0, 120), tray], 1.25f);
+        Check("left end, icons at the left and only Start: none", span == (0, 0), $"{span}");
+
         span = TaskbarPanel.LeadSpan(bar, [Box(0, 3000), tray], 1.25f);
         Check("left end, icons at the left and many of them: none", span == (0, 0), $"{span}");
 
@@ -114,7 +120,7 @@ internal static class SelfTest
         var far = new LauncherItemConfig { Name = "", Target = @"\\no-such-host-zz\share\tool.exe" };
         var farIdentity = Launcher.Identify(far);
         string farName = Launcher.NameOf(far);
-        Check("a file on a PC that is off is not asked after", timer.ElapsedMilliseconds < 500 && farName == "tool.exe" && farIdentity?.ExePath == far.Target, $"{timer.ElapsedMilliseconds} ms, {farName}");
+        Check("a file on a PC that is off is not asked after", timer.ElapsedMilliseconds < 500 && farName == "tool.exe" && farIdentity?.ExePath == "tool.exe", $"{timer.ElapsedMilliseconds} ms, {farName}");
 
         var named = new LauncherItemConfig { Name = "  Mine  ", Target = "C:\\x.exe" };
         Check("an item's own name comes first", Launcher.NameOf(named) == "Mine");
@@ -148,6 +154,12 @@ internal static class SelfTest
         string? above = Path.GetDirectoryName(Path.GetDirectoryName(self));
         if (above is { Length: > 3 })
             Check("the same program in a folder below counts", running.IsRunning(new LaunchIdentity(Path.Combine(above, Path.GetFileName(self)), null, null)));
+
+        Check("a version's folder below counts", RunningApps.IsVersionOf(@"C:\Apps\Chat\app-1.0.9271\Chat.exe", @"C:\Apps\Chat\Chat.exe"));
+        Check("a folder with no number does not", !RunningApps.IsVersionOf(@"C:\Apps\Chat\beta\Chat.exe", @"C:\Apps\Chat\Chat.exe"));
+        Check("nor two folders down", !RunningApps.IsVersionOf(@"C:\Tools\envs\v3\tool.exe", @"C:\Tools\tool.exe"));
+        Check("nor another program there", !RunningApps.IsVersionOf(@"C:\Apps\Chat\app-1.0\Other.exe", @"C:\Apps\Chat\Chat.exe"));
+        Check("nor a folder beside it", !RunningApps.IsVersionOf(@"C:\Apps\Chat2\app-1.0\Chat.exe", @"C:\Apps\Chat\Chat.exe"));
 
         Check("nothing is not running", !running.IsRunning(null));
         Check("an app ID nobody has is not running", !running.IsRunning(new LaunchIdentity(null, "No.Such.App_zz!App", null)));

@@ -1045,7 +1045,7 @@ internal sealed class TaskbarPanel : IDisposable
             // away while Start is open on it. Asked for again, now and then,
             // and less and less often while it keeps failing.
             long now = Environment.TickCount64;
-            if (now >= _leadRescanAt && (_scanDueAt == 0 || _scanIsRoutine))
+            if (_leadScan && now >= _leadRescanAt && (_scanDueAt == 0 || _scanIsRoutine))
             {
                 _leadRescanAt = now + _leadRescanMs;
                 _leadRescanMs = Math.Min(_leadRescanMs * 2, 60000);
@@ -1207,21 +1207,21 @@ internal sealed class TaskbarPanel : IDisposable
     /// is none worth having. With the icons in the middle it runs from the
     /// edge to Start, or from the Widgets button to Start where that button
     /// is shown: the first good gap that begins in the taskbar's left quarter.
-    /// The stretch after the last button, which runs up to the clock, is never
-    /// it, even when it begins there, as it does with the icons at the left
-    /// and few of them: a panel there would move with every window that opens.
+    /// It has to end before the taskbar's middle, as it does where the icons
+    /// are centred and so lie across the middle. With the icons at the left
+    /// and few of them, the stretch after the last button begins in the left
+    /// quarter too, but runs on to the clock or to the Widgets button beside
+    /// it: a panel there would move with every window that opens.
     /// </summary>
     internal static (int Left, int Right) LeadSpan(Native.RECT bar, Native.RECT[] occupied, float dpiScale)
     {
         int width = bar.Right - bar.Left;
-        var gaps = Gaps(bar, occupied, dpiScale, out bool hasTray);
-        int count = gaps.Count - (hasTray ? 2 : 1);
-        for (int i = 0; i < count; i++)
+        int middle = bar.Left + width / 2;
+        foreach (var gap in Gaps(bar, occupied, dpiScale, out _))
         {
-            var gap = gaps[i];
             if (gap.Left > bar.Left + width / 4)
                 break;
-            if (gap.Right - gap.Left >= width / 8)
+            if (gap.Right - gap.Left >= width / 8 && gap.Right <= middle)
                 return gap;
         }
 
@@ -1506,8 +1506,8 @@ internal sealed class TaskbarPanel : IDisposable
         try
         {
             var before = _rooms;
-            var rooms = new Dictionary<nint, Native.RECT[]>(taskbars.Length);
-            bool changed = before.Count != taskbars.Length;
+            var rooms = new Dictionary<nint, Native.RECT[]>(taskbars.Length + 1);
+            bool changed = false;
             foreach (nint taskbar in taskbars)
             {
                 before.TryGetValue(taskbar, out var known);
@@ -1532,6 +1532,16 @@ internal sealed class TaskbarPanel : IDisposable
                 changed |= !ReferenceEquals(use, known);
             }
 
+            // A taskbar that was left out this time keeps what was known of
+            // it: the main one is not read while a full-screen app covers it,
+            // and its left end is wanted the moment that app leaves.
+            foreach (var (taskbar, known) in before)
+            {
+                if (!rooms.ContainsKey(taskbar) && Native.IsWindow(taskbar))
+                    rooms[taskbar] = known;
+            }
+
+            changed |= rooms.Count != before.Count;
             if (changed)
             {
                 _rooms = rooms;

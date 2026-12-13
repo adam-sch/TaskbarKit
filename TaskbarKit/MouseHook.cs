@@ -857,6 +857,10 @@ internal sealed unsafe class MouseHook : IDisposable
 
                 case Native.WM_LBUTTONDOWN:
                 {
+                    // A new press means the release of the last one came and
+                    // went, seen or not.
+                    _leftDownSwallowed = false;
+
                     // A click on a part of a panel. The panel's windows let
                     // the mouse through, so the click would otherwise land on
                     // the empty taskbar under them, which has no use for it.
