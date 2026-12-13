@@ -5,8 +5,12 @@ using System.Globalization;
 
 namespace TaskbarKit;
 
-/// <summary>The weather half of the panel, already turned into the text it shows.</summary>
-internal sealed record WeatherView(WeatherKind Kind, bool IsDay, string Temperature, string Low, string High, float Position);
+/// <summary>
+/// The weather half of the panel, already turned into the text it shows.
+/// <paramref name="Line"/> is what is on its way ("Rain in 25 min") or, with
+/// nothing coming, the weather in words; <paramref name="Coming"/> says which.
+/// </summary>
+internal sealed record WeatherView(WeatherKind Kind, bool IsDay, string Temperature, string Low, string High, string Line, bool Coming);
 
 /// <summary>
 /// State from the rest of the app that the panel shows next to the clock: a
@@ -44,27 +48,47 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
             now.ToString("tt", culture),
             now.ToString("dddd", culture),
             now.ToString("MMM d", culture),
-            View(weather),
+            View(weather, now),
             status ?? PanelStatus.None,
             hover,
             clock);
     }
 
-    private static WeatherView? View(WeatherSnapshot? weather)
+    private sealed record Viewed(WeatherSnapshot Reading, long Minute, WeatherView? View);
+
+    private static volatile Viewed? _viewed;
+
+    // The panel asks many times a second, and the line about rain counts down
+    // by the minute, so the words are worked out once a minute for a reading.
+    // Two threads ask; at worst both work it out.
+    private static WeatherView? View(WeatherSnapshot? weather, DateTime at)
     {
-        if (weather == null || DateTime.UtcNow - weather.FetchedUtc > WeatherGoesStaleAfter)
+        if (weather == null)
+            return null;
+
+        long minute = at.Ticks / TimeSpan.TicksPerMinute;
+        if (_viewed is { } viewed && ReferenceEquals(viewed.Reading, weather) && viewed.Minute == minute)
+            return viewed.View;
+
+        var view = Describe(weather);
+        _viewed = new Viewed(weather, minute, view);
+        return view;
+    }
+
+    private static WeatherView? Describe(WeatherSnapshot weather)
+    {
+        if (DateTime.UtcNow - weather.FetchedUtc > WeatherGoesStaleAfter)
             return null;
 
         // The forecast's low and high are stretched to take in the reading, so
-        // the number shown is never outside the range drawn next to it.
+        // the number shown is never outside the range given next to it.
         int now = Round(weather.Temperature);
         int low = Math.Min(Round(weather.Low), now);
         int high = Math.Max(Round(weather.High), now);
 
-        float position = high > low ? Math.Clamp((float)((weather.Temperature - low) / (high - low)), 0f, 1f) : 0.5f;
-        position = MathF.Round(position * 50f) / 50f;
-
-        return new WeatherView(weather.Kind, weather.IsDay, Degrees(now), Degrees(low), Degrees(high), position);
+        string? coming = weather.RainNoteBrief;
+        return new WeatherView(weather.Kind, weather.IsDay, Degrees(now), Degrees(low), Degrees(high),
+            coming ?? WeatherSnapshot.Describe(weather.Code), coming != null);
     }
 
     private static int Round(double value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
@@ -75,8 +99,8 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
 
 /// <summary>
 /// Draws the panel: the time with a small AM or PM, the day over the date, a
-/// divider, then the weather icon, the temperature, and a bar running from
-/// today's low to today's high with a dot where the temperature is now.
+/// divider, then the weather icon, the temperature, and two small lines: what
+/// is on its way, or the weather in words, over today's high and low.
 /// </summary>
 internal static class PanelRenderer
 {
@@ -144,7 +168,7 @@ internal static class PanelRenderer
                 Glyphs.Draw(g, glyph, new RectangleF(MathF.Round(x), MathF.Round(centre - size / 2f), size, size), color)));
         }
 
-        void Stack(string top, string bottom, string? widestTop = null, string? widestBottom = null)
+        void Stack(string top, string bottom, string? widestTop = null, string? widestBottom = null, Color? topInk = null)
         {
             // One line on its own sits in the middle, not above an empty one.
             if (bottom.Length == 0 && widestBottom == null)
@@ -162,7 +186,7 @@ internal static class PanelRenderer
                 width = Math.Max(width, Measure(widestBottom, small));
             items.Add(new Item(width, (g, x) =>
             {
-                DrawText(g, top, small, soft, x, first, format);
+                DrawText(g, top, small, topInk ?? soft, x, first, format);
                 DrawText(g, bottom, small, softer, x, first + lineGap, format);
             }));
         }
@@ -188,25 +212,6 @@ internal static class PanelRenderer
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;
                 g.DrawImage(icon, new Rectangle((int)MathF.Round(x), (int)MathF.Round(centre - size / 2f), size, size));
                 g.Restore(state);
-            }));
-        }
-
-        void RangeBar(float position)
-        {
-            float width = MathF.Round(60f * scale);
-            float thick = MathF.Max(2f, MathF.Round(3f * scale));
-            float dot = 9f * scale;
-            items.Add(new Item(width, (g, x) =>
-            {
-                float left = MathF.Round(x);
-                using (var track = Pill(left, MathF.Round(centre - thick / 2f), width, thick))
-                using (var brush = new SolidBrush(faint))
-                    g.FillPath(brush, track);
-
-                // The dot stays inside the ends of the bar.
-                float dotCentre = left + dot / 2f + position * (width - dot);
-                using var dotBrush = new SolidBrush(ink);
-                g.FillEllipse(dotBrush, dotCentre - dot / 2f, centre - dot / 2f, dot, dot);
             }));
         }
 
@@ -298,12 +303,11 @@ internal static class PanelRenderer
                 Icon(weather);
                 Gap(8);
                 Text(weather.Temperature, big, ink);
-                Gap(14);
-                Text(weather.Low, small, softer);
-                Gap(7);
-                RangeBar(weather.Position);
-                Gap(7);
-                Text(weather.High, small, softer);
+                Gap(10);
+
+                // Something on its way is brighter than a plain description.
+                Stack(Fit(weather.Line, small, 150f * scale), $"↑ {weather.High}  ↓ {weather.Low}",
+                    topInk: weather.Coming ? ink : null);
             });
         }
 
@@ -367,14 +371,5 @@ internal static class PanelRenderer
         float ascent = font.Size * family.GetCellAscent(font.Style) / family.GetEmHeight(font.Style);
         using var brush = new SolidBrush(color);
         g.DrawString(text, font, brush, MathF.Round(x), MathF.Round(baseline) - ascent, format);
-    }
-
-    private static GraphicsPath Pill(float x, float y, float width, float height)
-    {
-        var path = new GraphicsPath();
-        path.AddArc(x, y, height, height, 90f, 180f);
-        path.AddArc(x + width - height, y, height, height, 270f, 180f);
-        path.CloseFigure();
-        return path;
     }
 }

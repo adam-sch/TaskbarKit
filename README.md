@@ -5,7 +5,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 - **Swap the audio output** between two or more devices with a hotkey or a click on the tray icon.
 - **Mute the microphone** with one key, with a red indicator on the taskbar while it's muted.
 - **Scroll over the taskbar** to change the volume, or over an app's button to change just that app; **middle-click** empty taskbar space to mute, or an app's button to close it.
-- **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, and the day's low-to-high range. Optionally also what's playing, the output device and volume, and CPU, memory and network use.
+- **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, what's on its way ("Rain in 25 min"), and the day's high and low. Optionally also what's playing, the output device and volume, and CPU, memory and network use.
 - **A card under each part of the panel.** Rest the cursor on a part and a card opens under it:
   - **Weather:** the conditions now, the next 12 hours, the week ahead, and a note when rain is about to start or stop.
   - **Clock:** the time with seconds, the date in full, and a month calendar with week numbers that the wheel or the arrows turn.
@@ -117,7 +117,7 @@ The **Monitors** page of the settings window lists the monitors and what each on
 | `monitor` | | Which monitor the entry is for |
 | `enabled` | `true` | Show anything on this monitor |
 | `showClock` | `true` | The time, day and date |
-| `showWeather` | `true` | The weather icon, temperature and range |
+| `showWeather` | `true` | The weather icon, the temperature, what's coming, and the day's high and low |
 | `showVolume` | `true` | The output device and its volume |
 | `showMedia` | `false` | What's playing |
 | `showMeters` | `false` | CPU, memory and network |

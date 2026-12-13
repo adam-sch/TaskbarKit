@@ -203,7 +203,12 @@ internal static class CardPreviews
         {
             Hours = hours,
             Days = days,
-            Soon = [(DateTime.Now.AddMinutes(-5), 0), (DateTime.Now.AddMinutes(10), 0), (DateTime.Now.AddMinutes(25), 0.4)],
+            Soon =
+            [
+                (DateTime.Now.AddMinutes(-5), 0), (DateTime.Now.AddMinutes(10), 0), (DateTime.Now.AddMinutes(25), 0.4),
+                (DateTime.Now.AddMinutes(40), 1.2), (DateTime.Now.AddMinutes(55), 1.7), (DateTime.Now.AddMinutes(70), 1.3),
+                (DateTime.Now.AddMinutes(85), 0.8), (DateTime.Now.AddMinutes(100), 0.3), (DateTime.Now.AddMinutes(115), 0.1),
+            ],
             FeelsLike = 49,
             Wind = 8,
             WindFrom = 315,

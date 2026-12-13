@@ -28,6 +28,28 @@ internal static class Theme
     public static readonly Color Line = Color.FromArgb(0x2e, 0x2e, 0x2e);
     public static readonly Color Track = Color.FromArgb(0x38, 0x38, 0x38);
 
+    /// <summary>
+    /// The ground of a card whose sections sit on tiles: darker than
+    /// <see cref="Surface"/>, so a tile lifts off it.
+    /// </summary>
+    public static readonly Color Ground = Color.FromArgb(0x17, 0x17, 0x17);
+
+    /// <summary>A tile, its edge, the lighter line along its top, and the shade under it.</summary>
+    public static readonly Color Tile = Color.FromArgb(0x23, 0x23, 0x23);
+    public static readonly Color TileEdge = Color.FromArgb(0x30, 0x30, 0x30);
+    public static readonly Color TileLight = Color.FromArgb(0x2c, 0x2c, 0x2c);
+    public static readonly Color TileShade = Color.FromArgb(0x0e, 0x0e, 0x0e);
+
+    /// <summary>One colour moved part of the way to another: 0 is all <paramref name="from"/>, 1 all <paramref name="to"/>.</summary>
+    public static Color Blend(Color from, Color to, double amount)
+    {
+        amount = Math.Clamp(amount, 0, 1);
+        return Color.FromArgb(
+            (int)Math.Round(from.R + (to.R - from.R) * amount),
+            (int)Math.Round(from.G + (to.G - from.G) * amount),
+            (int)Math.Round(from.B + (to.B - from.B) * amount));
+    }
+
     public static readonly Color Ink = Color.FromArgb(0xf2, 0xf2, 0xf2);
     public static readonly Color Ink2 = Color.FromArgb(0xb8, 0xb8, 0xb8);
     public static readonly Color Ink3 = Color.FromArgb(0x84, 0x84, 0x84);
@@ -128,6 +150,9 @@ internal sealed class CardFonts : IDisposable
     public readonly Font Small;
     public readonly Font Large;
 
+    /// <summary>The one line a card leads with.</summary>
+    public readonly Font Head;
+
     public CardFonts(float scale)
     {
         Scale = scale;
@@ -137,6 +162,7 @@ internal sealed class CardFonts : IDisposable
         Strong = new Font(face, 13f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
         Small = new Font(face, 11.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
         Large = new Font(face, 26f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        Head = new Font(face, 19f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
     }
 
     private readonly Dictionary<Font, int> _heights = new();
@@ -216,6 +242,7 @@ internal sealed class CardFonts : IDisposable
         Strong.Dispose();
         Small.Dispose();
         Large.Dispose();
+        Head.Dispose();
     }
 }
 
@@ -237,8 +264,10 @@ internal sealed unsafe class CardCanvas : IDisposable
     // every piece of text has the whole picture copied out to Windows and
     // back, which made a card with fifty pieces of text take five times as
     // long to draw.
-    public CardCanvas(int width, int height, CardFonts fonts)
+    /// <param name="ground">The colour the card starts filled with; the usual surface when left out.</param>
+    public CardCanvas(int width, int height, CardFonts fonts, Color? ground = null)
     {
+        Back = ground ?? Theme.Surface;
         Fonts = fonts;
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
@@ -277,7 +306,7 @@ internal sealed unsafe class CardCanvas : IDisposable
         try
         {
             G = Graphics.FromHdc(_dc);
-            G.Clear(Theme.Surface);
+            G.Clear(Back);
             G.SmoothingMode = SmoothingMode.AntiAlias;
             G.PixelOffsetMode = PixelOffsetMode.HighQuality;
         }
@@ -298,7 +327,7 @@ internal sealed unsafe class CardCanvas : IDisposable
     public int Height { get; }
 
     /// <summary>The colour under the text being drawn; GDI needs it to smooth the letters.</summary>
-    public Color Back { get; set; } = Theme.Surface;
+    public Color Back { get; set; }
 
     public int Px(float dips) => Fonts.Px(dips);
 
@@ -389,6 +418,26 @@ internal sealed unsafe class CardCanvas : IDisposable
         using var pen = new Pen(color, Math.Max(1f, width));
         using var path = Rounded(new RectangleF(box.X + 0.5f, box.Y + 0.5f, box.Width - 1, box.Height - 1), radius);
         G.DrawPath(pen, path);
+    }
+
+    /// <summary>
+    /// A tile for one section of a card: a lighter block with a thin edge, a
+    /// faint line of light along its top and a soft shade under it. Text drawn
+    /// on it needs <see cref="Back"/> set to the tile's colour.
+    /// </summary>
+    public void Tile(Rectangle box)
+    {
+        float radius = Px(8);
+        int line = Math.Max(1, Px(1));
+
+        // The shade: two copies a little lower, the further one fainter.
+        Fill(new RectangleF(box.X, box.Y + 2 * line, box.Width, box.Height), Theme.Blend(Back, Theme.TileShade, 0.5), radius);
+        Fill(new RectangleF(box.X, box.Y + line, box.Width, box.Height), Theme.TileShade, radius);
+
+        Fill(box, Theme.Tile, radius);
+        Outline(box, Theme.TileEdge, radius, line);
+        using var light = new SolidBrush(Theme.TileLight);
+        G.FillRectangle(light, box.X + radius, box.Y + line, box.Width - 2 * radius, line);
     }
 
     /// <summary>A level from 0 to 1 as a rounded bar.</summary>

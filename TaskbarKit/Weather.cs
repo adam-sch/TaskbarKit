@@ -64,8 +64,14 @@ internal sealed record WeatherSnapshot(double Temperature, double Low, double Hi
 
     public bool WetNow { get; init; }
 
+    /// <summary>True when the temperatures are in Celsius.</summary>
+    public bool Celsius { get; init; }
+
     /// <summary>Worked out when asked, so "in about 20 min" counts down between readings.</summary>
     public string? RainNote => WeatherService.RainNote(WetNow, Soon, Hours);
+
+    /// <summary>The same in fewer words, for the panel: "Rain in 20 min".</summary>
+    public string? RainNoteBrief => WeatherService.RainNote(WetNow, Soon, Hours, brief: true);
 
     public WeatherKind Kind => KindOf(Code);
 
@@ -567,6 +573,7 @@ internal sealed class WeatherService : IDisposable
             Wind = Number(current, "wind_speed_10m"),
             WindFrom = Number(current, "wind_direction_10m"),
             WindUnit = celsius ? "km/h" : "mph",
+            Celsius = celsius,
             Humidity = Number(current, "relative_humidity_2m") is double humidity ? (int)Math.Round(humidity) : null,
             Sunrise = sunrise,
             Sunset = sunset,
@@ -577,9 +584,8 @@ internal sealed class WeatherService : IDisposable
     /// A short line about rain: starting or stopping within the next two hours,
     /// from the quarter-hour forecast, or else the first likely hour today.
     /// </summary>
-    internal static string? RainNote(bool wetNow, IReadOnlyList<(DateTime Time, double Amount)> soon, IReadOnlyList<HourForecast> hours)
+    internal static string? RainNote(bool wetNow, IReadOnlyList<(DateTime Time, double Amount)> soon, IReadOnlyList<HourForecast> hours, bool brief = false)
     {
-        const double Wet = 0.1; // mm in a quarter hour
         DateTime now = DateTime.Now;
         var ahead = soon.Where(s => s.Time > now).ToList();
 
@@ -591,22 +597,48 @@ internal sealed class WeatherService : IDisposable
 
         if (wetNow)
         {
+            string falling = Falling(now, hours);
             var dry = ahead.FirstOrDefault(s => s.Amount < Wet);
-            return dry.Time != default ? $"Rain stopping in about {Minutes(dry.Time - now)}" : "Raining now";
+            if (dry.Time == default)
+                return falling == "Snow" ? "Snowing now" : "Raining now";
+            return brief ? $"{falling} stops in {Minutes(dry.Time - now)}" : $"{falling} stopping in about {Minutes(dry.Time - now)}";
         }
 
         var wet = ahead.FirstOrDefault(s => s.Amount >= Wet);
         if (wet.Time != default)
-            return $"Rain in about {Minutes(wet.Time - now)}";
+            return $"{Falling(wet.Time, hours)} in {(brief ? "" : "about ")}{Minutes(wet.Time - now)}";
 
         var likely = hours.FirstOrDefault(h => h.Time > now && h.RainChance >= 50);
-        return likely != null ? $"Rain likely around {Theme.Hour(likely.Time, CultureInfo.CurrentCulture)} ({likely.RainChance}%)" : null;
+        if (likely == null)
+            return null;
+
+        string what = likely.Kind == WeatherKind.Snow ? "Snow" : "Rain";
+        string around = Theme.Hour(likely.Time, CultureInfo.CurrentCulture);
+        return brief ? $"{what} around {around}" : $"{what} likely around {around} ({likely.RainChance}%)";
 
         static string Minutes(TimeSpan span)
         {
             int minutes = Math.Max(5, (int)Math.Round(span.TotalMinutes / 5) * 5);
             return minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60:00} min";
         }
+    }
+
+    /// <summary>A quarter hour with this much in it, in mm, counts as wet.</summary>
+    internal const double Wet = 0.1;
+
+    /// <summary>"Snow" when the hour a time falls in is forecast as snow, otherwise "Rain".</summary>
+    internal static string Falling(DateTime time, IReadOnlyList<HourForecast> hours)
+    {
+        HourForecast? hour = null;
+        foreach (var each in hours)
+        {
+            if (each.Time > time)
+                break;
+            hour = each;
+        }
+
+        hour ??= hours.Count > 0 ? hours[0] : null;
+        return hour is { Kind: WeatherKind.Snow } ? "Snow" : "Rain";
     }
 
     private static async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct)
