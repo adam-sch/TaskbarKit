@@ -738,7 +738,12 @@ internal sealed class TaskbarPanel : IDisposable
 
         // Under a full-screen app, or with nothing to show at the left end,
         // the main taskbar is not read at all. It is read as soon as that changes.
-        bool leadScan = _leadParts != PanelParts.None && taskbar != 0 && _leadHasContent && (_main.Visible || _lead.Visible);
+        // One exception: a main taskbar that has never been read is read
+        // once even so. Otherwise an app started during a game knows nothing
+        // of the left end when Start is opened over the game, where the
+        // taskbar can't be read, and the parts turn up beside the tray.
+        bool leadScan = _leadParts != PanelParts.None && taskbar != 0 && _leadHasContent
+            && (_main.Visible || _lead.Visible || !_rooms.ContainsKey(taskbar));
         if (leadScan && !_leadScan)
             ButtonsMayHaveMoved();
         _leadScan = leadScan;
@@ -1662,7 +1667,10 @@ internal sealed class TaskbarPanel : IDisposable
                 Native.RECT[]? read = null;
                 try
                 {
-                    read = TaskbarLayout.Scan([taskbar])?.Occupied;
+                    // A raised taskbar gives nothing away, and what it does
+                    // give would pass for a taskbar with no buttons.
+                    if (!IsRaised(taskbar, out _))
+                        read = TaskbarLayout.Scan([taskbar])?.Occupied;
                 }
                 catch (Exception ex)
                 {
