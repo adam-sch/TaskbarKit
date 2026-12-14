@@ -30,8 +30,12 @@ internal sealed class CardPopup : Form
     private readonly bool _interactive;
     private readonly System.Windows.Forms.Timer _refresh = new();
     private readonly Action _redrawNow;
+    private readonly WindowFade _fade;
     private Card? _card;
     private CardImage? _image;
+
+    // The card that has just closed, still drawn while the window fades out.
+    private CardImage? _ghost;
     private Rectangle _anchor;
     private float _scale = 1f;
     private int _hot = -1;
@@ -60,6 +64,7 @@ internal sealed class CardPopup : Form
         AutoScaleMode = AutoScaleMode.None;
         BackColor = Theme.Ground;
         DoubleBuffered = true;
+        _fade = new WindowFade(this);
         _refresh.Tick += (_, _) => OnRefreshTick();
     }
 
@@ -120,7 +125,8 @@ internal sealed class CardPopup : Form
         bool opening = !ReferenceEquals(card, _card);
         if (opening)
         {
-            HideCard();
+            // One card taking another's place does so at once, in the same window.
+            HideCard(swap: true);
             _card = card;
         }
 
@@ -151,14 +157,25 @@ internal sealed class CardPopup : Form
             return;
         }
 
-        if (!Visible)
+        DropGhost();
+        bool wasVisible = Visible;
+        _fade.In();
+        if (!wasVisible)
             Show();
 
         UpdateTimer();
     }
 
+    private void DropGhost()
+    {
+        _ghost?.Dispose();
+        _ghost = null;
+    }
+
     /// <summary>Takes the card down and lets it stop whatever it was doing.</summary>
-    public void HideCard()
+    public void HideCard() => HideCard(false);
+
+    private void HideCard(bool swap)
     {
         _refresh.Stop();
         var card = _card;
@@ -171,8 +188,31 @@ internal sealed class CardPopup : Form
         _held = false;
         _holds = 0;
 
-        if (Visible)
-            Hide();
+        // The window fades out with the card's last picture still on it.
+        // The card itself is closed now, and nothing on the picture answers.
+        if (Visible && !swap && !IsDisposed && !Disposing)
+        {
+            if (_image != null)
+            {
+                DropGhost();
+                _ghost = _image;
+                _image = null;
+            }
+
+            if (!_fade.Leaving)
+                _fade.Out(() =>
+                {
+                    Hide();
+                    DropGhost();
+                });
+        }
+        else if (!swap)
+        {
+            _fade.Cancel();
+            if (Visible)
+                Hide();
+            DropGhost();
+        }
 
         if (card != null)
         {
@@ -281,11 +321,13 @@ internal sealed class CardPopup : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var image = _image;
+        var image = _image ?? _ghost;
         if (image == null)
             return;
 
         e.Graphics.DrawImageUnscaled(image.Bitmap, 0, 0);
+        if (_image == null)
+            return;
 
         // The place under the cursor is lit, like a button on the taskbar.
         if (_hot >= 0 && _hot < image.Hits.Count)
@@ -301,7 +343,7 @@ internal sealed class CardPopup : Form
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        if (_image == null)
+        if (_image == null && _ghost == null)
             base.OnPaintBackground(e);
     }
 
@@ -562,6 +604,8 @@ internal sealed class CardPopup : Form
         if (disposing)
         {
             HideCard();
+            _fade.Dispose();
+            DropGhost();
             _refresh.Dispose();
         }
 

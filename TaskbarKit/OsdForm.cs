@@ -14,6 +14,7 @@ internal sealed class OsdForm : Form
     private const float IconDips = 18f;
 
     private readonly System.Windows.Forms.Timer _hideTimer = new() { Interval = 1500 };
+    private readonly WindowFade _fade;
     private string _glyph = "";
     private string _text = "";
     private float? _level;
@@ -31,11 +32,12 @@ internal sealed class OsdForm : Form
         Opacity = 0.98;
         DoubleBuffered = true;
         Text = "TaskbarKit popup";
+        _fade = new WindowFade(this, 0.98);
 
         _hideTimer.Tick += (_, _) =>
         {
             _hideTimer.Stop();
-            Hide();
+            _fade.Out(Hide);
         };
     }
 
@@ -92,7 +94,9 @@ internal sealed class OsdForm : Form
         Bounds = new Rectangle(work.Left + (work.Width - width) / 2, y, width, height);
 
         Invalidate();
-        if (!Visible)
+        bool wasVisible = Visible;
+        _fade.In();
+        if (!wasVisible)
             Show();
 
         _hideTimer.Stop();
@@ -146,7 +150,11 @@ internal sealed class OsdForm : Form
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            _fade.Dispose();
             _hideTimer.Dispose();
+        }
+
         base.Dispose(disposing);
     }
 }

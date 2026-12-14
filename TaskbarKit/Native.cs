@@ -219,6 +219,10 @@ internal static unsafe class Native
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool UpdateLayeredWindow(nint hwnd, nint hdcDst, ref POINT pptDst, ref SIZE psize, nint hdcSrc, ref POINT pptSrc, uint crKey, ref BLENDFUNCTION pblend, uint dwFlags);
 
+    // With no picture given, only how see-through the whole window is changes.
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UpdateLayeredWindow(nint hwnd, nint hdcDst, nint pptDst, nint psize, nint hdcSrc, nint pptSrc, uint crKey, ref BLENDFUNCTION pblend, uint dwFlags);
+
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(nint hWnd, int nCmdShow);
 

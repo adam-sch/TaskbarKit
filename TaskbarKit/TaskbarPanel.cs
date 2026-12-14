@@ -81,7 +81,7 @@ internal readonly record struct PanelSpot(int Surface, PanelPart Part)
 internal static class Layered
 {
     /// <summary>Hands the bitmap to the window and positions it. False when Windows refused.</summary>
-    public static bool Push(nint handle, Bitmap bitmap, int left, int top)
+    public static bool Push(nint handle, Bitmap bitmap, int left, int top, byte alpha = 255)
     {
         nint screenDc = Native.GetDC(0);
         nint memoryDc = Native.CreateCompatibleDC(screenDc);
@@ -92,7 +92,7 @@ internal static class Layered
             var size = new Native.SIZE { cx = bitmap.Width, cy = bitmap.Height };
             var source = new Native.POINT();
             var destination = new Native.POINT { X = left, Y = top };
-            var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = Native.AC_SRC_ALPHA };
+            var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = alpha, AlphaFormat = Native.AC_SRC_ALPHA };
             return Native.UpdateLayeredWindow(handle, screenDc, ref destination, ref size, memoryDc, ref source, 0, ref blend, Native.ULW_ALPHA);
         }
         finally
@@ -102,6 +102,13 @@ internal static class Layered
             Native.DeleteDC(memoryDc);
             Native.ReleaseDC(0, screenDc);
         }
+    }
+
+    /// <summary>Changes how see-through the whole window is, keeping the picture it has.</summary>
+    public static void SetAlpha(nint handle, byte alpha)
+    {
+        var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = alpha, AlphaFormat = Native.AC_SRC_ALPHA };
+        Native.UpdateLayeredWindow(handle, 0, 0, 0, 0, 0, 0, ref blend, Native.ULW_ALPHA);
     }
 }
 
@@ -223,6 +230,12 @@ internal sealed class TaskbarPanel : IDisposable
     private const long OwnerCheckMs = 1000;
     private const long OwnerRetryMs = 2000;
 
+    // A panel fades in as it appears, over this long, with the thread
+    // waking this often meanwhile. It goes at once: what hides it is
+    // usually a game coming to the front.
+    private const long FadeMs = 140;
+    private const uint FadeTickMs = 15;
+
     // How often a panel whose taskbar is raised looks for it to come down.
     private const long RaisedCheckMs = 100;
     private const long HurryMs = 250;
@@ -281,6 +294,10 @@ internal sealed class TaskbarPanel : IDisposable
         /// or search, and has let go of the panel or can't be given one.
         /// </summary>
         public bool Adrift;
+
+        /// <summary>When the panel began to fade in, or 0, and how solid it is now.</summary>
+        public long FadeFrom;
+        public byte Alpha = 255;
         public Bitmap? Frame;
         public bool Fits = true;
         public PanelContent? Shown;
@@ -400,6 +417,7 @@ internal sealed class TaskbarPanel : IDisposable
     private uint _timerMs;
     private long _sidesTickedAt;
     private bool _hurry;
+    private bool _fading;
     private long _sidesMinute;
     private bool _sidesStale;
     private bool _sidesResolved;
@@ -649,7 +667,7 @@ internal sealed class TaskbarPanel : IDisposable
                     Log.Error("Taskbar panel", ex);
                 }
 
-                SetTickInterval(_main.Visible ? TickMs : HiddenTickMs);
+                SetTickInterval(_fading ? FadeTickMs : _main.Visible ? TickMs : HiddenTickMs);
             }
             else
             {
@@ -683,6 +701,14 @@ internal sealed class TaskbarPanel : IDisposable
             : _main.Taskbar != 0 && Native.IsWindow(_main.Taskbar) ? _main.Taskbar
             : Native.FindWindowExW(0, 0, "Shell_TrayWnd", null);
         long now = Environment.TickCount64;
+        if (_fading)
+        {
+            bool fading = FadeStep(_main, now) | FadeStep(_lead, now);
+            foreach (var slot in _sides)
+                fading |= FadeStep(slot, now);
+            _fading = fading;
+        }
+
         long minute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute;
         bool sidesDue = _sidesStale || _sidesChanged || minute != _sidesMinute || now - _sidesTickedAt >= SideTickMs
             || (_scanDueAt != 0 && now >= _scanDueAt);
@@ -908,9 +934,17 @@ internal sealed class TaskbarPanel : IDisposable
             return;
         }
 
+        if (!slot.Visible)
+        {
+            // It comes in from nothing; FadeStep takes it the rest of the way.
+            slot.FadeFrom = Environment.TickCount64;
+            slot.Alpha = 0;
+            _fading = true;
+        }
+
         if (redrawn || !slot.Visible || !SameRect(bounds, slot.Bounds))
         {
-            Push(handle, slot.Frame, bounds.Left, bounds.Top);
+            Push(handle, slot.Frame, bounds.Left, bounds.Top, slot.Alpha);
             slot.Bounds = bounds;
             slot.Hotspots = PanelHotspots.Make(bounds, slot.Spans, slot.Surface);
         }
@@ -922,8 +956,33 @@ internal sealed class TaskbarPanel : IDisposable
         }
     }
 
+    /// <summary>Makes a panel that is fading in a little more solid. True while it has further to go.</summary>
+    private static bool FadeStep(Slot slot, long now)
+    {
+        if (slot.FadeFrom == 0)
+            return false;
+
+        if (!slot.Visible || slot.Window is not { Handle: not 0 } window)
+        {
+            slot.FadeFrom = 0;
+            slot.Alpha = 255;
+            return false;
+        }
+
+        double t = Math.Min(1.0, (now - slot.FadeFrom) / (double)FadeMs);
+        slot.Alpha = (byte)Math.Round(255 * (1 - (1 - t) * (1 - t)));
+        Layered.SetAlpha(window.Handle, slot.Alpha);
+        if (t < 1.0)
+            return true;
+
+        slot.FadeFrom = 0;
+        return false;
+    }
+
     private static void Hide(Slot slot)
     {
+        slot.FadeFrom = 0;
+        slot.Alpha = 255;
         slot.Hotspots = null;
         if (slot.Visible && slot.Window is { Handle: not 0 } window)
             Native.ShowWindow(window.Handle, Native.SW_HIDE);
@@ -1722,9 +1781,9 @@ internal sealed class TaskbarPanel : IDisposable
         return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
     }
 
-    private void Push(nint handle, Bitmap bitmap, int left, int top)
+    private void Push(nint handle, Bitmap bitmap, int left, int top, byte alpha)
     {
-        if (!Layered.Push(handle, bitmap, left, top) && !_loggedPushFailure)
+        if (!Layered.Push(handle, bitmap, left, top, alpha) && !_loggedPushFailure)
         {
             _loggedPushFailure = true;
             Log.Write($"UpdateLayeredWindow failed for the taskbar panel (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");
