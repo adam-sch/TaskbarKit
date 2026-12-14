@@ -4,7 +4,7 @@ A Windows tray app that adds these things to the taskbar:
 
 - a hotkey that swaps between two audio devices,
 - volume control with the mouse wheel over the taskbar,
-- a clock and weather panel drawn on the taskbar, each part on its own small tile,
+- a clock and weather panel drawn on the taskbar, with rings for levels and colour that follows what a part shows,
 - a launcher on that panel: groups of apps, files and links to start one at a time or all together,
 - a card under each part of that panel, opened by resting the cursor on the part,
 - the same panel on the taskbars Windows shows on other monitors, in the empty space beside their buttons,
