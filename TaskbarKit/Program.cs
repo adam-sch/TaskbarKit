@@ -835,13 +835,13 @@ internal static class Cli
 
         PanelContent[] samples =
         [
-            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Clear, false, "52°", "41°", "58°", "Clear", false), everything),
-            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Rain, false, "48°", "41°", "58°", "Rain stops in 40 min", true), speakers),
-            new("10:42", "PM", "Monday", "Nov 30", new WeatherView(WeatherKind.Cloudy, true, "50°", "41°", "58°", "Rain in 25 min", true), muted),
-            new("9:05", "AM", "Wednesday", "Sep 23", new WeatherView(WeatherKind.PartlyCloudy, true, "71°", "58°", "84°", "Partly cloudy", false), micMuted),
-            new("12:30", "PM", "Friday", "Jan 8", new WeatherView(WeatherKind.Snow, true, "−4°", "−11°", "3°", "Snowing now", true), none),
-            new("3:17", "PM", "Tuesday", "Dec 1", new WeatherView(WeatherKind.Thunder, true, "104°", "88°", "104°", "Thunderstorm with hail", false), none),
-            new("3:17", "PM", "Tuesday", "Dec 1", null, none),
+            new("10:42", "PM", "Mon", "Nov 30", new WeatherView(WeatherKind.Clear, false, "52°", "41°", "58°", "Clear", false), everything),
+            new("10:42", "PM", "Mon", "Nov 30", new WeatherView(WeatherKind.Rain, false, "48°", "41°", "58°", "Rain stops in 40 min", true), speakers),
+            new("10:42", "PM", "Mon", "Nov 30", new WeatherView(WeatherKind.Cloudy, true, "50°", "41°", "58°", "Rain in 25 min", true), muted),
+            new("9:05", "AM", "Wed", "Sep 23", new WeatherView(WeatherKind.PartlyCloudy, true, "71°", "58°", "84°", "Partly cloudy", false), micMuted),
+            new("12:30", "PM", "Fri", "Jan 8", new WeatherView(WeatherKind.Snow, true, "−4°", "−11°", "3°", "Snowing now", true), none),
+            new("3:17", "PM", "Tue", "Dec 1", new WeatherView(WeatherKind.Thunder, true, "104°", "88°", "104°", "Thunderstorm with hail", false), none),
+            new("3:17", "PM", "Tue", "Dec 1", null, none),
         ];
 
         // Each sample on a dark taskbar, then the same ones on a light taskbar.
