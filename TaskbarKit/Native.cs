@@ -175,6 +175,13 @@ internal static unsafe class Native
 
     public const uint GW_OWNER = 4;
 
+    /// <summary>The band ordinary windows are in. Start, search and a taskbar raised for them are in higher ones.</summary>
+    public const uint ZBID_DESKTOP = 1;
+
+    // Not in Windows' documentation, but exported by user32 since Windows 8.
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowBand(nint hwnd, out uint band);
+
     [DllImport("user32.dll")]
     public static extern nint GetWindow(nint hwnd, uint uCmd);
 

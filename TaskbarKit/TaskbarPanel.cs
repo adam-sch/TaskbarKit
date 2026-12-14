@@ -223,6 +223,10 @@ internal sealed class TaskbarPanel : IDisposable
     private const long OwnerCheckMs = 1000;
     private const long OwnerRetryMs = 2000;
 
+    // How often a panel whose taskbar is raised looks for it to come down.
+    private const long RaisedCheckMs = 100;
+    private const long HurryMs = 250;
+
     /// <summary>
     /// The number of the panel at the main taskbar's left end, where a panel
     /// on another monitor has its monitor's place in the list.
@@ -271,6 +275,12 @@ internal sealed class TaskbarPanel : IDisposable
         public long OwnerCheckedAt;
         public long CreateAfter;
         public bool Unowned;
+
+        /// <summary>
+        /// True while the taskbar is raised above ordinary windows, for Start
+        /// or search, and has let go of the panel or can't be given one.
+        /// </summary>
+        public bool Adrift;
         public Bitmap? Frame;
         public bool Fits = true;
         public PanelContent? Shown;
@@ -389,6 +399,7 @@ internal sealed class TaskbarPanel : IDisposable
     private nuint _timer;
     private uint _timerMs;
     private long _sidesTickedAt;
+    private bool _hurry;
     private long _sidesMinute;
     private bool _sidesStale;
     private bool _sidesResolved;
@@ -681,6 +692,7 @@ internal sealed class TaskbarPanel : IDisposable
         // covers one end of the taskbar covers the other. It goes first,
         // because the main panel shows its parts whenever it can't.
         bool mainWas = _main.Visible;
+        sidesDue |= _hurry && now - _sidesTickedAt >= HurryMs;
         bool leadDue = _leadDue || sidesDue;
         if (leadDue)
             TickLead(taskbar);
@@ -709,6 +721,13 @@ internal sealed class TaskbarPanel : IDisposable
             _sidesMinute = minute;
             TickSides(now);
         }
+
+        // A panel waiting for its taskbar to come down is looked at sooner
+        // than once a second, so it is back as Start closes.
+        bool hurry = _lead.Adrift;
+        foreach (var slot in _sides)
+            hurry |= slot.Adrift;
+        _hurry = hurry;
 
         UpdateWatch(now);
     }
@@ -783,16 +802,66 @@ internal sealed class TaskbarPanel : IDisposable
         // and such a panel sits under the taskbar for good. So a panel
         // without its owner is made again, and that is tried every couple
         // of seconds until the taskbar takes it.
+        //
+        // While the taskbar is raised nothing can be done about it: a new
+        // panel would get no owner either. So the panel is left as it is
+        // until the taskbar is down again, and only then, if the taskbar
+        // hasn't taken it back, made again. Before 2026-12-13 it was thrown
+        // away and tried for every 2 seconds, so the panels were gone for
+        // up to 2 seconds after Start or search closed.
         long now = Environment.TickCount64;
-        if (slot.Window != null && now - slot.OwnerCheckedAt >= OwnerCheckMs)
+        if (slot.Window != null && now - slot.OwnerCheckedAt >= (slot.Adrift ? RaisedCheckMs : OwnerCheckMs))
         {
             slot.OwnerCheckedAt = now;
-            if (Native.GetWindow(slot.Window.Handle, Native.GW_OWNER) != taskbar)
+            nint handle0 = slot.Window.Handle;
+            nint owner = Native.GetWindow(handle0, Native.GW_OWNER);
+            if (owner == taskbar)
+            {
+                if (slot.Adrift)
+                {
+                    slot.Adrift = false;
+                    Log.Write("The taskbar is down again and still owns its panel");
+                }
+            }
+            else if (IsRaised(taskbar, out uint band))
+            {
+                if (!slot.Adrift)
+                {
+                    slot.Adrift = true;
+                    Native.GetWindowBand(handle0, out uint own);
+                    Log.Write($"A taskbar was raised above ordinary windows (band {band}), as while Start is open, and let go of its panel (owner {(owner == 0 ? "none" : "another window")}, panel in band {own}); leaving the panel until it comes down");
+                }
+            }
+            else
+            {
+                if (slot.Adrift)
+                    Log.Write("The taskbar is down again without its panel; making the panel again");
+                slot.Adrift = false;
                 DestroyWindow(slot);
+            }
         }
 
         if (slot.Window == null)
         {
+            if (IsRaised(taskbar, out uint raised))
+            {
+                // Looked at again at the next tick, which costs one call.
+                if (!slot.Adrift)
+                {
+                    slot.Adrift = true;
+                    Log.Write($"A taskbar is raised above ordinary windows (band {raised}), as while Start is open; its panel waits until it comes down");
+                }
+
+                return;
+            }
+
+            if (slot.Adrift)
+            {
+                slot.Adrift = false;
+                slot.CreateAfter = 0;
+                Log.Write("The taskbar is down again; making its panel");
+            }
+
             if (now < slot.CreateAfter)
                 return;
 
@@ -990,6 +1059,30 @@ internal sealed class TaskbarPanel : IDisposable
         slot.Visible = false;
         slot.Stale = true;
         return true;
+    }
+
+    private static bool _noBands;
+
+    /// <summary>
+    /// True while Windows has the taskbar above ordinary windows, as it does
+    /// while Start or search is open on its monitor. It then owns no window
+    /// of ours, and reports nothing through UI Automation.
+    /// </summary>
+    private static bool IsRaised(nint taskbar, out uint band)
+    {
+        band = Native.ZBID_DESKTOP;
+        if (_noBands)
+            return false;
+
+        try
+        {
+            return Native.GetWindowBand(taskbar, out band) && band != Native.ZBID_DESKTOP;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            _noBands = true;
+            return false;
+        }
     }
 
     private static void DestroyWindow(Slot slot)
