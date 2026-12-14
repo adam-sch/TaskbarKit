@@ -95,7 +95,7 @@ internal sealed class MonitorBarConfig
     public bool ShowVolume { get; set; } = true;
     public bool ShowMedia { get; set; }
     public bool ShowMeters { get; set; }
-    public bool ShowLauncher { get; set; }
+    public bool ShowLauncher { get; set; } = true;
 
     /// <summary>
     /// Where the parts sit: "left", "center", "right", or "auto". On a bar,

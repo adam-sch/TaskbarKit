@@ -133,7 +133,7 @@ The **Monitors** page of the settings window lists the monitors and what each on
 | `showVolume` | `true` | The output device and its volume |
 | `showMedia` | `false` | What's playing |
 | `showMeters` | `false` | Processor and memory use |
-| `showLauncher` | `false` | The launcher's button |
+| `showLauncher` | `true` | The launcher's button |
 | `align` | `"auto"` | Where the parts sit: `"left"`, `"center"`, `"right"` or `"auto"`. On a bar, auto is the right. On a Windows taskbar, auto and `"left"` are the left end when that is free and otherwise beside the clock, `"right"` is beside the clock, and `"center"` is the middle of the widest gap |
 
 A red microphone shows on every one of them while the microphone is muted. If there isn't room for everything picked, parts are left out, starting with what's playing.
