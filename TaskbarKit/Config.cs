@@ -57,7 +57,7 @@ internal sealed class PanelConfig
     /// end is taken, or too small, they stay with the rest beside the tray.
     /// Empty keeps everything beside the tray.
     /// </summary>
-    public List<string> LeftParts { get; set; } = new() { "launcher", "meters" };
+    public List<string> LeftParts { get; set; } = new() { "launcher", "meters", "media", "volume", "clock", "weather" };
 
     /// <summary>Show what's playing. Scrolling over it skips tracks; a middle click plays or pauses.</summary>
     public bool ShowMedia { get; set; } = true;

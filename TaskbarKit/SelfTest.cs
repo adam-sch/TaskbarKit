@@ -209,7 +209,7 @@ internal static class SelfTest
 
         var defaults = new AppConfig();
         Check("defaults: launcher on, with no groups", defaults.Launcher.Enabled && defaults.Launcher.Groups.Count == 0);
-        Check("defaults: the launcher and the meter at the left end", PanelPartNames.Parse(defaults.Panel.LeftParts) == (PanelParts.Launcher | PanelParts.Meters));
+        Check("defaults: every part at the left end", PanelPartNames.Parse(defaults.Panel.LeftParts) == (PanelParts.All & ~PanelParts.Mic));
         Check("defaults: no network speed on the panel", !defaults.Panel.ShowNetwork);
     }
 

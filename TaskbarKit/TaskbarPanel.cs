@@ -466,7 +466,9 @@ internal sealed class TaskbarPanel : IDisposable
         get => _leadParts;
         set
         {
-            value &= ~PanelParts.Mic;
+            // The red microphone leads the panel, so it goes left when everything else has.
+            const PanelParts movable = PanelParts.All & ~PanelParts.Mic;
+            value = (value & movable) == movable ? PanelParts.All : value & movable;
             if (_leadParts != value)
             {
                 _leadParts = value;

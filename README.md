@@ -74,7 +74,7 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `panel.showMeters` | `true` | Show processor and memory use on the panel |
 | `panel.showNetwork` | `false` | Show network speed beside them, on every panel that has the meter. The Meter card shows it either way |
 | `panel.showLauncher` | `true` | Show the launcher's button on the panel |
-| `panel.leftParts` | `["launcher", "meters"]` | The parts that sit at the left end of the main taskbar while it is empty, as it is with the icons in the middle: any of `"launcher"`, `"meters"`, `"media"`, `"volume"`, `"clock"`, `"weather"`. Where the left end is taken they stay with the rest, beside the tray. `[]` keeps everything beside the tray |
+| `panel.leftParts` | all six | The parts that sit at the left end of the main taskbar while it is empty, as it is with the icons in the middle: any of `"launcher"`, `"meters"`, `"media"`, `"volume"`, `"clock"`, `"weather"`. Where the left end is taken they stay with the rest, beside the tray. `[]` keeps everything beside the tray |
 | `launcher.enabled` | `true` | The launcher. See below |
 | `launcher.showClaude` | `true` | Add shortcuts into the Claude app to the launcher, where that app is installed |
 | `launcher.groups` | none | The launcher's groups. Easier to edit on the launcher itself or in the settings window |
