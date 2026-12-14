@@ -73,7 +73,7 @@ Items marked "by test input" were passed on 2026-12-05, or on the date they give
 - [ ] **A click on a button under the panel.** With enough windows open that the main panel lies over app buttons, a left click there reaches the button and opens no card.
 - [ ] **Half a click.** Press on a panel part, drag off the taskbar, wait a second, release. The next click on a taskbar button works normally.
 - [ ] **Icons at the left.** With the taskbar's icons aligned left, the launcher and the meter stay beside the tray and don't sit after the last button.
-- [ ] **Opening Start.** Open Start and search on the main monitor and on a side one. The panels on that taskbar should stay, or come back within a couple of seconds of closing it; the log says when a taskbar "wouldn't take its panel".
+- [ ] **Opening Start.** Open Start and search on the main monitor and on a side one. The panels on that taskbar stay where they are the whole time and after. Changed on 2026-12-13: before, they went as Start opened and came back up to 2 seconds after it closed. With the user opening Start four times that day, the app kept the same panel windows and the taskbar owned them again after; whether they showed while it was open has not been seen.
 - [ ] **A Store app in a group.** Calculator or Settings, added from the app list, counts as running while its window is open, and Close all closes it.
 - [ ] **An app that updates itself** (Discord, Slack) counts as running while it sits in the tray with no window.
 - [ ] **Renaming from the card.** The card stays up behind the name box, and shows the new name if the cursor is still on it afterwards.
