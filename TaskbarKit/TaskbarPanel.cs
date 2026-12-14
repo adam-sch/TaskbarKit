@@ -803,34 +803,28 @@ internal sealed class TaskbarPanel : IDisposable
         // without its owner is made again, and that is tried every couple
         // of seconds until the taskbar takes it.
         //
-        // While the taskbar is raised nothing can be done about it: a new
-        // panel would get no owner either. So the panel is left as it is
-        // until the taskbar is down again, and only then, if the taskbar
-        // hasn't taken it back, made again. Before 2026-12-13 it was thrown
-        // away and tried for every 2 seconds, so the panels were gone for
-        // up to 2 seconds after Start or search closed.
+        // A panel the taskbar already owns goes up with it when Windows
+        // raises the taskbar, and comes down with it (seen on 2026-12-13:
+        // the panel was in band 6 beside its taskbar, and owned again
+        // after). Up there its owner can't be read, which looks the same
+        // as having none. So while the taskbar is raised the panel is left
+        // as it is, and only if the taskbar comes down without it is it
+        // made again. Before that day it was thrown away at the first
+        // look and tried for every 2 seconds, so the panels went as Start
+        // or search opened and were gone for up to 2 seconds after.
         long now = Environment.TickCount64;
         if (slot.Window != null && now - slot.OwnerCheckedAt >= (slot.Adrift ? RaisedCheckMs : OwnerCheckMs))
         {
             slot.OwnerCheckedAt = now;
-            nint handle0 = slot.Window.Handle;
-            nint owner = Native.GetWindow(handle0, Native.GW_OWNER);
+            nint owner = Native.GetWindow(slot.Window.Handle, Native.GW_OWNER);
             if (owner == taskbar)
             {
-                if (slot.Adrift)
-                {
-                    slot.Adrift = false;
-                    Log.Write("The taskbar is down again and still owns its panel");
-                }
+                slot.Adrift = false;
             }
-            else if (IsRaised(taskbar, out uint band))
+            else if (IsRaised(taskbar, out _))
             {
-                if (!slot.Adrift)
-                {
-                    slot.Adrift = true;
-                    Native.GetWindowBand(handle0, out uint own);
-                    Log.Write($"A taskbar was raised above ordinary windows (band {band}), as while Start is open, and let go of its panel (owner {(owner == 0 ? "none" : "another window")}, panel in band {own}); leaving the panel until it comes down");
-                }
+                // Every opening of Start comes through here, so it isn't logged.
+                slot.Adrift = true;
             }
             else
             {
