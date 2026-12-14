@@ -352,16 +352,29 @@ internal static class PanelRenderer
 
         Color LevelColour(int percent) => percent >= HotPercent ? full : percent >= BusyPercent ? warm : calm;
 
-        // Processor and memory, a ring each: green, amber when busy, red when nearly full.
+        // Processor and memory, a ring and a figure each: green, amber when
+        // busy, red when nearly full. A figure has the width of its widest
+        // form, so nothing shifts as it changes.
         void Gauges(MeterView meters)
         {
             float size = MathF.Round(RingSize * scale);
-            float gap = MathF.Round(6f * scale);
-            tile.Items.Add(new Item(2 * size + gap, (g, x) =>
+            float toFigure = MathF.Round(5f * scale);
+            float figure = Measure("100%", small);
+            float between = MathF.Round(7f * scale);
+            float one = size + toFigure + figure;
+            float baseline = centre + CapHeight * small.Size / 2f;
+            tile.Items.Add(new Item(2 * one + between, (g, x) =>
             {
-                DrawRing(g, x, size, meters.Cpu / 100.0, LevelColour(meters.Cpu), Glyphs.Processor, 11f, meters.Cpu >= HotPercent ? full : soft);
-                DrawRing(g, x + size + gap, size, meters.Memory / 100.0, LevelColour(meters.Memory), Glyphs.Memory, 11f, meters.Memory >= HotPercent ? full : soft);
+                Gauge(g, x, Glyphs.Processor, meters.Cpu);
+                Gauge(g, x + one + between, Glyphs.Memory, meters.Memory);
             }));
+
+            void Gauge(Graphics g, float x, string glyph, int percent)
+            {
+                bool hot = percent >= HotPercent;
+                DrawRing(g, x, size, percent / 100.0, LevelColour(percent), glyph, 11f, hot ? full : soft);
+                DrawText(g, $"{percent}%", small, hot ? full : soft, x + size + toFigure, baseline, format);
+            }
         }
 
         void Icon(WeatherView weather, Color colour)
