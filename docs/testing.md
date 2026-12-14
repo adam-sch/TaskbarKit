@@ -79,7 +79,7 @@ Items marked "by test input" were passed on 2026-12-05, or on the date they give
 - [ ] **Renaming from the card.** The card stays up behind the name box, and shows the new name if the cursor is still on it afterwards.
 - [ ] **Card and settings together.** With the settings window open on another page, add an item on the card, then Save the window: the item is still there.
 - [ ] **A file on a PC that is off**, as a launcher item: the other icons show at once, its own stays a letter, and a click on it gives a popup after a few seconds without freezing the card.
-- [ ] **Cost with the new parts.** `measure.ps1` on the desktop, with the cursor on the taskbar, with the launcher open, and with a game in front: the panel's thread should be where it was (about 1.5 on the desktop, 0.3 to 0.4 in a game).
+- [ ] **Cost with the new parts.** `measure.ps1` on the desktop, with the cursor on the taskbar, and with the launcher open: the panel's thread should be where it was (about 1.5 on the desktop). Done for a game in front on 2026-12-13, with the user playing: 0.94 ms a second in all, the panel's thread 0.37 and the mouse watcher 0.27, as before.
 - [ ] **The cards' new look.** Open each card: Weather, Clock, Sound, Media, System, and the one under a muted microphone. → Each has a dark ground with its sections on lighter tiles, nothing is cut off at a tile's edge, and sliders, buttons and rows light up and answer where they are drawn.
 - [ ] **Weather on the taskbar.** Look at the weather part of the panel on a dry day and on a day with rain coming. → Beside the temperature are two small lines: the weather in words ("Partly cloudy"), or what is coming ("Rain in 25 min") in brighter text, over ↑ high and ↓ low. The minutes count down.
 - [ ] **Weather card in other weather.** Open the card on a clear day, a clear night, and in snow or thunder if they come. → The top's tint and the icons' colours follow the weather: amber, indigo, pale ice, violet; plain grey for cloud and fog. In snow the top line and the strip say "Snow", not "Rain".
@@ -180,6 +180,8 @@ Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in
 - [ ] **Small screen with many app buttons.** → The panel doesn't cover any buttons. (It does: see **Problems found**, 2026-12-13.)
 
 ## Problems found
+
+- **2026-12-13: with a real game in front** (the user playing, a session only reading): the app cost 0.94 to 0.99 ms of processor time a second over 10 minutes in all, the two panels on the main taskbar were hidden and nothing was drawn over the game, the side taskbars kept their panels, and the handle count did not climb. With another window in front on a side monitor and the game still covering the main one, about 2. Opening search or Start made both of the main taskbar's panels again, as the log says, at 30 to 38 ms in that second: see **Opening Start** above. No input was sent, so the wheel, cards and clicks on a side taskbar during a game are still untried.
 
 - **2026-12-13: Cancel didn't close the settings window**, and neither did Esc. Fixed the same day; found and checked by test input.
 
