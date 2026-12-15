@@ -853,6 +853,17 @@ internal sealed class TaskbarPanel : IDisposable
             if (owner == taskbar)
             {
                 slot.Adrift = false;
+
+                // Owned and still under its taskbar: seen on 2026-12-14 on
+                // the left monitor's taskbar, with a game full-screen on the
+                // main one, the panel reported as showing but hidden behind
+                // the taskbar. Moving it back to the top is enough.
+                if (!IsAbove(slot.Window.Handle, taskbar))
+                {
+                    Native.SetWindowPos(slot.Window.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                    Log.Write("A panel had gone under its taskbar; moved it back on top");
+                }
             }
             else if (IsRaised(taskbar, out _))
             {
@@ -1118,6 +1129,27 @@ internal sealed class TaskbarPanel : IDisposable
         slot.Taskbar = taskbar;
         slot.Visible = false;
         slot.Stale = true;
+        return true;
+    }
+
+    /// <summary>
+    /// True when the window is above the taskbar in the stacking order. Both
+    /// are always-on-top windows, so walking up from the taskbar only passes
+    /// the few other always-on-top windows above it.
+    /// </summary>
+    private static bool IsAbove(nint window, nint taskbar)
+    {
+        nint above = taskbar;
+        for (int steps = 0; steps < 512; steps++)
+        {
+            above = Native.GetWindow(above, Native.GW_HWNDPREV);
+            if (above == 0)
+                return false;
+            if (above == window)
+                return true;
+        }
+
+        // Too far to tell; leave it be rather than move it every second.
         return true;
     }
 

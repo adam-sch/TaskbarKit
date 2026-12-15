@@ -174,6 +174,7 @@ internal static unsafe class Native
     public static extern nint GetAncestor(nint hwnd, uint gaFlags);
 
     public const uint GW_OWNER = 4;
+    public const uint GW_HWNDPREV = 3;
 
     /// <summary>The band ordinary windows are in. Start, search and a taskbar raised for them are in higher ones.</summary>
     public const uint ZBID_DESKTOP = 1;
