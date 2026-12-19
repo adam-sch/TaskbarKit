@@ -185,9 +185,12 @@ internal sealed class AppConfig
 
     /// <summary>
     /// A key that, while held, makes the wheel change volume and the middle
-    /// button mute anywhere on screen. For example "LCtrl". "none" turns it off.
+    /// button mute anywhere on screen: one key, or two joined with a plus that
+    /// must both be held. "none" turns it off. It was Left Ctrl until
+    /// 2026-12-19, which took Ctrl with the wheel, zoom in most apps, from
+    /// everything; a file that still says so is read as Ctrl+Alt.
     /// </summary>
-    public string AnywhereKey { get; set; } = "LCtrl";
+    public string AnywhereKey { get; set; } = "Ctrl+Alt";
 
     public bool ShowSwapPopup { get; set; } = true;
     public WheelConfig Wheel { get; set; } = new();
@@ -261,6 +264,8 @@ internal static class ConfigStore
             config.Wheel ??= new();
             config.Panel ??= new();
             config.Panel.LeftParts ??= new();
+            if (Hotkey.HoldKeysFromName(config.AnywhereKey) is 0xA2 or 0xA3 or 0x11)
+                config.AnywhereKey = "Ctrl+Alt";
             config.SideBars ??= new();
             config.SideBars.Monitors ??= new();
             config.SideBars.Monitors.RemoveAll(m => m == null);

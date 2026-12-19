@@ -31,7 +31,7 @@ internal static class CheatSheet
     public static SheetContent Build(AppConfig config)
     {
         bool usesEither = false;
-        string? anywhere = HoldKeyLabel(config.AnywhereKey);
+        List<Token>? anywhere = HoldKeyTokens(config.AnywhereKey);
 
         var swap = new List<SheetRow>();
         foreach (var combo in Combos(config.SwapHotkeys, ref usesEither))
@@ -44,13 +44,13 @@ internal static class CheatSheet
         if (config.Wheel.Enabled)
             volume.Add(new("taskbar", [Mouse("Scroll")]));
         if (anywhere != null)
-            volume.Add(new("anywhere", [Key(anywhere), Plus, Mouse("Scroll")]));
+            volume.Add(new("anywhere", [.. anywhere, Plus, Mouse("Scroll")]));
 
         var mute = new List<SheetRow>();
         if (config.MiddleClickMute)
             mute.Add(new("empty taskbar", [Mouse("Middle-click")]));
         if (anywhere != null)
-            mute.Add(new("anywhere", [Key(anywhere), Plus, Mouse("Middle-click")]));
+            mute.Add(new("anywhere", [.. anywhere, Plus, Mouse("Middle-click")]));
         mute.Add(new("tray icon", [Mouse("Middle-click")]));
 
         var mic = new List<SheetRow>();
@@ -264,6 +264,23 @@ internal static class CheatSheet
             "win" or "windows" => (3, "Win"),
             _ => null,
         };
+    }
+
+    /// <summary>The keys of a held key or pair, with a plus between them. Null when there is none.</summary>
+    private static List<Token>? HoldKeyTokens(string? name)
+    {
+        if (Hotkey.HoldKeysFromName(name) == 0)
+            return null;
+
+        var tokens = new List<Token>();
+        foreach (string part in name!.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (tokens.Count > 0)
+                tokens.Add(Plus);
+            tokens.Add(Key(HoldKeyLabel(part) ?? part));
+        }
+
+        return tokens;
     }
 
     private static string? HoldKeyLabel(string? name)

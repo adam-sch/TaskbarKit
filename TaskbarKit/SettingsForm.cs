@@ -236,9 +236,9 @@ internal sealed class SettingsForm : Form
         Check(page, "On a running app's button: close it", _config.MiddleClickClose, on => _config.MiddleClickClose = on);
 
         Heading(page, "Anywhere");
-        Note(page, "While this key is held, scrolling changes the volume and a middle click mutes, anywhere on screen. It is ignored while a full-screen app, such as a game, is in front.");
+        Note(page, "While this is held, scrolling changes the volume and a middle click mutes, anywhere on screen. It is ignored while a full-screen app, such as a game, is in front.");
         Choice(page, "Key", _config.AnywhereKey,
-            [("none", "Off"), ("LCtrl", "Left Ctrl"), ("RCtrl", "Right Ctrl"), ("LShift", "Left Shift"), ("RShift", "Right Shift"),
+            [("none", "Off"), ("Ctrl+Alt", "Ctrl + Alt"), ("Ctrl+Shift", "Ctrl + Shift"), ("LShift", "Left Shift"), ("RShift", "Right Shift"),
              ("LAlt", "Left Alt"), ("RAlt", "Right Alt"), ("CapsLock", "Caps Lock")],
             value => _config.AnywhereKey = value);
     }

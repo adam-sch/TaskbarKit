@@ -740,8 +740,13 @@ internal sealed unsafe class MouseHook : IDisposable
     // every mouse event then passing through this app.
     private bool IsAnywhereKeyActive()
     {
-        int key = _anywhereKey;
-        return key != 0 && Native.GetAsyncKeyState(key) < 0 && !IsFullScreenAppInFront();
+        // One key, or two that must both be down (Hotkey.HoldKeysFromName).
+        int keys = _anywhereKey;
+        if (keys == 0 || Native.GetAsyncKeyState(keys & 0xff) >= 0)
+            return false;
+
+        int second = (keys >> 8) & 0xff;
+        return (second == 0 || Native.GetAsyncKeyState(second) < 0) && !IsFullScreenAppInFront();
     }
 
     /// <summary>

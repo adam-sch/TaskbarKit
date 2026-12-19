@@ -1455,7 +1455,7 @@ internal sealed class TrayApp : ApplicationContext
         _hook.WheelEnabled = _config.Wheel.Enabled;
         _hook.MiddleClickEnabled = _config.MiddleClickMute;
         _hook.MixerModifiers = Hotkey.ParseModifierRule(_config.MixerClickModifiers);
-        _hook.AnywhereKey = (int)Hotkey.HoldKeyFromName(_config.AnywhereKey);
+        _hook.AnywhereKey = Hotkey.HoldKeysFromName(_config.AnywhereKey);
         _hook.CheatSheetEnabled = _config.CheatSheet;
         _hook.AppVolumeEnabled = _config.AppVolume;
         _hook.CloseEnabled = _config.MiddleClickClose;

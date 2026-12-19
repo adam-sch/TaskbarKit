@@ -183,6 +183,25 @@ internal static class Hotkey
     /// as "LCtrl" or "CapsLock". Modifiers keep their side: "LCtrl" is the
     /// left key only, "Ctrl" is either. Returns 0 for "none" or an unknown name.
     /// </summary>
+    /// <summary>
+    /// One key or two, "Ctrl+Alt", that count while all of them are held: the
+    /// first in the low byte and the second in the next. 0 for "none", for an
+    /// unknown name, or for more than two.
+    /// </summary>
+    public static int HoldKeysFromName(string? text)
+    {
+        string[] parts = (text ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length is 0 or > 2)
+            return 0;
+
+        uint first = HoldKeyFromName(parts[0]);
+        uint second = parts.Length == 2 ? HoldKeyFromName(parts[1]) : 0;
+        if (first == 0 || first > 0xff || second > 0xff || (parts.Length == 2 && second == 0))
+            return 0;
+
+        return (int)(first | (second << 8));
+    }
+
     public static uint HoldKeyFromName(string? text)
     {
         string name = (text ?? "").Replace(" ", "").ToLowerInvariant();

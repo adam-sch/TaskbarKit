@@ -211,6 +211,8 @@ internal static class SelfTest
         Check("defaults: launcher on, with no groups", defaults.Launcher.Enabled && defaults.Launcher.Groups.Count == 0);
         Check("defaults: every part at the left end", PanelPartNames.Parse(defaults.Panel.LeftParts) == (PanelParts.All & ~PanelParts.Mic));
         Check("defaults: no network speed on the panel", !defaults.Panel.ShowNetwork);
+        Check("defaults: Ctrl and Alt together for the wheel anywhere", Hotkey.HoldKeysFromName(defaults.AnywhereKey) == (0x11 | (0x12 << 8)));
+        Check("one held key reads as before", Hotkey.HoldKeysFromName("CapsLock") == (int)Hotkey.HoldKeyFromName("CapsLock") && Hotkey.HoldKeysFromName("none") == 0 && Hotkey.HoldKeysFromName("Ctrl+Nope") == 0);
     }
 
     // ---- The launcher's card -------------------------------------------------
