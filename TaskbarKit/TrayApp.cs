@@ -751,8 +751,13 @@ internal sealed class TrayApp : ApplicationContext
     // so does the mute hotkey, which asks for the default when it is pressed.
     private void SwitchMic(AudioDevice device)
     {
+        // Windows keeps mute with each microphone. Someone who is muted and
+        // picks another one expects to stay that way.
+        bool muted = _audio.GetMicMute() == true;
         if (!_audio.SetDefaultInput(device.Id))
             _osd.ShowMessage(Glyphs.Warning, $"Couldn't switch to {device.Name}");
+        else if (muted && !_audio.SetMicMute(true))
+            _osd.ShowMessage(Glyphs.Warning, $"{device.Name} is on: it couldn't be muted");
         RefreshStatus();
     }
 
