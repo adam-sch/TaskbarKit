@@ -112,6 +112,89 @@ internal static class Layered
     }
 }
 
+/// <summary>
+/// Does what <see cref="Layered.Push"/> does for a window that gets a new
+/// picture every second, keeping what Windows needs for it from one to the
+/// next. Making that anew each time cost more than half as much as drawing.
+/// </summary>
+internal sealed unsafe class LayeredPixels : IDisposable
+{
+    private nint _dc;
+    private nint _section;
+    private nint _previous;
+    private nint _bits;
+    private Size _size;
+
+    /// <summary>Hands the bitmap to the window and positions it. False when Windows refused.</summary>
+    public bool Push(nint handle, Bitmap bitmap, int left, int top, byte alpha)
+    {
+        if (_size != bitmap.Size && !Make(bitmap.Size))
+            return Layered.Push(handle, bitmap, left, top, alpha);
+
+        // Windows wants the colours multiplied by their opacity, which GDI+
+        // does on the way into memory it is given.
+        Native.GdiFlush();
+        var into = new System.Drawing.Imaging.BitmapData
+        {
+            Width = _size.Width,
+            Height = _size.Height,
+            Stride = _size.Width * 4,
+            PixelFormat = System.Drawing.Imaging.PixelFormat.Format32bppPArgb,
+            Scan0 = _bits,
+        };
+        bitmap.LockBits(new Rectangle(Point.Empty, _size),
+            System.Drawing.Imaging.ImageLockMode.ReadOnly | System.Drawing.Imaging.ImageLockMode.UserInputBuffer,
+            System.Drawing.Imaging.PixelFormat.Format32bppPArgb, into);
+        bitmap.UnlockBits(into);
+
+        var size = new Native.SIZE { cx = _size.Width, cy = _size.Height };
+        var source = new Native.POINT();
+        var destination = new Native.POINT { X = left, Y = top };
+        var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = alpha, AlphaFormat = Native.AC_SRC_ALPHA };
+        return Native.UpdateLayeredWindow(handle, 0, ref destination, ref size, _dc, ref source, 0, ref blend, Native.ULW_ALPHA);
+    }
+
+    /// <summary>The colour at a point of what was last handed over, for --self-test.</summary>
+    internal int At(int x, int y) => ((int*)_bits)[y * _size.Width + x];
+
+    internal bool Make(Size size)
+    {
+        Dispose();
+        var header = new Native.BITMAPINFOHEADER
+        {
+            biSize = (uint)sizeof(Native.BITMAPINFOHEADER),
+            biWidth = size.Width,
+            biHeight = -size.Height, // from the top down
+            biPlanes = 1,
+            biBitCount = 32,
+        };
+        _dc = Native.CreateCompatibleDC(0);
+        if (_dc != 0)
+            _section = Native.CreateDIBSection(_dc, ref header, 0, out _bits, 0, 0);
+        if (_section == 0)
+        {
+            Dispose();
+            return false;
+        }
+
+        _previous = Native.SelectObject(_dc, _section);
+        _size = size;
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_previous != 0)
+            Native.SelectObject(_dc, _previous);
+        if (_section != 0)
+            Native.DeleteObject(_section);
+        if (_dc != 0)
+            Native.DeleteDC(_dc);
+        _dc = _section = _previous = _bits = 0;
+        _size = Size.Empty;
+    }
+}
+
 /// <summary>Which end of its free space a panel sits against.</summary>
 internal enum PanelFlush
 {
@@ -128,39 +211,72 @@ internal static class PanelFit
     /// out, the least needed first, until what is left fits: what's playing, the meters, the volume, the weather, then the launcher.
     /// <paramref name="fits"/> is false when even the last of them is too wide.
     /// </summary>
-    public static Bitmap Render(PanelContent content, int height, float scale, bool light, int room, out PanelSpan[] spans, out bool fits)
+    /// <param name="memory">What fitted last time, for a panel drawn again and again. Without it every size is tried.</param>
+    public static Bitmap Render(PanelContent content, int height, float scale, bool light, int room, out PanelSpan[] spans, out bool fits, Memory? memory = null)
     {
+        // The meters' figures change every second, and what they are given
+        // room for doesn't. With nothing else changed the same parts fit.
+        var shape = memory == null ? null : ShapeOf(content);
+        int known = memory != null && memory.Room == room && memory.Height == height && memory.Scale == scale && shape!.Equals(memory.Shape) ? memory.Step : 0;
+
         int step = 0;
+        while (step < known)
+            content = Without(content, step++);
+
         while (true)
         {
             var panel = PanelRenderer.Render(content, height, scale, light, out spans);
             fits = panel.Width <= room;
-            if (fits)
-                return panel;
 
             // Leaving out a part that isn't shown changes nothing, so those steps are skipped.
             PanelContent? smaller = null;
-            while (step < 6 && smaller == null)
+            int next = step;
+            while (!fits && next < Steps && smaller == null)
             {
-                var candidate = step++ switch
-                {
-                    0 => content with { Brief = true },
-                    1 => content with { Status = content.Status with { Media = null } },
-                    2 => content with { Status = content.Status with { Meters = null } },
-                    3 => content with { Status = content.Status with { AudioGlyph = null, Volume = null } },
-                    4 => content with { Weather = null },
-                    _ => content with { Status = content.Status with { Launcher = false } },
-                };
+                var candidate = Without(content, next++);
                 if (!candidate.Equals(content))
                     smaller = candidate;
             }
 
             if (smaller == null)
+            {
+                if (memory != null)
+                    (memory.Shape, memory.Room, memory.Height, memory.Scale, memory.Step) = (shape, room, height, scale, step);
                 return panel;
+            }
 
             panel.Dispose();
             content = smaller;
+            step = next;
         }
+    }
+
+    private const int Steps = 6;
+
+    private static PanelContent Without(PanelContent content, int step) => step switch
+    {
+        0 => content with { Brief = true },
+        1 => content with { Status = content.Status with { Media = null } },
+        2 => content with { Status = content.Status with { Meters = null } },
+        3 => content with { Status = content.Status with { AudioGlyph = null, Volume = null } },
+        4 => content with { Weather = null },
+        _ => content with { Status = content.Status with { Launcher = false } },
+    };
+
+    private static PanelContent ShapeOf(PanelContent content) => content with
+    {
+        Hover = PanelPart.None,
+        Status = content.Status.Meters is { } meters ? content.Status with { Meters = meters with { Cpu = 0, Memory = 0 } } : content.Status,
+    };
+
+    /// <summary>What one panel last came down to, and what for.</summary>
+    internal sealed class Memory
+    {
+        public PanelContent? Shape;
+        public int Room;
+        public int Height;
+        public float Scale;
+        public int Step;
     }
 }
 
@@ -193,15 +309,20 @@ internal static class PanelFit
 /// </summary>
 internal sealed class TaskbarPanel : IDisposable
 {
-    // Short enough that the panel is gone within a frame or two of a
-    // full-screen window covering the taskbar. A tick that changes nothing
-    // costs a few window lookups and no drawing.
-    private const uint TickMs = 50;
+    // Most of the time nothing about the taskbar changes, and the thread only
+    // wakes this often. The mouse watcher says at once when something may
+    // have covered or uncovered it (LookSoon).
+    private const uint TickMs = 250;
 
-    // While the panel is hidden there is nothing to take away quickly, only a
-    // taskbar to notice coming back, so the thread wakes a fifth as often.
-    private const uint HiddenTickMs = 250;
+    // For a second after that, and after the panel has moved or hidden, it
+    // wakes more often: a game that has come to the front can take a moment
+    // to fill the screen, and a taskbar that hides itself slides. A tick that
+    // changes nothing costs a few window lookups and no drawing.
+    private const uint LivelyTickMs = 50;
+    private const long LivelyMs = 1000;
+
     private const uint WM_PANEL_REFRESH = Native.WM_APP + 20;
+    private const uint WM_PANEL_LOOK = Native.WM_APP + 21;
     private const nuint RefreshMain = 1;
     private const nuint RefreshSides = 2;
     private const float GapDips = 8f;
@@ -308,6 +429,8 @@ internal sealed class TaskbarPanel : IDisposable
         public long FadeFrom;
         public byte Alpha = 255;
         public Bitmap? Frame;
+        public readonly LayeredPixels Pixels = new();
+        public readonly PanelFit.Memory Fitted = new();
         public bool Fits = true;
         public PanelContent? Shown;
         public PanelSpan[] Spans = [];
@@ -432,6 +555,7 @@ internal sealed class TaskbarPanel : IDisposable
     private nint _trayTaskbar;
     private bool _hurry;
     private bool _fading;
+    private long _livelyUntil;
     private long _sidesMinute;
     private bool _sidesStale;
     private bool _sidesResolved;
@@ -643,6 +767,16 @@ internal sealed class TaskbarPanel : IDisposable
         ready.Wait();
     }
 
+    /// <summary>
+    /// Has the panel look now, and closely for a moment, whether its taskbar
+    /// is still showing. Nothing is drawn unless it has to be. From any thread.
+    /// </summary>
+    public void LookSoon()
+    {
+        if (_threadId != 0)
+            Native.PostThreadMessageW(_threadId, WM_PANEL_LOOK, 0, 0);
+    }
+
     private void RequestRefresh(nuint which = RefreshMain | RefreshSides)
     {
         if (_threadId != 0)
@@ -659,8 +793,11 @@ internal sealed class TaskbarPanel : IDisposable
 
         while (Native.GetMessageW(out var msg, 0, 0, 0) > 0)
         {
-            if (msg.hwnd == 0 && (msg.message == Native.WM_TIMER || msg.message == WM_PANEL_REFRESH))
+            if (msg.hwnd == 0 && (msg.message == Native.WM_TIMER || msg.message == WM_PANEL_REFRESH || msg.message == WM_PANEL_LOOK))
             {
+                if (msg.message == WM_PANEL_LOOK)
+                    _livelyUntil = Environment.TickCount64 + LivelyMs;
+
                 if (msg.message == WM_PANEL_REFRESH)
                 {
                     if ((msg.wParam & RefreshMain) != 0)
@@ -683,7 +820,7 @@ internal sealed class TaskbarPanel : IDisposable
                     Log.Error("Taskbar panel", ex);
                 }
 
-                SetTickInterval(_fading ? FadeTickMs : _main.Visible ? TickMs : HiddenTickMs);
+                SetTickInterval(_fading ? FadeTickMs : Environment.TickCount64 < _livelyUntil ? LivelyTickMs : TickMs);
             }
             else
             {
@@ -976,7 +1113,9 @@ internal sealed class TaskbarPanel : IDisposable
 
         if (redrawn || !slot.Visible || !SameRect(bounds, slot.Bounds))
         {
-            Push(handle, slot.Frame, bounds.Left, bounds.Top, slot.Alpha);
+            Push(slot, handle, slot.Frame, bounds.Left, bounds.Top, slot.Alpha);
+            if (bounds.Top != slot.Bounds.Top && slot.Visible)
+                _livelyUntil = Environment.TickCount64 + LivelyMs;
             slot.Bounds = bounds;
             slot.Hotspots = PanelHotspots.Make(bounds, slot.Spans, slot.Surface);
         }
@@ -1106,7 +1245,7 @@ internal sealed class TaskbarPanel : IDisposable
         // Only when nothing at all fits does the whole panel go there.
         bool fits = true;
         var frame = anchor.Fit
-            ? PanelFit.Render(content, key.Height, key.Scale, key.Light, room, out slot.Spans, out fits)
+            ? PanelFit.Render(content, key.Height, key.Scale, key.Light, room, out slot.Spans, out fits, slot.Fitted)
             : PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out slot.Spans);
         if (slot.Lead && slot.Spans.Length == 0)
             fits = false;
@@ -1253,6 +1392,7 @@ internal sealed class TaskbarPanel : IDisposable
         DestroyWindow(slot);
         slot.Frame?.Dispose();
         slot.Frame = null;
+        slot.Pixels.Dispose();
     }
 
     private bool TryGetAnchor(Slot slot, nint taskbar, out Anchor anchor) =>
@@ -1892,9 +2032,9 @@ internal sealed class TaskbarPanel : IDisposable
         return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
     }
 
-    private void Push(nint handle, Bitmap bitmap, int left, int top, byte alpha)
+    private void Push(Slot slot, nint handle, Bitmap bitmap, int left, int top, byte alpha)
     {
-        if (!Layered.Push(handle, bitmap, left, top, alpha) && !_loggedPushFailure)
+        if (!slot.Pixels.Push(handle, bitmap, left, top, alpha) && !_loggedPushFailure)
         {
             _loggedPushFailure = true;
             Log.Write($"UpdateLayeredWindow failed for the taskbar panel (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})");

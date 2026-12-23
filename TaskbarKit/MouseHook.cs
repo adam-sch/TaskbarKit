@@ -93,6 +93,11 @@ internal sealed unsafe class MouseHook : IDisposable
     // The fields below are only touched on the hook thread.
     private nuint _timer;
     private uint _timerMs;
+    private uint _pollMs = PollIntervalMs;
+    private readonly ManualResetEvent _stop = new(false);
+
+    // The window in front at the last look.
+    private nint _front;
     private bool _fullScreenInFront;
     private long _fullScreenCheckedAt = -FullScreenCheckMs;
     private nint[] _taskbars = [];
@@ -169,6 +174,13 @@ internal sealed unsafe class MouseHook : IDisposable
 
     /// <summary>Posted when a full-screen app comes to the front or leaves it. Set before Start.</summary>
     public uint FullScreenMessage { get; init; }
+
+    /// <summary>
+    /// Called when what covers a taskbar may just have changed: another window
+    /// came to the front, one went full screen, or the cursor reached or left
+    /// a taskbar. On this class's thread, which must not be held up.
+    /// </summary>
+    public Action? ScreenChanged { get; init; }
 
     /// <summary>Posted for a wheel turn over the open card, with the turn in lParam. Set before Start.</summary>
     public uint CardWheelMessage { get; init; }
@@ -281,11 +293,28 @@ internal sealed unsafe class MouseHook : IDisposable
 
         // Touching the queue first guarantees it exists before Dispose() can post to it.
         Native.PeekMessageW(out _, 0, 0, 0, 0);
-        SetPollInterval(PollIntervalMs);
         ready.Set();
 
-        while (Native.GetMessageW(out var msg, 0, 0, 0) > 0)
+        // Windows calls a hook through this thread's messages, so while one is
+        // in the thread has to wait for messages. The rest of the time, which
+        // is nearly always, it sleeps on the event that ends it: waking from
+        // that costs a quarter of waking for a timer's message (2026-12-23).
+        nint stop = _stop.SafeWaitHandle.DangerousGetHandle();
+        while (true)
         {
+            if (_hook == 0 && _keyboardHook == 0)
+            {
+                StopTimer();
+                if (Native.WaitForSingleObject(stop, _pollMs) != Native.WAIT_TIMEOUT)
+                    break;
+                Poll();
+                continue;
+            }
+
+            StartTimer();
+            if (Native.GetMessageW(out var msg, 0, 0, 0) <= 0)
+                break;
+
             if (msg.message == Native.WM_TIMER && msg.hwnd == 0)
             {
                 Poll();
@@ -297,19 +326,29 @@ internal sealed unsafe class MouseHook : IDisposable
             }
         }
 
-        Native.KillTimer(0, _timer);
+        StopTimer();
         Disarm();
         DisarmKeyboard();
     }
 
     // Setting a thread timer again with its own id changes its interval.
-    private void SetPollInterval(uint milliseconds)
+    private void StartTimer()
     {
-        if (milliseconds == _timerMs)
+        if (_pollMs == _timerMs)
             return;
 
-        _timer = Native.SetTimer(0, _timer, milliseconds, 0);
-        _timerMs = milliseconds;
+        _timer = Native.SetTimer(0, _timer, _pollMs, 0);
+        _timerMs = _pollMs;
+    }
+
+    private void StopTimer()
+    {
+        if (_timerMs == 0)
+            return;
+
+        Native.KillTimer(0, _timer);
+        _timer = 0;
+        _timerMs = 0;
     }
 
     private void Poll()
@@ -335,6 +374,11 @@ internal sealed unsafe class MouseHook : IDisposable
             _activeAt = now;
         }
 
+        // What covers or uncovers a taskbar is nearly always another window
+        // coming to the front, or the cursor bringing up one that hides.
+        nint front = Native.GetForegroundWindow();
+        bool changed = front != _front || overTaskbar != _wasOverTaskbar;
+        _front = front;
         _wasOverTaskbar = overTaskbar;
 
         // A swallowed middle press must be matched by its release, so stay
@@ -351,6 +395,7 @@ internal sealed unsafe class MouseHook : IDisposable
             if (fullScreen != _fullScreenInFront)
             {
                 _fullScreenInFront = fullScreen;
+                changed = true;
 
                 // The bars look at once for a window covering them, rather
                 // than at their next tick, which can be a second away.
@@ -358,6 +403,9 @@ internal sealed unsafe class MouseHook : IDisposable
                     Native.PostMessageW(_targetWindow, FullScreenMessage, 0, 0);
             }
         }
+
+        if (changed)
+            ScreenChanged?.Invoke();
 
         // The wheel over an open card is the card's, so the hook stays in there too.
         bool overCard = PollCards(now, cursorKnown, pt, overTaskbar);
@@ -391,7 +439,7 @@ internal sealed unsafe class MouseHook : IDisposable
         PollCheatSheet(now, overTaskbar, cheatSheet);
 
         bool quiet = _fullScreenInFront && !overTaskbar && _hook == 0 && _keyboardHook == 0 && _cardPart.IsNone;
-        SetPollInterval(quiet ? QuietPollIntervalMs : PollIntervalMs);
+        _pollMs = quiet ? QuietPollIntervalMs : PollIntervalMs;
     }
 
     // ---- Cards ------------------------------------------------------------
@@ -1055,8 +1103,11 @@ internal sealed unsafe class MouseHook : IDisposable
         if (_thread == null)
             return;
 
+        // Whichever of the two it is waiting for.
+        _stop.Set();
         Native.PostThreadMessageW(_threadId, Native.WM_QUIT, 0, 0);
-        _thread.Join(1000);
+        if (_thread.Join(1000))
+            _stop.Dispose();
         _thread = null;
     }
 }

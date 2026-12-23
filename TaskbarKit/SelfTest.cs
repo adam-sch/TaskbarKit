@@ -481,6 +481,37 @@ internal static class SelfTest
         var content = PanelContent.Create(new DateTime(2026, 3, 14, 9, 0, 0), null, status);
         using var whole = PanelRenderer.Render(content, 40, 1.25f, false, out var all);
         using var less = PanelFit.Render(content, 40, 1.25f, false, whole.Width - 10, out var some, out bool fits);
+
+        var busy = content with { Status = status with { Meters = new MeterView(7, 40, "", "", false) } };
+        var memory = new PanelFit.Memory();
+        bool same = true;
+        foreach (int room in (int[])[2000, 500, 420, 300, 200, 120, 40])
+        {
+            foreach (int load in (int[])[7, 100, 0])
+            {
+                var now = busy with { Status = busy.Status with { Meters = new MeterView(load, load, "", "", false) } };
+                using var fresh = PanelFit.Render(now, 40, 1.25f, false, room, out var plain, out bool plainFits);
+                using var kept = PanelFit.Render(now, 40, 1.25f, false, room, out var again, out bool againFits, memory);
+                same &= fresh.Size == kept.Size && plainFits == againFits && plain.Select(s => s.Part).SequenceEqual(again.Select(s => s.Part));
+            }
+        }
+
+        Check("remembering what fitted gives the same panel", same);
+
+        using var pixels = new LayeredPixels();
+        pixels.Make(whole.Size);
+        pixels.Push(0, whole, 0, 0, 255);
+        bool alike = true;
+        for (int y = 0; y < whole.Height; y++)
+        {
+            for (int x = 0; x < whole.Width; x++)
+            {
+                Color was = whole.GetPixel(x, y), now = Color.FromArgb(pixels.At(x, y));
+                alike &= was.A == now.A && Math.Abs(was.R * was.A / 255 - now.R) <= 1 && Math.Abs(was.G * was.A / 255 - now.G) <= 1 && Math.Abs(was.B * was.A / 255 - now.B) <= 1;
+            }
+        }
+
+        Check("a panel's pixels are handed over whole", alike);
         Check("a panel short of room gets smaller", fits && less.Width <= whole.Width - 10 && some.Any(s => s.Part == PanelPart.Clock), $"{whole.Width} to {less.Width}, {all.Length} parts to {some.Length}");
     }
 

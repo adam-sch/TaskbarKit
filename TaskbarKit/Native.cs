@@ -302,6 +302,11 @@ internal static unsafe class Native
     [DllImport("gdi32.dll")]
     public static extern bool GdiFlush();
 
+    public const uint WAIT_TIMEOUT = 258;
+
+    [DllImport("kernel32.dll")]
+    public static extern uint WaitForSingleObject(nint handle, uint milliseconds);
+
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;

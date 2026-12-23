@@ -352,6 +352,7 @@ internal sealed class TrayApp : ApplicationContext
             PanelClickMessage = MessageWindow.WM_PANEL_CLICK,
             CardWheelMessage = MessageWindow.WM_CARD_WHEEL,
             FullScreenMessage = MessageWindow.WM_FULL_SCREEN,
+            ScreenChanged = () => _panel?.LookSoon(),
             CardBounds = () => _cards.ScreenBounds,
             CardDragging = () => _cards.Dragging,
             HoverChanged = spot =>
