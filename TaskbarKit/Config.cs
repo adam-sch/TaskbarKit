@@ -302,7 +302,10 @@ internal static class ConfigStore
             // An editor, or the other account's copy, may be putting a new
             // file in the old one's place at this very moment.
             if (!File.Exists(FilePath))
+            {
                 Thread.Sleep(100);
+                FinishSave(FilePath);
+            }
 
             if (!File.Exists(FilePath))
             {
@@ -373,9 +376,11 @@ internal static class ConfigStore
     }
 
     /// <summary>
-    /// Puts a new text in a file's place in one move, so a power cut or a
-    /// crash part-way leaves the old file or the new one and never half of
-    /// one. The text before is kept beside it, as name.previous.json.
+    /// Puts a new text in a file's place, so a power cut or a crash part-way
+    /// never leaves half of one. Windows does it as two renames, and stopped
+    /// between them leaves the new text under its other name, which
+    /// <see cref="FinishSave"/> puts right. The text before is kept beside it,
+    /// as name.previous.json.
     /// </summary>
     internal static void WriteWhole(string path, string text)
     {
@@ -389,25 +394,68 @@ internal static class ConfigStore
         string fresh = $"{path}.{Environment.ProcessId}.tmp";
         try
         {
-            using (var stream = new FileStream(fresh, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
-                stream.Flush(flushToDisk: true);
-            }
+            using var stream = new FileStream(fresh, FileMode.Create, FileAccess.Write, FileShare.None);
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            stream.Flush(flushToDisk: true);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // No new files are allowed here, but the one there is may be written in.
+            File.WriteAllText(path, text);
+            return;
+        }
+        catch (IOException)
+        {
+            // A full disk, most likely. The settings there are stay as they are.
+            Remove(fresh);
+            throw;
+        }
 
+        try
+        {
             File.Replace(fresh, path, Path.ChangeExtension(path, ".previous.json"), ignoreMetadataErrors: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Something holds the file in a way that only allows writing in it.
             File.WriteAllText(path, text);
+            Remove(fresh);
+        }
+    }
+
+    private static void Remove(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A small file is left behind; a later save writes over it.
+        }
+    }
+
+    /// <summary>
+    /// With no settings file but a whole new one waiting beside it, a save
+    /// was cut short: the new one takes its place.
+    /// </summary>
+    internal static void FinishSave(string path)
+    {
+        if (File.Exists(path))
+            return;
+
+        var waiting = new DirectoryInfo(Path.GetDirectoryName(path)!).GetFiles(Path.GetFileName(path) + ".*.tmp");
+        foreach (var file in waiting.OrderByDescending(f => f.LastWriteTimeUtc))
+        {
             try
             {
-                File.Delete(fresh);
+                Parse(File.ReadAllText(file.FullName));
+                file.MoveTo(path);
+                return;
             }
-            catch (Exception left) when (left is IOException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
-                // A small file is left behind; the next save writes over it.
+                Log.Error("Finishing a save that was cut short", ex);
             }
         }
     }

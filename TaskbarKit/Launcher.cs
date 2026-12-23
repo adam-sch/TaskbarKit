@@ -132,6 +132,12 @@ internal static class Launcher
         if (!string.IsNullOrWhiteSpace(item.Args) || Identify(item) is not { } identity)
             return false;
 
+        // A shortcut or Start entry can carry arguments of its own: a browser
+        // profile, or a script for cmd.exe. Then a window of the same program
+        // may well be something else, and only the app's own ID or name will do.
+        if (ShellApps.HasArguments(Resolve(item.Target)))
+            identity = identity with { ExePath = null };
+
         var windows = RunningApps.Snapshot().WindowsOf(identity);
         if (windows.Count == 0)
             return false;

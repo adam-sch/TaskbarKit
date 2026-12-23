@@ -16,7 +16,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
   - **Launcher:** the groups, with a mark under each app that is running.
 - **Media controls on the panel.** Scroll over what's playing to skip tracks; middle-click it to play or pause.
 - **On your other monitors too.** Where Windows shows its taskbar on another monitor, the panel goes on that one as well, in the empty space beside its buttons. On a monitor with no Windows taskbar, TaskbarKit can show a slim bar of its own on the same edge instead (off until you turn it on). Each monitor picks its own parts, so a narrow or portrait monitor can show only the clock while a wide one shows everything. Scrolling, middle-click, the cards and the cheat sheet work there as they do on the main taskbar.
-- **Hold Alt** over empty taskbar space to see a cheat sheet of every control.
+- **Hold Alt** over empty taskbar space to see a cheat sheet of every control. **Controls…** in the tray menu shows it too.
 
 It runs as its own program and does not inject anything into Explorer, so Windows updates that change the taskbar don't break it.
 
@@ -84,7 +84,7 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `sideBars.enabled` | `false` | Show a bar on each monitor that has no Windows taskbar. Also in the tray menu |
 | `sideBars.monitors` | none | What each of the other monitors shows, on its taskbar or its bar. See below |
 | `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
-| `weather.units` | by your region | `"fahrenheit"` or `"celsius"` |
+| `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"`. A new install starts with the one your region uses |
 | `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu. Each can have an `"icon"` of `"headphones"` or `"speakers"`; without one it is guessed from the name, in English |
 | `switchCommunicationsDevice` | `true` | Also move the communications device (calls) |
 | `swapHotkeys` | `["Ctrl+Alt+F11", "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13"]` | Hotkeys that swap the output |

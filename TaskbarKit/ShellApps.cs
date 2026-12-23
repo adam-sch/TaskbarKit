@@ -55,6 +55,7 @@ internal static unsafe class ShellApps
 
     // System.Link.TargetParsingPath: where a shortcut points.
     private static readonly PropertyKey LinkTargetKey = new(new Guid("B9B4B3FC-2B51-4A42-B5D8-324146AFCF25"), 2);
+    private static readonly PropertyKey LinkArgumentsKey = new(new Guid("436F2667-14E2-4FEB-B30A-146C53B5B674"), 100);
 
     /// <summary>
     /// Every app in shell:AppsFolder, which is what Start's "All apps" lists,
@@ -320,6 +321,36 @@ internal static unsafe class ShellApps
         {
             Log.Error("Working out what a target runs failed", ex);
             return (null, null);
+        }
+    }
+
+    /// <summary>True for a shortcut, or an entry of Start's made from one, that starts its program with arguments.</summary>
+    public static bool HasArguments(string target)
+    {
+        try
+        {
+            if (IsStartApp(target))
+                return !string.IsNullOrWhiteSpace(Property(target, LinkArgumentsKey));
+            if (!target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            object link = new ShellLinkCom();
+            try
+            {
+                var buffer = new char[1024];
+                return link is IPersistFile persist && persist.Load(target, 0) == 0
+                    && link is IShellLinkW shortcut && shortcut.GetArguments(buffer, buffer.Length) == 0
+                    && buffer[0] != '\0';
+            }
+            finally
+            {
+                Release(link);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Reading a shortcut's arguments failed", ex);
+            return false;
         }
     }
 
@@ -746,6 +777,16 @@ internal static unsafe class ShellApps
     {
         // Without LPArray a char[] in a COM call is passed as a SAFEARRAY, which this is not.
         [PreserveSig] int GetPath([Out, MarshalAs(UnmanagedType.LPArray)] char[] path, int size, nint findData, uint flags);
+
+        // Only here to keep the last one in its place.
+        [PreserveSig] int GetIDList(out nint list);
+        [PreserveSig] int SetIDList(nint list);
+        [PreserveSig] int GetDescription(nint text, int size);
+        [PreserveSig] int SetDescription(nint text);
+        [PreserveSig] int GetWorkingDirectory(nint text, int size);
+        [PreserveSig] int SetWorkingDirectory(nint text);
+
+        [PreserveSig] int GetArguments([Out, MarshalAs(UnmanagedType.LPArray)] char[] arguments, int size);
     }
 
     [ComImport, Guid("0000010B-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

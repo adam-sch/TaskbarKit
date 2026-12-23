@@ -441,6 +441,14 @@ internal static class SelfTest
 
             using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 ConfigStore.WriteWhole(path, "three");
+            File.Move(path, path + ".1.tmp");
+            ConfigStore.WriteWhole(Path.Combine(folder, "other.json"), "{}");
+            File.WriteAllText(path + ".1.tmp", """{ "weather": { "units": "celsius" } }""");
+            ConfigStore.FinishSave(path);
+            Check("a save that was cut short is finished", File.Exists(path) && ConfigStore.Parse(File.ReadAllText(path)).Weather.Units == "celsius");
+            File.Delete(Path.Combine(folder, "other.json"));
+            File.WriteAllText(path, "three");
+
             Check("a file that can only be written in is still saved", File.ReadAllText(path) == "three" && Directory.GetFiles(folder).Length == 2,
                 string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
         }

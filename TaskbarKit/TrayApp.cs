@@ -1566,7 +1566,7 @@ internal sealed class TrayApp : ApplicationContext
         // Never overwrite a file the user is in the middle of fixing.
         if (_configUnreadable)
         {
-            _osd.ShowMessage(Glyphs.Warning, "Not saved: config.json has an error");
+            _osd.ShowMessage(Glyphs.Warning, "Not saved: config.json can't be read");
             return;
         }
 
@@ -1599,7 +1599,11 @@ internal sealed class TrayApp : ApplicationContext
     {
         var loaded = ConfigStore.TryLoad(out string? error, out bool locked);
         if (loaded == null && locked && TryConfigAgain())
+        {
+            // What is in it isn't known yet, so nothing is saved over it.
+            _configUnreadable = true;
             return;
+        }
 
         _configTries = 0;
         _configDebounce.Interval = ConfigDebounceMs;
