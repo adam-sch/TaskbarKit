@@ -57,6 +57,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `Fade.cs` | `WindowFade`, which fades a card, the cheat sheet or the popup in and out |
 | `Theme.cs` | The greys and fonts everything but the panel is drawn in, `Card` (what every card is), and `CardCanvas`, which cards are drawn on |
 | `CardPopup.cs` | The window that shows whichever card is open and passes it clicks, drags and the wheel. A second one shows the cheat sheet |
+| `SkyScene.cs` | The sky along the top of the weather card |
 | `ClockCard.cs`, `WeatherCard.cs`, `VolumeCard.cs`, `MediaCard.cs`, `SystemCard.cs` | The cards. `ClockCard.cs` also holds the muted-microphone card |
 | `Launcher.cs` | The launcher's settings classes; starting an item or a group and closing a group (`Launcher`); which apps are running (`RunningApps`); shortcuts into the Claude app (`ClaudeLinks`) |
 | `LauncherCard.cs` | The launcher's card, and the menus that change it in place |
