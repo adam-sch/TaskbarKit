@@ -321,6 +321,9 @@ internal sealed class TaskbarPanel : IDisposable
     private const uint LivelyTickMs = 50;
     private const long LivelyMs = 1000;
 
+    // The panels on other monitors are looked at this often meanwhile.
+    private const long LivelySideMs = 100;
+
     private const uint WM_PANEL_REFRESH = Native.WM_APP + 20;
     private const uint WM_PANEL_LOOK = Native.WM_APP + 21;
     private const nuint RefreshMain = 1;
@@ -872,6 +875,7 @@ internal sealed class TaskbarPanel : IDisposable
         // because the main panel shows its parts whenever it can't.
         bool mainWas = _main.Visible;
         sidesDue |= _hurry && now - _sidesTickedAt >= HurryMs;
+        sidesDue |= now < _livelyUntil && now - _sidesTickedAt >= LivelySideMs;
         bool leadDue = _leadDue || sidesDue;
         if (leadDue)
             TickLead(taskbar);

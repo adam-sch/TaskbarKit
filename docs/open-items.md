@@ -20,5 +20,4 @@ What is unfinished, undecided or known to be imperfect. Things to try by hand ar
 - **Windows clock.** The built-in clock still shows at the far right, so the time appears twice. Hiding it is on hold until the user says to do it.
 - **Panel position.** The panel is left of the tray. The user asked about the far right. The full panel can only go there by modifying Explorer, which is ruled out. No decision yet.
 - **Elevated windows.** The wheel and middle-click handling does not fire while an elevated window has focus.
-- **The panel's own cost on the desktop.** Its thread wakes every 50 ms while the panel shows, which is 1.5 of the 2.9 ms a second the app costs there. Waking only when something changes would remove most of that. Not done; it costs nothing in a game, where the panel is hidden.
 - **A click on a button just after the taskbar changed.** With the cursor resting on a button, a window opening or closing elsewhere moves the buttons, and for up to 4 seconds a middle-click there is dropped rather than risk closing the wrong app. The next click works. Seen in testing on 2026-12-05; a person moving onto the button doesn't meet it.
