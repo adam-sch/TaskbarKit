@@ -6,7 +6,7 @@ namespace TaskbarKit;
 /// <summary>
 /// The few colours the weather brings to its card. Everything else on a card
 /// is grey, so these only go where they say something: an icon's weather, rain
-/// and the chance of it, how warm a day is, and the tint of the card's top.
+/// and the chance of it, and how warm an hour or a day is.
 /// </summary>
 internal static class WeatherColours
 {
@@ -28,17 +28,6 @@ internal static class WeatherColours
         WeatherKind.Snow => Color.FromArgb(0xcf, 0xe0, 0xee),
         WeatherKind.Thunder => Color.FromArgb(0xb8, 0x9a, 0xe0),
         _ => Theme.Ink2,
-    };
-
-    /// <summary>The same weather as a dark ground to put text on.</summary>
-    public static Color Tint(WeatherKind kind, bool isDay) => kind switch
-    {
-        WeatherKind.Clear => isDay ? Color.FromArgb(0x2e, 0x27, 0x18) : Color.FromArgb(0x20, 0x21, 0x2e),
-        WeatherKind.PartlyCloudy => isDay ? Color.FromArgb(0x29, 0x26, 0x20) : Color.FromArgb(0x21, 0x22, 0x29),
-        WeatherKind.Drizzle or WeatherKind.Rain => Color.FromArgb(0x1d, 0x28, 0x31),
-        WeatherKind.Snow => Color.FromArgb(0x26, 0x2b, 0x30),
-        WeatherKind.Thunder => Color.FromArgb(0x28, 0x22, 0x31),
-        _ => Color.FromArgb(0x25, 0x25, 0x25),
     };
 
     // Fahrenheit, from freezing cold to hot.
@@ -71,12 +60,14 @@ internal static class WeatherColours
 }
 
 /// <summary>
-/// The card under the panel's weather. Its top takes a tint from the weather
-/// and says the one thing worth knowing: what is on its way, or else what it
-/// is like now. When rain or snow is due within two hours, a strip shows how
-/// much in each quarter hour. Under that, each on a tile: wind, humidity and
-/// the sun's times; the next 12 hours as columns; and the week as rows, each
-/// day's range drawn against the week's coldest and warmest.
+/// The card under the panel's weather. Its top is the sky as it is now
+/// (<see cref="SkyScene"/>), with the temperature large on it and the one
+/// thing worth knowing: what is on its way, or else what it is like. When
+/// rain or snow is due within two hours, a strip shows how much in each
+/// quarter hour. Under that, on tiles: the next 12 hours as a curve with the
+/// chance of rain standing behind it; the wind, the sun's way across the day
+/// and the humidity; and the week as a row of columns, each day's range
+/// floating between the week's warmest and coldest.
 /// It shows the reading the app already holds; opening it fetches nothing.
 /// </summary>
 internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
@@ -86,294 +77,444 @@ internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
     public override CardImage Render(float scale) => Draw(weather() ?? throw new InvalidOperationException("No weather reading"), scale);
 
     /// <param name="scale">Device pixels per DIP: 1.25 at 120 DPI.</param>
-    public static CardImage Draw(WeatherSnapshot weather, float scale)
+    /// <param name="at">The time to draw it for, when that isn't now.</param>
+    public static CardImage Draw(WeatherSnapshot weather, float scale, DateTime? at = null)
     {
-        var culture = CultureInfo.CurrentCulture;
         using var fonts = new CardFonts(scale);
+        return new Drawing(weather, fonts, at ?? DateTime.Now).Draw();
+    }
 
-        var hours = weather.Hours;
-        var days = weather.Days;
-        DateTime now = DateTime.Now;
+    /// <summary>One drawing of the card: what its parts share.</summary>
+    private sealed class Drawing
+    {
+        private const int Hours = 12;
+        private const int Days = 7;
 
-        int edge = fonts.Px(8);    // from the card's edge to a tile, and between tiles
-        int inner = fonts.Px(12);  // from a tile's edge to what is on it
-        int column = fonts.Px(43);
-        int width = 2 * (edge + inner) + column * 12;
-        int tileLeft = edge;
-        int tileWidth = width - 2 * edge;
-        int left = edge + inner;
-        int room = width - 2 * left;
+        private readonly WeatherSnapshot _weather;
+        private readonly CardFonts _fonts;
+        private readonly DateTime _now;
+        private readonly CultureInfo _culture = CultureInfo.CurrentCulture;
+        private readonly int _edge;
+        private readonly int _inner;
+        private readonly int _column;
+        private readonly int _width;
+        private readonly int _small;
+        private readonly int _strong;
+        private readonly int _hair;
+        private CardCanvas _c = null!;
+        private int _y;
 
-        using var c = new CardCanvas(width, fonts.Px(780), fonts);
-        int small = fonts.LineHeight(fonts.Small);
-        int body = fonts.LineHeight(fonts.Body);
-        int strong = fonts.LineHeight(fonts.Strong);
-        int hair = Math.Max(1, fonts.Px(1));
-
-        // ---- What is falling, or about to ----------------------------------
-
-        // The quarter hour that has started and the seven after it.
-        var soon = weather.Soon.Where(s => s.Time > now.AddMinutes(-15)).Take(8).ToList();
-        var firstWet = soon.FirstOrDefault(s => s.Amount >= WeatherService.Wet);
-        bool wetSoon = firstWet.Time != default;
-        bool snow = wetSoon && WeatherService.Falling(firstWet.Time, hours) == "Snow";
-
-        // With something due, the top of the card looks like that, not like
-        // the dry sky there is for another few minutes.
-        WeatherKind look = !wetSoon ? weather.Kind
-            : snow ? WeatherKind.Snow
-            : weather.Kind is WeatherKind.Thunder or WeatherKind.Drizzle ? weather.Kind
-            : WeatherKind.Rain;
-        Color tint = WeatherColours.Tint(look, weather.IsDay);
-        Color accent = WeatherColours.Accent(look, weather.IsDay);
-        Color falling = snow ? WeatherColours.Accent(WeatherKind.Snow, true) : WeatherColours.Rain;
-
-        // ---- The top ---------------------------------------------------------
-
-        int top = fonts.Px(14);
-        int icon = fonts.Px(28);
-        int head = fonts.LineHeight(fonts.Head);
-        int words = head + hair + body;
-        int barsTall = fonts.Px(34);
-        int stripTall = wetSoon ? fonts.Px(10) + small + fonts.Px(6) + barsTall + fonts.Px(4) + small + fonts.Px(9) : 0;
-        int band = top + Math.Max(icon, words) + (wetSoon ? fonts.Px(10) + stripTall + edge : fonts.Px(13));
-
-        c.Fill(new RectangleF(0, 0, width, band), tint);
-        c.Fill(new RectangleF(0, band - hair, width, hair), Theme.Blend(tint, accent, 0.14));
-        c.Back = tint;
-
-        int side = fonts.Px(16);
-        using (var picture = WeatherIcons.Render(look, weather.IsDay, icon, accent))
-            c.G.DrawImageUnscaled(picture, side, top + fonts.Px(1));
-
-        // The place and the reading's age sit at the right; the words take
-        // what is left.
-        string updated = $"Updated {weather.FetchedUtc.ToLocalTime().ToString("t", culture)}";
-        int rightWidth = Math.Min(width / 3, Math.Max(CardFonts.Width(weather.Place, fonts.Small), CardFonts.Width(updated, fonts.Small)));
-        c.TextRight(CardFonts.Fit(weather.Place, fonts.Small, rightWidth), fonts.Small, width - side, top + fonts.Px(1), Theme.Ink2);
-        c.TextRight(updated, fonts.Small, width - side, top + fonts.Px(2) + small, Theme.Ink3);
-
-        int x = side + icon + fonts.Px(12);
-        int wordsRoom = width - side - rightWidth - fonts.Px(14) - x;
-        string? note = weather.RainNote;
-        string sky = WeatherSnapshot.Describe(weather.Code);
-        string temperature = Degrees(weather.Temperature);
-        string under = note != null ? $"{sky} and {temperature} now" : $"{temperature} now";
-        if (weather.FeelsLike is double feels)
-            under += $", feels like {Degrees(feels)}";
-
-        c.Text(CardFonts.Fit(note ?? sky, fonts.Head, wordsRoom), fonts.Head, x, top - fonts.Px(3), Theme.Ink);
-        c.Text(CardFonts.Fit(under, fonts.Body, wordsRoom), fonts.Body, x, top - fonts.Px(3) + head + hair, Theme.Ink2);
-
-        // ---- How much, quarter hour by quarter hour -------------------------
-
-        if (wetSoon)
+        public Drawing(WeatherSnapshot weather, CardFonts fonts, DateTime now)
         {
-            int y0 = top + Math.Max(icon, words) + fonts.Px(10);
-            var box = new Rectangle(tileLeft, y0, tileWidth, stripTall);
-            Color well = Theme.Blend(tint, Color.Black, 0.25);
-            c.Fill(box, well, fonts.Px(8));
-            c.Outline(box, Theme.Blend(tint, falling, 0.2), fonts.Px(8), hair);
-            c.Back = well;
+            _weather = weather;
+            _fonts = fonts;
+            _now = now;
+            _edge = Px(8);
+            _inner = Px(12);
+            _column = Px(46);
+            _width = 2 * (_edge + _inner) + _column * Hours;
+            _small = fonts.LineHeight(fonts.Small);
+            _strong = fonts.LineHeight(fonts.Strong);
+            _hair = Math.Max(1, Px(1));
+        }
 
-            int row = y0 + fonts.Px(10);
-            c.Text($"{(snow ? "Snow" : "Rain")} over the next 2 hours", fonts.Small, left, row, Theme.Ink2);
+        private int Px(float dips) => _fonts.Px(dips);
+
+        private int Left => _edge + _inner;
+
+        private int Room => _width - 2 * Left;
+
+        public CardImage Draw()
+        {
+            using var canvas = new CardCanvas(_width, Px(860), _fonts);
+            _c = canvas;
+            Top();
+            Soon();
+            NextHours();
+            Facts();
+            Week();
+            return canvas.Finish(_y);
+        }
+
+        // ---- The sky, and the words on it ------------------------------------
+
+        private void Top()
+        {
+            int tall = Px(188);
+            SkyScene.Paint(_c.G, new RectangleF(0, 0, _width, tall), SkyScene.Sky.Of(_weather, _now), _fonts.Scale, Theme.Ground);
+
+            int side = Px(22);
+            int room = _width / 2 + Px(40);
+            string? note = _weather.RainNote;
+            string sky = WeatherSnapshot.Describe(_weather.Code);
+            string under = note != null ? sky : "";
+            if (_weather.FeelsLike is double feels)
+                under += under.Length > 0 ? $", feels like {Degrees(feels)}" : $"Feels like {Degrees(feels)}";
+
+            // Large type carries a lot of empty space above it.
+            int hero = _fonts.LineHeight(_fonts.Hero);
+            int y = -Px(3);
+            _c.TextOver(Degrees(_weather.Temperature), _fonts.Hero, side - Px(3), y, Color.White);
+            y += hero - Px(5);
+            _c.TextOver(CardFonts.Fit(note ?? sky, _fonts.Head, room), _fonts.Head, side, y, Color.White);
+            y += _fonts.LineHeight(_fonts.Head) + _hair;
+            _c.TextOver(CardFonts.Fit(under, _fonts.Body, room), _fonts.Body, side, y, Color.FromArgb(0xd8, 0xd8, 0xd8));
+
+            // The place and the reading's age, on the dark of the ground.
+            string about = $"{_weather.Place}  ·  {_weather.FetchedUtc.ToLocalTime().ToString("t", _culture)}";
+            about = CardFonts.Fit(about, _fonts.Small, _width / 2 - side);
+            _c.TextOver(about, _fonts.Small, _width - Px(18) - CardFonts.Width(about, _fonts.Small), tall - _small - Px(1), Theme.Ink2);
+            _y = tall + Px(5);
+        }
+
+        // Each section below the sky sits on a tile of its own.
+        private Rectangle Tile(int tall)
+        {
+            var tile = new Rectangle(_edge, _y, _width - 2 * _edge, tall);
+            _c.Tile(tile);
+            _c.Back = Theme.Tile;
+            _y += tall + _edge;
+            return tile;
+        }
+
+        // ---- How much is about to fall, quarter hour by quarter hour ----------
+
+        private void Soon()
+        {
+            // The quarter hour that has started and the seven after it.
+            var soon = _weather.Soon.Where(s => s.Time > _now.AddMinutes(-15)).Take(8).ToList();
+            var firstWet = soon.FirstOrDefault(s => s.Amount >= WeatherService.Wet);
+            if (firstWet.Time == default)
+                return;
+
+            bool snow = WeatherService.Falling(firstWet.Time, _weather.Hours) == "Snow";
+            Color falling = snow ? WeatherColours.Accent(WeatherKind.Snow, true) : WeatherColours.Rain;
+            int barsTall = Px(34);
+            var tile = Tile(Px(10) + _small + Px(7) + barsTall + Px(4) + _small + Px(8));
+
+            int row = tile.Y + Px(10);
+            _c.Text($"{(snow ? "Snow" : "Rain")} over the next 2 hours", _fonts.Small, Left, row, Theme.Ink3);
             var most = soon.MaxBy(s => s.Amount);
-            c.TextRight($"Heaviest around {most.Time.ToString("t", culture)}", fonts.Small, left + room, row, falling);
+            _c.TextRight($"Heaviest around {most.Time.ToString("t", _culture)}", _fonts.Small, Left + Room, row, falling);
 
             // A light shower is drawn as one: the tallest bar only fills the
             // strip when it is real rain.
             const double RealRain = 1.0; // mm in a quarter hour
             double peak = Math.Max(RealRain, most.Amount);
-            int barsTop = row + small + fonts.Px(6);
-            int gap = fonts.Px(4);
-            float each = (room - gap * (soon.Count - 1)) / (float)soon.Count;
-            Color dry = Theme.Blend(well, falling, 0.22);
+            int barsTop = row + _small + Px(7);
+            int gap = Px(4);
+            float each = (Room - gap * (soon.Count - 1)) / (float)soon.Count;
             for (int i = 0; i < soon.Count; i++)
             {
                 bool wet = soon[i].Amount >= WeatherService.Wet;
-                float tall = wet ? Math.Max(fonts.Px(3), (float)(soon[i].Amount / peak) * barsTall) : fonts.Px(2);
-                c.Fill(new RectangleF(left + i * (each + gap), barsTop + barsTall - tall, each, tall), wet ? falling : dry, fonts.Px(2));
+                float tall = wet ? Math.Max(Px(4), (float)(soon[i].Amount / peak) * barsTall) : Px(2);
+                var bar = new RectangleF(Left + i * (each + gap), barsTop + barsTall - tall, each, tall);
+                if (wet)
+                    Column(bar, falling, Theme.Blend(Theme.Tile, falling, 0.45), Px(3));
+                else
+                    _c.Fill(bar, Theme.Track, Px(1));
             }
 
-            int axis = barsTop + barsTall + fonts.Px(4);
-            c.Text("Now", fonts.Small, left, axis, Theme.Ink3);
+            int axis = barsTop + barsTall + Px(4);
+            _c.Text("Now", _fonts.Small, Left, axis, Theme.Ink3);
             if (soon.Count >= 4)
             {
                 int middle = soon.Count / 2;
-                string at = soon[middle].Time.ToString("t", culture);
-                c.Text(at, fonts.Small, (int)(left + middle * (each + gap) - gap / 2f - CardFonts.Width(at, fonts.Small) / 2f), axis, Theme.Ink3);
+                string at = soon[middle].Time.ToString("t", _culture);
+                _c.Text(at, _fonts.Small, (int)(Left + middle * (each + gap) - gap / 2f - CardFonts.Width(at, _fonts.Small) / 2f), axis, Theme.Ink3);
             }
 
-            c.TextRight(soon[^1].Time.AddMinutes(15).ToString("t", culture), fonts.Small, left + room, axis, Theme.Ink3);
-        }
-
-        int y = band + edge;
-
-        // Each section below sits on a tile of its own.
-        Rectangle Tile(int tall)
-        {
-            var tile = new Rectangle(tileLeft, y, tileWidth, tall);
-            c.Back = Theme.Ground;
-            c.Tile(tile);
-            c.Back = Theme.Tile;
-            y += tall + edge;
-            return tile;
-        }
-
-        // ---- Wind, humidity and the sun -------------------------------------
-
-        var facts = new List<(string Label, string Value, Color? Dot)>();
-        if (weather.Wind is double wind)
-        {
-            string from = weather.WindFrom is double degrees && wind >= 1 ? " " + WeatherSnapshot.Compass(degrees) : "";
-            facts.Add(("Wind", $"{Math.Round(wind):0} {weather.WindUnit}{from}", null));
-        }
-
-        if (weather.Humidity is int humidity)
-            facts.Add(("Humidity", $"{humidity}%", null));
-        if (weather.Sunrise is DateTime rise)
-            facts.Add(("Sunrise", rise.ToString("t", culture), WeatherColours.Sunrise));
-        if (weather.Sunset is DateTime set)
-            facts.Add(("Sunset", set.ToString("t", culture), WeatherColours.Sunset));
-
-        if (facts.Count > 0)
-        {
-            var tile = Tile(fonts.Px(9) + small + hair + body + fonts.Px(9));
-            int cell = room / facts.Count;
-            for (int i = 0; i < facts.Count; i++)
-            {
-                int at = left + i * cell;
-                if (i > 0)
-                {
-                    c.Fill(new RectangleF(at, tile.Y + fonts.Px(9), hair, tile.Height - fonts.Px(18)), Theme.TileEdge);
-                    at += inner;
-                }
-
-                int label = at;
-                if (facts[i].Dot is { } dot)
-                {
-                    int size = fonts.Px(6);
-                    c.Fill(new RectangleF(at, tile.Y + fonts.Px(9) + (small - size) / 2f + hair, size, size), dot, size / 2f);
-                    label += size + fonts.Px(5);
-                }
-
-                c.Text(facts[i].Label, fonts.Small, label, tile.Y + fonts.Px(9), Theme.Ink3);
-                c.Text(CardFonts.Fit(facts[i].Value, fonts.Body, cell - inner - fonts.Px(4)), fonts.Body, at, tile.Y + fonts.Px(9) + small + hair, Theme.Ink);
-            }
+            _c.TextRight(soon[^1].Time.AddMinutes(15).ToString("t", _culture), _fonts.Small, Left + Room, axis, Theme.Ink3);
         }
 
         // ---- The next hours ---------------------------------------------------
 
-        if (hours.Count > 0)
+        private void NextHours()
         {
-            // The line of chances only takes room when some hour has one to show.
-            bool anyChance = hours.Take(12).Any(hour => hour.RainChance >= 20);
-            int hourIcon = fonts.Px(22);
-            int columns = small + fonts.Px(5) + hourIcon + fonts.Px(5) + strong + (anyChance ? fonts.Px(2) + small : 0);
-            var tile = Tile(fonts.Px(9) + small + fonts.Px(8) + columns + fonts.Px(10));
+            var hours = _weather.Hours.Take(Hours).ToList();
+            if (hours.Count < 2)
+                return;
 
-            c.Text("Next 12 hours", fonts.Small, left, tile.Y + fonts.Px(9), Theme.Ink3);
-            int rowTop = tile.Y + fonts.Px(9) + small + fonts.Px(8);
-            for (int i = 0; i < hours.Count && i < 12; i++)
+            // The line of chances only takes room when some hour has one to show.
+            bool anyChance = hours.Any(hour => hour.RainChance >= 20);
+            int icon = Px(22);
+            int curveTall = Px(40);
+            int plotTall = _strong + Px(6) + curveTall + Px(12);
+            var tile = Tile(Px(12) + plotTall + icon + Px(3) + (anyChance ? _small : 0) + Px(3) + _small + Px(9));
+
+            int plotTop = tile.Y + Px(12);
+            int plotBottom = plotTop + plotTall;
+            int curveTop = plotTop + _strong + Px(6);
+
+            // A day that hardly changes is drawn nearly flat.
+            double low = hours.Min(hour => hour.Temperature), high = hours.Max(hour => hour.Temperature);
+            double least = _weather.Celsius ? 5 : 9;
+            double slack = Math.Max(0, least - (high - low)) / 2;
+            low -= slack;
+            high += slack;
+            var points = new PointF[hours.Count];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = new PointF(Left + (i + 0.5f) * _column, curveTop + (float)((high - hours[i].Temperature) / (high - low)) * curveTall);
+
+            // The chance of rain stands behind the curve.
+            for (int i = 0; i < hours.Count; i++)
+            {
+                if (hours[i].RainChance < 20)
+                    continue;
+
+                float tall = hours[i].RainChance / 100f * (plotTall - _strong);
+                Column(new RectangleF(Left + i * _column + Px(5), plotBottom - tall, _column - Px(10), tall),
+                    Theme.Blend(Theme.Tile, WeatherColours.Rain, 0.30), Theme.Blend(Theme.Tile, WeatherColours.Rain, 0.10), Px(4));
+            }
+
+            Curve(points, hours.Select(hour => WeatherColours.Temperature(hour.Temperature, _weather.Celsius)).ToArray(), plotBottom);
+
+            int iconTop = plotBottom + Px(2);
+            int chanceTop = iconTop + icon + Px(1);
+            int labelTop = chanceTop + (anyChance ? _small : 0) + Px(3);
+            for (int i = 0; i < hours.Count; i++)
             {
                 var hour = hours[i];
-                int at = left + i * column;
-                int line = rowTop;
+                int at = Left + i * _column;
+                bool current = i == 0 && Math.Abs((hour.Time - _now).TotalMinutes) < 60;
 
-                bool current = i == 0 && Math.Abs((hour.Time - now).TotalMinutes) < 30;
-                string label = current ? "Now" : Theme.Hour(hour.Time, culture, brief: true);
-                c.TextCentred(label, fonts.Small, at, column, line, current ? Theme.Ink : Theme.Ink3);
-                line += small + fonts.Px(5);
+                // The figure is set over whatever is behind it: tile, rain or curve.
+                string degrees = Degrees(hour.Temperature);
+                _c.TextOver(degrees, _fonts.Strong, at + (_column - CardFonts.Width(degrees, _fonts.Strong)) / 2 + Px(1), (int)points[i].Y - _strong - Px(5), Theme.Ink);
 
-                using (var picture = WeatherIcons.Render(hour.Kind, hour.IsDay, hourIcon, WeatherColours.Accent(hour.Kind, hour.IsDay)))
-                    c.G.DrawImageUnscaled(picture, at + (column - hourIcon) / 2, line);
-                line += hourIcon + fonts.Px(5);
-
-                c.TextCentred(Degrees(hour.Temperature), fonts.Strong, at, column, line, Theme.Ink);
-                line += strong + fonts.Px(2);
+                using (var picture = WeatherIcons.Render(hour.Kind, hour.IsDay, icon, WeatherColours.Accent(hour.Kind, hour.IsDay)))
+                    _c.G.DrawImageUnscaled(picture, at + (_column - icon) / 2, iconTop);
 
                 // A chance of rain worth knowing about, and none of the rest.
                 if (hour.RainChance >= 20)
-                    c.TextCentred($"{hour.RainChance}%", fonts.Small, at, column, line, hour.RainChance >= 50 ? WeatherColours.Rain : WeatherColours.RainFaint);
+                    _c.TextCentred($"{hour.RainChance}%", _fonts.Small, at, _column, chanceTop, WeatherColours.Rain);
+
+                string label = current ? "Now" : Theme.Hour(hour.Time, _culture, brief: true);
+                _c.TextCentred(label, _fonts.Small, at, _column, labelTop, current ? Theme.Ink : Theme.Ink3);
             }
+
+            // Where it is now, ringed so it shows against the line.
+            float dot = Px(10);
+            _c.Fill(new RectangleF(points[0].X - dot / 2 - Px(2), points[0].Y - dot / 2 - Px(2), dot + 2 * Px(2), dot + 2 * Px(2)), Theme.Tile, dot);
+            _c.Fill(new RectangleF(points[0].X - dot / 2, points[0].Y - dot / 2, dot, dot), Theme.Ink, dot / 2);
+        }
+
+        // A smooth line through the points, level at each of them so it never
+        // rises above the hours it joins, over a wash of its own light.
+        private void Curve(PointF[] points, Color[] colours, int bottom)
+        {
+            var bends = new List<PointF> { points[0] };
+            for (int i = 1; i < points.Length; i++)
+            {
+                float middle = (points[i - 1].X + points[i].X) / 2;
+                bends.Add(new PointF(middle, points[i - 1].Y));
+                bends.Add(new PointF(middle, points[i].Y));
+                bends.Add(points[i]);
+            }
+
+            float from = points[0].X, to = points[^1].X;
+            using var line = new GraphicsPath();
+            line.AddBeziers(bends.ToArray());
+            using (var under = (GraphicsPath)line.Clone())
+            {
+                under.AddLine(to, bottom, from, bottom);
+                under.CloseFigure();
+                float top = points.Min(p => p.Y);
+                Color wash = colours[colours.Length / 2];
+                using var glow = new LinearGradientBrush(new RectangleF(from, top - 1, to - from, bottom - top + 2), Color.FromArgb(64, wash), Color.FromArgb(0, wash), LinearGradientMode.Vertical);
+                _c.G.FillPath(glow, under);
+            }
+
+            using var ink = new LinearGradientBrush(new RectangleF(from - 2, 0, to - from + 4, 10), colours[0], colours[^1], LinearGradientMode.Horizontal)
+            {
+                InterpolationColors = new ColorBlend
+                {
+                    Colors = colours,
+                    Positions = Enumerable.Range(0, colours.Length).Select(i => i / (float)(colours.Length - 1)).ToArray(),
+                },
+            };
+            using var pen = new Pen(ink, 3f * _fonts.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            _c.G.DrawPath(pen, line);
+        }
+
+        // ---- The wind, the sun and the damp -----------------------------------
+
+        private void Facts()
+        {
+            var facts = new List<Action<Rectangle>>();
+            if (_weather.Wind is double wind)
+                facts.Add(box => Wind(box, wind));
+            if (_weather.Sunrise is DateTime rise && _weather.Sunset is DateTime set && set > rise)
+                facts.Add(box => SunsWay(box, rise, set));
+            if (_weather.Humidity is int humidity)
+                facts.Add(box => Humidity(box, humidity));
+            if (facts.Count == 0)
+                return;
+
+            int tall = Px(84);
+            float each = (_width - 2 * _edge - (facts.Count - 1) * _edge) / (float)facts.Count;
+            for (int i = 0; i < facts.Count; i++)
+            {
+                int left = _edge + (int)MathF.Round(i * (each + _edge));
+                var box = new Rectangle(left, _y, _edge + (int)MathF.Round(i * (each + _edge) + each) - left, tall);
+                _c.Tile(box);
+                _c.Back = Theme.Tile;
+                facts[i](box);
+            }
+
+            _y += tall + _edge;
+        }
+
+        // A compass whose needle points the way the air is going.
+        private void Wind(Rectangle box, double wind)
+        {
+            float r = Px(28), cx = box.X + Px(14) + r, cy = box.Y + box.Height / 2f;
+            var g = _c.G;
+            using (var rim = new Pen(Theme.Track, 1.5f * _fonts.Scale))
+                g.DrawEllipse(rim, cx - r, cy - r, r * 2, r * 2);
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = i * MathF.PI / 4, dx = MathF.Sin(angle), dy = -MathF.Cos(angle);
+                using var tick = new Pen(i == 0 ? Theme.Ink : Theme.Ink3, (i % 2 == 0 ? 2f : 1.2f) * _fonts.Scale);
+                float inside = r - Px(i % 2 == 0 ? 7 : 5), outside = r - Px(2);
+                g.DrawLine(tick, cx + dx * inside, cy + dy * inside, cx + dx * outside, cy + dy * outside);
+            }
+
+            bool still = Math.Round(wind) < 1;
+            if (_weather.WindFrom is double from && !still)
+            {
+                var state = g.Save();
+                g.TranslateTransform(cx, cy);
+                g.RotateTransform((float)from + 180);
+                float u = _fonts.Scale;
+                using var brush = new SolidBrush(Theme.Ink);
+                g.FillPolygon(brush, (PointF[])[new(0, -16 * u), new(8 * u, 13 * u), new(0, 8 * u), new(-8 * u, 13 * u)]);
+                g.Restore(state);
+            }
+
+            int x = (int)(cx + r) + Px(14);
+            string way = _weather.WindFrom is double degrees && !still ? $"From {WeatherSnapshot.Compass(degrees)}" : "";
+            Fact(x, box, "Wind", still ? "Calm" : $"{Math.Round(wind):0} {_weather.WindUnit}", way);
+        }
+
+        private void Humidity(Rectangle box, int humidity)
+        {
+            int x = box.X + Px(16), wide = box.Width - Px(32);
+            Fact(x, box, "Humidity", $"{humidity}%", null);
+            int thick = Px(6);
+            _c.Bar(x, box.Bottom - Px(16) - thick, wide, thick, humidity / 100.0, WeatherColours.Rain);
+        }
+
+        // A label, what it says, and a quieter line under it. With null for
+        // that line, the two others make room for something drawn there.
+        private void Fact(int x, Rectangle box, string label, string value, string? under)
+        {
+            int head = _fonts.LineHeight(_fonts.Head);
+            int tall = _small + head + (under is { Length: > 0 } ? _small : 0);
+            int y = under == null ? box.Y + Px(10) : box.Y + (box.Height - tall) / 2;
+            int room = box.Right - x - Px(8);
+            _c.Text(label, _fonts.Small, x, y, Theme.Ink3);
+            _c.Text(CardFonts.Fit(value, _fonts.Head, room), _fonts.Head, x, y + _small, Theme.Ink);
+            if (under is { Length: > 0 })
+                _c.Text(CardFonts.Fit(under, _fonts.Small, room), _fonts.Small, x, y + _small + head, Theme.Ink3);
+        }
+
+        // The sun's way over the day, walked as far as it has come.
+        private void SunsWay(Rectangle box, DateTime rise, DateTime set)
+        {
+            float left = box.X + Px(22), right = box.Right - Px(22);
+            float foot = box.Bottom - Px(12) - _small, rises = Px(38);
+            PointF On(double t) => new((float)(left + (right - left) * t), (float)(foot - Math.Sin(Math.PI * t) * rises));
+
+            var way = Enumerable.Range(0, 41).Select(i => On(i / 40.0)).ToArray();
+            using (var ahead = new Pen(Theme.Track, 2.5f * _fonts.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                _c.G.DrawLines(ahead, way);
+
+            double along = Math.Clamp((_now - rise) / (set - rise), 0, 1);
+            bool up = _now >= rise && _now < set;
+            if (up && along > 0.01)
+            {
+                var walked = Enumerable.Range(0, 41).Select(i => On(along * i / 40.0)).ToArray();
+                using var ink = new LinearGradientBrush(new RectangleF(left - 2, foot - rises, right - left + 4, rises + 2), WeatherColours.Sunset, WeatherColours.Sunrise, LinearGradientMode.Horizontal);
+                using var pen = new Pen(ink, 2.5f * _fonts.Scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+                _c.G.DrawLines(pen, walked);
+
+                var sun = On(along);
+                float dot = Px(10);
+                Theme.Glow(_c.G, sun, Px(14), Color.FromArgb(110, WeatherColours.Sunrise));
+                _c.Fill(new RectangleF(sun.X - dot / 2, sun.Y - dot / 2, dot, dot), WeatherColours.Sunrise, dot / 2);
+            }
+
+            var next = up ? set : _now < rise ? rise : rise.AddDays(1);
+            var wait = next - _now;
+            string until = wait.TotalMinutes < 60 ? $"{Math.Max(1, (int)wait.TotalMinutes)} min" : $"{(int)wait.TotalHours} h {wait.Minutes} min";
+            int y = (int)foot - _small - _small + Px(1);
+            _c.TextCentred(up ? "Sets in" : "Rises in", _fonts.Small, box.X, box.Width, y, Theme.Ink3);
+            _c.TextCentred(until, _fonts.Small, box.X, box.Width, y + _small, Theme.Ink);
+
+            int row = (int)foot + Px(4);
+            _c.Text(rise.ToString("t", _culture), _fonts.Small, box.X + Px(12), row, Theme.Ink2);
+            _c.TextRight(set.ToString("t", _culture), _fonts.Small, box.Right - Px(12), row, Theme.Ink2);
         }
 
         // ---- The week ---------------------------------------------------------
 
-        if (days.Count > 1)
+        private void Week()
         {
-            int count = Math.Min(7, days.Count);
-            int row = fonts.Px(25);
-            var tile = Tile(fonts.Px(9) + small + fonts.Px(4) + row * count + fonts.Px(5));
+            var days = _weather.Days.Take(Days).ToList();
+            if (days.Count < 2)
+                return;
 
-            c.Text("This week", fonts.Small, left, tile.Y + fonts.Px(9), Theme.Ink3);
-            int rowTop = tile.Y + fonts.Px(9) + small + fonts.Px(4);
-
-            double coldest = days.Min(d => d.Low);
-            double warmest = days.Max(d => d.High);
+            double coldest = days.Min(day => day.Low), warmest = days.Max(day => day.High);
             double spread = Math.Max(1, warmest - coldest);
+            bool anyChance = days.Any(day => day.RainChance >= 20);
+            int icon = Px(24), body = _fonts.LineHeight(_fonts.Body);
+            int plot = Px(58), thick = Px(9);
+            int above = Px(10) + body + Px(5) + icon + (anyChance ? _small : 0) + Px(4);
+            var tile = Tile(above + _strong + Px(3) + plot + Px(3) + body + Px(9));
 
-            int dayIcon = fonts.Px(18);
-            int nameWidth = fonts.Px(84);
-            int chanceWidth = fonts.Px(38);
-            int figure = fonts.Px(32);
-            int barLeft = left + nameWidth + dayIcon + fonts.Px(10) + chanceWidth + figure + fonts.Px(10);
-            int barRight = left + room - figure - fonts.Px(10);
-            int barWidth = Math.Max(fonts.Px(40), barRight - barLeft);
-            int thick = Math.Max(3, fonts.Px(5));
-
-            for (int i = 0; i < count; i++)
+            float each = (tile.Width - Px(8)) / (float)days.Count;
+            int top = tile.Y + above + _strong + Px(3);
+            for (int i = 0; i < days.Count; i++)
             {
                 var day = days[i];
-                int at = left;
-                int line = rowTop + i * row;
+                int left = tile.X + Px(4) + (int)MathF.Round(i * each), wide = (int)each;
 
-                string name = i == 0 ? "Today" : day.Date.ToString("dddd", culture);
-                c.TextRow(CardFonts.Fit(name, fonts.Body, nameWidth), fonts.Body, at, line, row, i == 0 ? Theme.Ink : Theme.Ink2);
-                at += nameWidth;
-
-                using (var picture = WeatherIcons.Render(day.Kind, true, dayIcon, WeatherColours.Accent(day.Kind, true)))
-                    c.G.DrawImageUnscaled(picture, at, line + (row - dayIcon) / 2);
-                at += dayIcon + fonts.Px(10);
-
-                if (day.RainChance >= 20)
-                    c.TextRow($"{day.RainChance}%", fonts.Small, at, line, row, day.RainChance >= 50 ? WeatherColours.Rain : WeatherColours.RainFaint);
-                at += chanceWidth;
-
-                c.TextRowRight(Degrees(day.Low), fonts.Body, at + figure, line, row, Theme.Ink2);
-
-                // The day's range, placed within the week's, and coloured by
-                // how cold its low and how warm its high are.
-                float from = barLeft + (float)((day.Low - coldest) / spread) * barWidth;
-                float to = barLeft + (float)((day.High - coldest) / spread) * barWidth;
-                float barTop = line + (row - thick) / 2f;
-                c.Fill(new RectangleF(barLeft, barTop, barWidth, thick), Theme.Track, thick / 2f);
-
-                var range = new RectangleF(from, barTop, Math.Max(thick, to - from), thick);
-                using (var shade = new LinearGradientBrush(
-                    new RectangleF(range.X - 1, range.Y, range.Width + 2, range.Height),
-                    WeatherColours.Temperature(day.Low, weather.Celsius),
-                    WeatherColours.Temperature(day.High, weather.Celsius),
-                    LinearGradientMode.Horizontal))
-                using (var shape = CardCanvas.Rounded(range, thick / 2f))
-                    c.G.FillPath(shade, shape);
-
-                // Today's bar carries a dot where the temperature is now.
+                // Today stands on a lighter block.
                 if (i == 0)
                 {
-                    float dot = fonts.Px(10);
-                    double within = Math.Clamp((weather.Temperature - coldest) / spread, 0, 1);
-                    float centre = barLeft + (float)within * barWidth;
-                    c.Fill(new RectangleF(centre - dot / 2f - 2, line + (row - dot) / 2f - 2, dot + 4, dot + 4), Theme.Tile, dot);
-                    c.Fill(new RectangleF(centre - dot / 2f, line + (row - dot) / 2f, dot, dot), Theme.Ink, dot / 2f);
+                    _c.Fill(new RectangleF(left, tile.Y + Px(4), wide, tile.Height - Px(8)), Theme.TileEdge, Px(6));
+                    _c.Back = Theme.TileEdge;
                 }
 
-                c.TextRowRight(Degrees(day.High), fonts.Body, left + room, line, row, Theme.Ink);
+                int y = tile.Y + Px(10);
+                _c.TextCentred(i == 0 ? "Today" : day.Date.ToString("ddd", _culture), i == 0 ? _fonts.Strong : _fonts.Body, left, wide, y, i == 0 ? Theme.Ink : Theme.Ink2);
+                y += body + Px(5);
+                using (var picture = WeatherIcons.Render(day.Kind, true, icon, WeatherColours.Accent(day.Kind, true)))
+                    _c.G.DrawImageUnscaled(picture, left + (wide - icon) / 2, y);
+                if (day.RainChance >= 20)
+                    _c.TextCentred($"{day.RainChance}%", _fonts.Small, left, wide, y + icon + _hair, WeatherColours.Rain);
+
+                float from = top + (float)((warmest - day.High) / spread) * (plot - thick);
+                float to = top + (float)((warmest - day.Low) / spread) * (plot - thick) + thick;
+                Column(new RectangleF(left + (wide - thick) / 2f, from, thick, to - from),
+                    WeatherColours.Temperature(day.High, _weather.Celsius), WeatherColours.Temperature(day.Low, _weather.Celsius), thick / 2f);
+                _c.TextCentred(Degrees(day.High), _fonts.Strong, left + Px(1), wide, (int)from - _strong - Px(2), Theme.Ink);
+                _c.TextCentred(Degrees(day.Low), _fonts.Body, left + Px(1), wide, (int)to + Px(2), Theme.Ink3);
+                _c.Back = Theme.Tile;
             }
         }
 
-        return c.Finish(y);
+        /// <summary>A bar standing up, one colour at its top and another at its foot.</summary>
+        private void Column(RectangleF box, Color top, Color foot, float radius)
+        {
+            if (box.Height < 1)
+                return;
+
+            using var shade = new LinearGradientBrush(new RectangleF(box.X, box.Y - 1, box.Width, box.Height + 2), top, foot, LinearGradientMode.Vertical);
+            using var shape = CardCanvas.Rounded(box, radius);
+            _c.G.FillPath(shade, shape);
+        }
     }
 
     // A real minus sign is as wide as a digit; a hyphen looks like a stray mark.

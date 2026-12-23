@@ -95,6 +95,16 @@ internal static class CardPreviews
         yield return ("clock", scale => ClockCard.Draw(now, 0, scale, null));
         yield return ("clock-turned", scale => ClockCard.Draw(now, 2, scale, _ => { }));
         yield return ("weather", scale => WeatherCard.Draw(SampleWeather(), scale));
+
+        // One for each sky, at an hour that suits it.
+        yield return ("weather-clear", scale => WeatherCard.Draw(SampleSky(0, 13.2, 78, 0), scale, SkyTime(13.2)));
+        yield return ("weather-sunset", scale => WeatherCard.Draw(SampleSky(1, 19.1, 66, 0), scale, SkyTime(19.1)));
+        yield return ("weather-partly", scale => WeatherCard.Draw(SampleSky(2, 10.5, 61, 10), scale, SkyTime(10.5)));
+        yield return ("weather-night", scale => WeatherCard.Draw(SampleSky(0, 23.4, 48, 0), scale, SkyTime(23.4)));
+        yield return ("weather-rain", scale => WeatherCard.Draw(SampleSky(63, 15.5, 54, 90), scale, SkyTime(15.5)));
+        yield return ("weather-thunder", scale => WeatherCard.Draw(SampleSky(95, 20.6, 71, 80), scale, SkyTime(20.6)));
+        yield return ("weather-snow", scale => WeatherCard.Draw(SampleSky(73, 9.5, -4, 85), scale, SkyTime(9.5)));
+        yield return ("weather-fog", scale => WeatherCard.Draw(SampleSky(45, 7.6, 43, 15), scale, SkyTime(7.6)));
         yield return ("media", scale => MediaCard.Draw(SampleMedia(SampleCover()), scale, null));
         yield return ("media-paused", scale => MediaCard.Draw(SampleMedia(null) with { Playing = false, Title = "A Talk With a Long Title That Runs On to a Second Line and Then Further Still", Album = "", Duration = TimeSpan.FromMinutes(83), Position = TimeSpan.FromMinutes(21.4), CanPrevious = false }, scale, null));
         yield return ("volume", scale => VolumeCard.Draw(SampleVolume(), scale, null));
@@ -200,6 +210,33 @@ internal static class CardPreviews
         ],
         false,
         "Pause");
+
+    private static DateTime SkyTime(double hour) => new DateTime(2026, 4, 18).AddHours(hour);
+
+    /// <summary>A made-up day with one kind of weather all through it.</summary>
+    private static WeatherSnapshot SampleSky(int code, double hour, double temperature, int chance)
+    {
+        var now = SkyTime(hour);
+        var start = now.Date.AddHours(Math.Floor(hour));
+        var rise = now.Date.AddHours(6.3);
+        var set = now.Date.AddHours(19.6);
+        var hours = Enumerable.Range(0, 12).Select(i => start.AddHours(i)).Select((time, i) =>
+            new HourForecast(time, temperature + 7 * Math.Sin((time.Hour - 9) / 24.0 * 2 * Math.PI) - 7 * Math.Sin((start.Hour - 9) / 24.0 * 2 * Math.PI),
+                code, time.Hour is >= 7 and < 20, Math.Max(0, chance - i * 6))).ToList();
+        int[] codes = [code, 2, 0, 3, 61, 80, 1];
+        var days = codes.Select((each, i) => new DayForecast(now.Date.AddDays(i), temperature - 12 + i % 3 * 4, temperature + 5 - i % 4 * 3, each, i == 0 ? chance : each >= 51 ? 60 : 0)).ToList();
+        return new WeatherSnapshot(temperature, temperature - 12, temperature + 5, code, now >= rise && now < set, DateTime.UtcNow.AddMinutes(-8), "Springfield, Illinois")
+        {
+            Hours = hours,
+            Days = days,
+            FeelsLike = temperature - 2,
+            Wind = 12,
+            WindFrom = 230,
+            Humidity = 48,
+            Sunrise = rise,
+            Sunset = set,
+        };
+    }
 
     private static WeatherSnapshot SampleWeather()
     {

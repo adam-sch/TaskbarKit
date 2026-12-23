@@ -25,6 +25,7 @@ internal static class SelfTest
         Merging();
         Card();
         CardStays();
+        Skies();
 
         Console.WriteLine(_failed == 0 ? $"all {_passed} checks passed" : $"{_failed} of {_passed + _failed} checks FAILED");
         return _failed == 0 ? 0 : 1;
@@ -65,6 +66,22 @@ internal static class SelfTest
     }
 
     // ---- When an open card stays -------------------------------------------
+
+    private static void Skies()
+    {
+        // Full on 2026-12-24 at 01:28 UTC and new on 2026-12-09 at 00:52 UTC, by the almanac.
+        double full = SkyScene.Phase(new DateTime(2026, 12, 24, 1, 28, 0, DateTimeKind.Utc));
+        double fresh = SkyScene.Phase(new DateTime(2026, 12, 9, 0, 52, 0, DateTimeKind.Utc));
+        Check("the moon is full when it is", Math.Abs(full - 0.5) < 0.03, full.ToString("0.000"));
+        Check("the moon is new when it is", Math.Min(fresh, 1 - fresh) < 0.03, fresh.ToString("0.000"));
+
+        var day = new DateTime(2026, 4, 18);
+        SkyScene.Sky At(double hour) => new(WeatherKind.Clear, 0, day.AddHours(hour), day.AddHours(6), day.AddHours(20));
+        Check("the sun is halfway at the middle of the day", At(13).IsDay && Math.Abs(At(13).Along - 0.5) < 0.001);
+        Check("the moon is halfway at the middle of the night", !At(1).IsDay && Math.Abs(At(1).Along - 0.5) < 0.001, At(1).Along.ToString("0.000"));
+        Check("the evening's moon has just risen", !At(20.5).IsDay && At(20.5).Along < 0.1);
+        Check("the light is lowest at sunset and plain at noon", At(20).Dusk > 0.99 && At(13).Dusk == 0);
+    }
 
     private static void CardStays()
     {

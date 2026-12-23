@@ -127,20 +127,22 @@ internal static class Glyphs
         g.FillPath(brush, cabinet);
     }
 
-    // Four blocks, the way an app list is usually drawn, with one of them
-    // turned on its corner to say "start something".
+    // Lift-off: a dart leaving up and to the right, and the curved kick it left
+    // behind. The notch in its tail keeps it from reading as a leaf.
     private static void DrawLauncher(Graphics g, RectangleF box, Color color)
     {
         UseGrid(g, box);
 
-        using var blocks = new GraphicsPath(FillMode.Winding);
-        AddRoundedRect(blocks, 1.4f, 1.4f, 5.8f, 5.8f, 1.5f);
-        AddRoundedRect(blocks, 1.4f, 8.8f, 5.8f, 5.8f, 1.5f);
-        AddRoundedRect(blocks, 8.8f, 8.8f, 5.8f, 5.8f, 1.5f);
-        blocks.StartFigure();
-        blocks.AddPolygon(new[] { new PointF(11.7f, 0.5f), new PointF(15.5f, 4.3f), new PointF(11.7f, 8.1f), new PointF(7.9f, 4.3f) });
+        using var kick = new Pen(color, 2.8f);
+        g.DrawArc(kick, 2.1f, 3.7f, 10.2f, 10.2f, 87f, 96f);
+
+        using var dart = new GraphicsPath();
+        dart.AddBezier(3.6f, 5f, 6.4f, 2f, 10.4f, 0.6f, 15.5f, 0.5f);
+        dart.AddBezier(15.5f, 0.5f, 15.4f, 5.6f, 14f, 9.6f, 11f, 12.4f);
+        dart.AddLine(11f, 12.4f, 8.8f, 7.2f);
+        dart.CloseFigure();
         using var brush = new SolidBrush(color);
-        g.FillPath(brush, blocks);
+        g.FillPath(brush, dart);
     }
 
     // A chip seen from above: a solid body with a window in it, and legs on every side.
