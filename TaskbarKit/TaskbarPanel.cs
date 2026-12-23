@@ -174,9 +174,9 @@ internal static class PanelFit
 ///
 /// A panel is a separate window owned by its taskbar. Windows keeps an owned
 /// window above its owner, so the panel follows the taskbar in front of and
-/// behind other windows with no z-order bookkeeping here. The window ignores
-/// the mouse entirely, so clicks and scrolling reach the taskbar underneath
-/// as if the panel were not there.
+/// behind other windows. It nearly always does: KeepAbove puts right the
+/// times it doesn't. The window ignores the mouse entirely, so clicks and
+/// scrolling reach the taskbar underneath as if the panel were not there.
 ///
 /// Being owned by an Explorer window has two consequences, both handled in
 /// Tick. A panel is destroyed whenever its taskbar is (an Explorer restart),
@@ -237,6 +237,11 @@ internal sealed class TaskbarPanel : IDisposable
     private const long FadeMs = 140;
     private const uint FadeTickMs = 15;
 
+    // How often the panels on screen are checked for having gone under their
+    // taskbar, at a tick that happens anyway. A little less than the tick of
+    // a hidden panel, so that every one of those counts.
+    private const long StackCheckMs = 200;
+
     // How often a panel whose taskbar is raised looks for it to come down.
     private const long RaisedCheckMs = 100;
     private const long HurryMs = 250;
@@ -295,6 +300,9 @@ internal sealed class TaskbarPanel : IDisposable
         /// or search, and has let go of the panel or can't be given one.
         /// </summary>
         public bool Adrift;
+
+        /// <summary>True when the last look found the panel under its taskbar.</summary>
+        public bool Under;
 
         /// <summary>When the panel began to fade in, or 0, and how solid it is now.</summary>
         public long FadeFrom;
@@ -417,6 +425,11 @@ internal sealed class TaskbarPanel : IDisposable
     private nuint _timer;
     private uint _timerMs;
     private long _sidesTickedAt;
+    private long _stackCheckedAt;
+
+    // The main taskbar's tray, and the taskbar it was found on.
+    private nint _tray;
+    private nint _trayTaskbar;
     private bool _hurry;
     private bool _fading;
     private long _sidesMinute;
@@ -756,6 +769,17 @@ internal sealed class TaskbarPanel : IDisposable
             TickSides(now);
         }
 
+        // Once a second was the pace of this until 2026-12-23, and up to two
+        // for a side panel, with the panel missing meanwhile.
+        if (now - _stackCheckedAt >= StackCheckMs)
+        {
+            _stackCheckedAt = now;
+            KeepAbove(_main);
+            KeepAbove(_lead);
+            foreach (var slot in _sides)
+                KeepAbove(slot);
+        }
+
         // A panel waiting for its taskbar to come down is looked at sooner
         // than once a second, so it is back as Start closes.
         bool hurry = _lead.Adrift;
@@ -854,17 +878,6 @@ internal sealed class TaskbarPanel : IDisposable
             if (owner == taskbar)
             {
                 slot.Adrift = false;
-
-                // Owned and still under its taskbar: seen on 2026-12-14 on
-                // the left monitor's taskbar, with a game full-screen on the
-                // main one, the panel reported as showing but hidden behind
-                // the taskbar. Moving it back to the top is enough.
-                if (!IsAbove(slot.Window.Handle, taskbar))
-                {
-                    Native.SetWindowPos(slot.Window.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
-                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
-                    Log.Write("A panel had gone under its taskbar; moved it back on top");
-                }
             }
             else if (IsRaised(taskbar, out _))
             {
@@ -970,9 +983,51 @@ internal sealed class TaskbarPanel : IDisposable
 
         if (!slot.Visible)
         {
+            // While it was hidden Windows may have put the taskbar over it,
+            // and it would come up where nobody can see it.
+            KeepAbove(slot, showing: true);
             Native.ShowWindow(handle, Native.SW_SHOWNOACTIVATE);
             slot.Visible = true;
         }
+    }
+
+    /// <summary>
+    /// Puts a panel that is on screen, or about to be, back above its taskbar
+    /// if it has gone under it: owned and still under was seen on 2026-12-14,
+    /// with the panel reported as showing but hidden behind the taskbar.
+    /// A panel its taskbar doesn't own is TickSlot's business, and so is one
+    /// whose taskbar is raised, whose owner can't be read. One that is hidden
+    /// is left alone, wherever it is, and so is the main taskbar's while all
+    /// its parts are at the left end and it is a single clear pixel wide.
+    /// </summary>
+    private static void KeepAbove(Slot slot, bool showing = false)
+    {
+        if (!(slot.Visible || showing) || slot.Window is not { Handle: not 0 } window || slot.Shown is not { IsEmpty: false }
+            || Native.GetWindow(window.Handle, Native.GW_OWNER) != slot.Taskbar)
+        {
+            return;
+        }
+
+        if (IsAbove(window.Handle, slot.Taskbar))
+        {
+            slot.Under = false;
+            return;
+        }
+
+        // Moving it back to the top is enough.
+        Native.SetWindowPos(window.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+
+        // Once each time it happens: a panel that won't come up is tried
+        // again at every look, and the log is not told of each.
+        if (slot.Under)
+            return;
+
+        slot.Under = true;
+        string which = slot.Lead ? "The panel at the main taskbar's left end"
+            : slot.Surface == 0 ? "The main taskbar's panel"
+            : $"The panel on monitor {slot.Surface}";
+        Log.Write($"{which} had gone under its taskbar{(showing ? " while hidden" : "")}; moved it back on top");
     }
 
     /// <summary>Makes a panel that is fading in a little more solid. True while it has further to go.</summary>
@@ -1190,6 +1245,7 @@ internal sealed class TaskbarPanel : IDisposable
 
         slot.Taskbar = 0;
         slot.Visible = false;
+        slot.Under = false;
     }
 
     private static void Discard(Slot slot)
@@ -1263,7 +1319,7 @@ internal sealed class TaskbarPanel : IDisposable
     }
 
     /// <summary>Where the main panel goes: full taskbar height, ending a small gap before the tray.</summary>
-    private static bool TryGetMainAnchor(nint taskbar, out Anchor anchor)
+    private bool TryGetMainAnchor(nint taskbar, out Anchor anchor)
     {
         anchor = default;
 
@@ -1275,10 +1331,22 @@ internal sealed class TaskbarPanel : IDisposable
             return false;
 
         // Explorer keeps this classic tray window sized to the real tray, which
-        // makes it a cheap way to follow the tray as icons come and go.
-        nint tray = Native.FindWindowExW(taskbar, 0, "TrayNotifyWnd", null);
-        if (tray == 0 || !Native.GetWindowRect(tray, out var trayRect) || trayRect.Left <= bar.Left)
+        // makes it a cheap way to follow the tray as icons come and go. It is
+        // looked for again only when the one found last time is gone.
+        Native.RECT trayRect = default;
+        if (_tray == 0 || _trayTaskbar != taskbar || !Native.GetWindowRect(_tray, out trayRect))
+        {
+            _tray = Native.FindWindowExW(taskbar, 0, "TrayNotifyWnd", null);
+            _trayTaskbar = taskbar;
+            if (_tray == 0 || !Native.GetWindowRect(_tray, out trayRect))
+                return false;
+        }
+
+        if (trayRect.Left <= bar.Left)
+        {
+            _tray = 0;
             return false;
+        }
 
         float dpiScale = Native.GetDpiForWindow(taskbar) / 96f;
         int right = trayRect.Left - (int)MathF.Round(GapDips * dpiScale);

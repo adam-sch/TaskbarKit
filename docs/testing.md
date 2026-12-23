@@ -119,7 +119,10 @@ Built on 2026-12-11. Needs Windows' **Show my taskbar on all displays**.
 - [ ] **Full-screen video on a side monitor.** → The panel goes with the taskbar and comes back with it.
 - [ ] **Icons at the left.** Set Windows' taskbar alignment to Left. → The side panels move to beside the clock, and the main panel is as before.
 - [ ] **Explorer restart.** → The side panels come back with the taskbars.
-- [ ] **Stays on top of its taskbar.** Play a full-screen game on the main monitor for a while, opening Start on the side monitors now and then. → Each side panel stays visible. On 2026-12-14 the left one had slipped under its taskbar; the app now puts it back on top within a second and writes "A panel had gone under its taskbar" to the log, so a line like that means it happened again.
+- [ ] **Stays on top of its taskbar.** Play a full-screen game on the main monitor for a while, opening Start on the side monitors now and then. → Each side panel stays visible. On 2026-12-14 the left one had slipped under its taskbar; the app now puts it back on top, within about a quarter of a second since 2026-12-23, and writes "had gone under its taskbar" to the log with the panel's name, so a line like that means it happened again.
+- [ ] **Back after a game** (built 2026-12-23). Play a full-screen game on the main monitor, then leave it with Alt+Tab, and once more by closing it. → The panel fades in on the main taskbar each time and stays. A log line ending "while hidden; moved it back on top" means it had been under the taskbar and was put right before it was shown.
+- [ ] **The tray growing and shrinking** (built 2026-12-23). With a part of the panel beside the tray, start and close an app that adds a tray icon, then restart Explorer. → The panel keeps its distance from the tray each time.
+- [ ] **Network speeds** (built 2026-12-23). With the speeds off on the panel, open the System card during a download. → The card's speeds change every second. Turn the speeds on in Settings. → The panel shows them, changing too.
 - [ ] **Turning it off.** Untick **Show the panel on the taskbars of other monitors** in Settings → Monitors. → The side panels go and the main one stays.
 - [ ] **Windows' side taskbars turned off.** With bars on in the settings, turn off "Show my taskbar on all displays". → The panels go and bars take their place within a few seconds.
 
