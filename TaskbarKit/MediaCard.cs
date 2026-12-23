@@ -7,6 +7,9 @@ namespace TaskbarKit;
 /// What the media card shows. <paramref name="Loading"/> is true until the
 /// first full reading is in; the card keeps room for the progress bar until
 /// then, so it doesn't change size when the reading arrives.
+/// <paramref name="Players"/> are the ones to choose from, and
+/// <paramref name="Shown"/> the number of the one shown; with fewer than two
+/// there is nothing to choose and the card says nothing about it.
 /// </summary>
 internal sealed record MediaModel(
     string Title,
@@ -21,10 +24,15 @@ internal sealed record MediaModel(
     bool CanNext,
     bool CanPlayPause,
     bool CanSeek,
-    bool Loading = false);
+    bool Loading = false,
+    IReadOnlyList<MediaPlayer>? Players = null,
+    int Shown = 0);
 
-/// <summary>What the media card's controls do. <see cref="Seek"/> takes a share of the track, 0 to 1.</summary>
-internal sealed record MediaActions(Action Previous, Action PlayPause, Action Next, Action<double> Seek);
+/// <summary>
+/// What the media card's controls do. <see cref="Seek"/> takes a share of the
+/// track, 0 to 1, and <see cref="Show"/> the number of a player.
+/// </summary>
+internal sealed record MediaActions(Action Previous, Action PlayPause, Action Next, Action<double> Seek, Action<int> Show);
 
 /// <summary>
 /// The card under what's playing: the cover, the title in full, the artist
@@ -36,6 +44,10 @@ internal sealed record MediaActions(Action Previous, Action PlayPause, Action Ne
 /// again only when Windows reports a change. While something plays, the
 /// position is worked out from the clock twice a second and the card drawn
 /// again when the second shown changes; while paused nothing runs at all.
+///
+/// It shows Windows' current player, the one the panel shows. With two or
+/// more there is a button for each at the foot of the card, and the one
+/// pressed is shown and controlled instead, until it ends or the card closes.
 /// </summary>
 internal sealed class MediaCard(MediaService media) : Card
 {
@@ -62,6 +74,13 @@ internal sealed class MediaCard(MediaService media) : Card
     // Guarded by _sync. The picture in it belongs to the card.
     private MediaDetails? _details;
     private bool _loaded;
+    private IReadOnlyList<MediaPlayer> _players = [];
+
+    // The player the user picked, or 0 to follow the current one; which one
+    // _details is of, in the same way; and that one's place among _players.
+    private int _chosen;
+    private int _detailsOf;
+    private int _shown;
 
     private volatile bool _open;
     private volatile int _artPixels;
@@ -71,6 +90,7 @@ internal sealed class MediaCard(MediaService media) : Card
 
     // The fields below are only touched on the UI thread.
     private double? _seekTo;
+    private int _seekOf;
     private long _seekMovedAt;
     private long _seekSentAt;
     private DateTime _seekSentUtc;
@@ -95,6 +115,7 @@ internal sealed class MediaCard(MediaService media) : Card
         {
             _details?.Art?.Dispose();
             _details = null;
+            _players = [];
         }
     }
 
@@ -111,10 +132,10 @@ internal sealed class MediaCard(MediaService media) : Card
                 {
                     TimeSpan length;
                     lock (_sync)
-                        length = _details?.Duration ?? TimeSpan.Zero;
+                        length = _detailsOf == _seekOf && _details != null ? _details.Duration : TimeSpan.Zero;
 
                     if (length > TimeSpan.Zero)
-                        media.Seek(length * share);
+                        media.Seek(length * share, _seekOf);
                     _seekSentAt = Math.Max(1, now);
                     _seekSentUtc = DateTime.UtcNow;
                 }
@@ -148,6 +169,10 @@ internal sealed class MediaCard(MediaService media) : Card
         {
             var details = _details;
 
+            // The player whose bar was dragged has ended and another is shown.
+            if (_seekTo != null && _seekOf != _detailsOf)
+                _seekTo = null;
+
             // The app has answered the move, so its own position is right again.
             if (_seekTo != null && _seekSentAt != 0 && details != null && details.PositionAsOfUtc > _seekSentUtc)
                 _seekTo = null;
@@ -157,7 +182,8 @@ internal sealed class MediaCard(MediaService media) : Card
             {
                 var position = _seekTo is double share ? details.Duration * share : details.PositionAt(DateTime.UtcNow);
                 model = new MediaModel(details.Title, details.Artist, details.Album, details.Source, details.Playing,
-                    position, details.Duration, details.Art, details.CanPrevious, details.CanNext, details.CanPlayPause, details.CanSeek);
+                    position, details.Duration, details.Art, details.CanPrevious, details.CanNext, details.CanPlayPause, details.CanSeek,
+                    Players: _players, Shown: _shown);
                 _drawnClock = Clock(position, details.Duration);
                 _ticking = details.Playing && details.Duration > TimeSpan.Zero;
             }
@@ -166,17 +192,30 @@ internal sealed class MediaCard(MediaService media) : Card
                 // Before the reading is in, what the panel already holds.
                 var now = _loaded ? null : media.Current;
                 model = new MediaModel(now?.Title ?? "", now?.Artist ?? "", "", "", now?.Playing ?? false,
-                    TimeSpan.Zero, TimeSpan.Zero, null, false, false, false, false, Loading: now != null);
+                    TimeSpan.Zero, TimeSpan.Zero, null, false, false, false, false, Loading: now != null, Players: _players, Shown: _shown);
                 _ticking = false;
             }
 
-            return Draw(model, scale, new MediaActions(media.Previous, media.PlayPause, media.Next, SeekTo));
+            // The buttons act on the player they are drawn for, also in the
+            // moment before one that was just picked has been read.
+            int player = _detailsOf;
+            return Draw(model, scale, new MediaActions(() => media.Previous(player), () => media.PlayPause(player), () => media.Next(player), share => SeekTo(share, player), Choose));
         }
     }
 
-    private void SeekTo(double share)
+    private void Choose(int player)
+    {
+        lock (_sync)
+            _chosen = player;
+
+        _seekTo = null;
+        Read(withArt: true);
+    }
+
+    private void SeekTo(double share, int player)
     {
         _seekTo = Math.Clamp(share, 0, 1);
+        _seekOf = player;
         _seekMovedAt = Environment.TickCount64;
         _seekSentAt = 0;
     }
@@ -192,7 +231,8 @@ internal sealed class MediaCard(MediaService media) : Card
     }
 
     // One reading at a time. A change that arrives during one is folded into
-    // a single reading after it.
+    // a single reading after it. Without the picture only the player shown is
+    // read, not the others.
     private void Read(bool withArt)
     {
         if (withArt)
@@ -215,19 +255,26 @@ internal sealed class MediaCard(MediaService media) : Card
             {
                 Volatile.Write(ref _again, 0);
                 bool withArt = Interlocked.Exchange(ref _wantArt, 0) != 0;
-                var details = await media.ReadDetailsAsync(withArt ? _artPixels : 0).ConfigureAwait(false);
+                int chosen;
+                lock (_sync)
+                    chosen = _chosen;
+                var reading = await media.ReadPlayerAsync(chosen, withArt, withArt ? _artPixels : 0).ConfigureAwait(false);
 
                 // A session that is changing track can refuse a read for a
                 // moment. The panel still has something playing, so that is
                 // not "nothing playing": ask once more before believing it.
-                if (details == null && _open && media.Current != null)
+                if (reading.Details == null && _open && (chosen != 0 || media.Current != null))
                 {
                     await Task.Delay(RetryMs).ConfigureAwait(false);
                     if (_open)
-                        details = await media.ReadDetailsAsync(withArt ? _artPixels : 0).ConfigureAwait(false);
+                        reading = await media.ReadPlayerAsync(chosen, withArt, withArt ? _artPixels : 0).ConfigureAwait(false);
+
+                    // A picked player with nothing in it any more is as good as gone.
+                    if (reading.Details == null && reading.Chosen != 0 && _open)
+                        reading = await media.ReadPlayerAsync(0, withArt, withArt ? _artPixels : 0).ConfigureAwait(false);
                 }
 
-                Accept(details, withArt);
+                Accept(reading, chosen, withArt);
             }
             while (_open && Volatile.Read(ref _again) != 0);
         }
@@ -245,25 +292,32 @@ internal sealed class MediaCard(MediaService media) : Card
             Read(withArt: false);
     }
 
-    private void Accept(MediaDetails? details, bool withArt)
+    private void Accept(MediaReading reading, int asked, bool withArt)
     {
+        var details = reading.Details;
         bool needArt = false;
         lock (_sync)
         {
-            if (!_open)
+            // Another player was picked during the reading: that one's is on its way.
+            if (!_open || asked != _chosen)
             {
                 details?.Art?.Dispose();
                 return;
             }
 
+            // The picked player can have ended, and the current one is shown again.
+            _chosen = reading.Chosen;
+
+            // The current player and a picked one can be the same.
             var old = _details;
-            if (details != null && details.Art == null && old?.Art != null && SameTrack(old, details))
+            bool samePlayer = _detailsOf == reading.Chosen || (_shown == reading.Shown && _shown != 0);
+            if (details != null && details.Art == null && old?.Art != null && samePlayer && SameTrack(old, details))
             {
                 // Read without the picture, or the picture didn't come this
                 // time: the one already held is still the track's.
                 details = details with { Art = old.Art };
             }
-            else if (details != null && !withArt && (old == null || !SameTrack(old, details)))
+            else if (details != null && !withArt && (old == null || !samePlayer || !SameTrack(old, details)))
             {
                 // Told that only the position moved, but the track is another one.
                 needArt = true;
@@ -273,6 +327,9 @@ internal sealed class MediaCard(MediaService media) : Card
                 old.Art.Dispose();
 
             _details = details;
+            _detailsOf = reading.Chosen;
+            _shown = reading.Shown;
+            _players = reading.Players ?? _players;
             _loaded = true;
         }
 
@@ -295,17 +352,19 @@ internal sealed class MediaCard(MediaService media) : Card
         int width = fonts.Px(362);
         int right = width - pad;
 
-        using var c = new CardCanvas(width, fonts.Px(330), fonts);
+        var players = model.Players is { Count: > 1 } several ? several : [];
+        using var c = new CardCanvas(width, fonts.Px(330) + players.Count * fonts.Px(CardCanvas.SmallButtonDips + PlayerGap), fonts);
 
         if (model.Title.Length == 0)
         {
             int top = c.Heading("Nothing playing", null);
             c.BeginTile(top);
             c.Text("Play something and it shows here.", fonts.Body, pad, top + fonts.Px(10), Theme.Ink2);
-            return c.Finish(c.EndTile(top + fonts.Px(10) + fonts.LineHeight(fonts.Body) + fonts.Px(11)));
+            return c.Finish(DrawPlayers(c, players, model.Shown, c.EndTile(top + fonts.Px(10) + fonts.LineHeight(fonts.Body) + fonts.Px(11)), actions));
         }
 
-        int y = c.Heading(model.Playing ? "Now playing" : "Paused", model.Source);
+        int number = players.FirstOrDefault(player => player.Id == model.Shown)?.Number ?? 0;
+        int y = c.Heading(model.Playing ? "Now playing" : "Paused", number > 0 && model.Source.Length > 0 ? $"{model.Source} {number}" : model.Source);
         c.BeginTile(y);
         y += fonts.Px(12);
 
@@ -354,9 +413,19 @@ internal sealed class MediaCard(MediaService media) : Card
         y += fonts.Px(9);
 
         bool timed = model.Duration > TimeSpan.Zero;
+        int rowTall = fonts.Px(20);
+        int spare = 0;
+        if (!timed && !model.Loading && players.Count > 0)
+        {
+            // With players to go between, the card is as tall without a bar as
+            // with one. Otherwise the buttons for them would move, and going to
+            // a live stream could pull the card out from under the cursor.
+            spare = rowTall + fonts.Px(8);
+            y += spare / 2;
+        }
+
         if (timed || model.Loading)
         {
-            int rowTall = fonts.Px(20);
             bool hours = model.Duration.TotalHours >= 1;
             string at = timed ? Time(model.Position, hours) : "";
             string length = timed ? Time(model.Duration, hours) : "";
@@ -399,7 +468,129 @@ internal sealed class MediaCard(MediaService media) : Card
         if (model.CanPlayPause && actions != null)
             c.Hit(play, actions.PlayPause, round: true);
 
-        return c.Finish(c.EndTile(y + big + fonts.Px(11)));
+        y = c.EndTile(y + big + spare - spare / 2 + fonts.Px(11));
+        return c.Finish(DrawPlayers(c, players, model.Shown, y, actions));
+    }
+
+    // Between the buttons for the players, both ways.
+    private const float PlayerGap = 6f;
+
+    // At most this many in a row, and fewer when their names are long.
+    private const int MostInRow = 4;
+
+    /// <summary>
+    /// The players to choose from, on the ground under the tiles and as wide
+    /// as they are: the one shown is raised, and a pink note stands beside one
+    /// that is playing. They stand in one row when every name fits in it whole,
+    /// and in more when not: cut to a few letters, two names can look the same.
+    /// Returns where the card ends.
+    /// </summary>
+    private static int DrawPlayers(CardCanvas c, IReadOnlyList<MediaPlayer> players, int shown, int y, MediaActions? actions)
+    {
+        if (players.Count == 0)
+            return y;
+
+        var fonts = c.Fonts;
+        int tall = fonts.Px(CardCanvas.SmallButtonDips);
+        int gap = fonts.Px(PlayerGap);
+        int side = fonts.Px(9);
+        int note = fonts.Px(11);
+        int beside = fonts.Px(5);
+        int radius = fonts.Px(CardCanvas.ButtonRadius);
+        int line = Math.Max(1, fonts.Px(1));
+
+        // Every button has room for the note, whether it has one or not, so
+        // that nothing moves when a player starts or stops.
+        int around = 2 * side + note + beside;
+        var names = players.Select(player => CardFonts.Width(player.Name, fonts.Small)).ToArray();
+        var wanted = players.Select((player, i) => around + names[i] + (player.Number > 0 ? CardFonts.Width($" {player.Number}", fonts.Small) : 0)).ToArray();
+
+        int width = c.Width - 2 * c.Edge;
+        int each = InRow(wanted, width, gap, MostInRow);
+        for (int first = 0; first < players.Count; first += each)
+        {
+            int[] widths = Share(wanted[first..Math.Min(first + each, players.Count)], width, gap);
+            int x = c.Edge;
+            for (int i = 0; i < widths.Length; i++)
+            {
+                var player = players[first + i];
+                bool isShown = player.Id == shown;
+                var box = new Rectangle(x, y, widths[i], tall);
+                Color fill = isShown ? Theme.Lifted : Theme.Tile;
+                c.Fill(box, fill, radius);
+                c.Outline(box, isShown ? Theme.Dim : Theme.TileEdge, radius, line);
+
+                // The number stays when the name has to be cut: it is all that
+                // tells two of the same app apart.
+                int room = widths[i] - wanted[first + i] + names[first + i];
+                string name = CardFonts.Fit(player.Name, fonts.Small, room);
+                string text = player.Number > 0 ? $"{name} {player.Number}" : name;
+                int used = (player.Playing ? note + beside : 0) + CardFonts.Width(text, fonts.Small);
+                int at = x + (widths[i] - used) / 2;
+                if (player.Playing)
+                {
+                    c.Glyph(Glyphs.MusicNote, new RectangleF(at, y + (tall - note) / 2f, note, note), Theme.Tune);
+                    at += note + beside;
+                }
+
+                var before = c.Back;
+                c.Back = fill;
+                c.TextRow(text, fonts.Small, at, y, tall, isShown ? Theme.Ink : Theme.Ink2);
+                c.Back = before;
+
+                if (!isShown && actions != null)
+                    c.Hit(box, () => actions.Show(player.Id));
+                x += widths[i] + gap;
+            }
+
+            y += tall + gap;
+        }
+
+        return y - gap + c.Edge;
+    }
+
+    /// <summary>
+    /// How many buttons go in a row: the most that leaves each the width it
+    /// wants, in rows as even as can be. Two at the least, unless there is one.
+    /// </summary>
+    internal static int InRow(int[] wanted, int width, int gap, int most)
+    {
+        for (int rows = (wanted.Length + most - 1) / most; ; rows++)
+        {
+            int each = (wanted.Length + rows - 1) / rows;
+            if (each <= 2 || wanted.Chunk(each).All(row => row.Sum() + (row.Length - 1) * gap <= width))
+                return each;
+        }
+    }
+
+    /// <summary>
+    /// Shares a row out among buttons with a gap between them. Each gets the
+    /// width it wants and the same part of what is left over; where there is
+    /// too little, the widest give way first, down to one width.
+    /// </summary>
+    internal static int[] Share(int[] wanted, int width, int gap)
+    {
+        int room = width - (wanted.Length - 1) * gap;
+        int most = int.MaxValue;
+        if (wanted.Sum() > room)
+        {
+            int left = room;
+            int count = wanted.Length;
+            foreach (int want in wanted.Order())
+            {
+                most = left / count;
+                if (want > most)
+                    break;
+                left -= want;
+                count--;
+            }
+        }
+
+        int[] widths = wanted.Select(want => Math.Min(want, most)).ToArray();
+        int spare = room - widths.Sum();
+        for (int i = 0; i < widths.Length; i++)
+            widths[i] += spare / widths.Length + (i < spare % widths.Length ? 1 : 0);
+        return widths;
     }
 
     private static void SideButton(CardCanvas c, string glyph, Rectangle box, bool enabled, Action? click)

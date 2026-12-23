@@ -25,6 +25,7 @@ internal static class SelfTest
         Merging();
         Card();
         CardStays();
+        Players();
         Skies();
         PanelDrawing();
         Levels();
@@ -108,6 +109,67 @@ internal static class SelfTest
         Check("over a game, a slider being dragged keeps its card", MouseHook.StaysOpen(false, true, covered: true, buttonDown: true, onOwnWindow: false));
         Check("over a game, a menu keeps its card only while the cursor is on it", MouseHook.StaysOpen(false, true, true, false, onOwnWindow: true)
             && !MouseHook.StaysOpen(false, true, true, false, onOwnWindow: false));
+    }
+
+    // ---- Choosing a player on the media card --------------------------------
+
+    private static void Players()
+    {
+        string Ids(PlayerList<object> list) => string.Join(' ', list.Entries.Select(entry => $"{entry.Id}{entry.AppId}"));
+        object music = new(), tab = new(), other = new(), later = new();
+        var players = new PlayerList<object>();
+        players.Update([("m", music), ("b", tab)]);
+        Check("players are numbered as they come", Ids(players) == "1m 2b", Ids(players));
+        players.Update([("b", other), ("b", tab), ("m", music)]);
+        Check("a new player goes last and the others stay put", Ids(players) == "1m 2b 3b" && ReferenceEquals(players.Find(2)!.Session, tab) && ReferenceEquals(players.Find(3)!.Session, other), Ids(players));
+
+        players.Find(2)!.Title = "One";
+        players.Find(3)!.Title = "Two";
+        Check("the current player is found by its object", players.IdOf(other, "b", "One") == 3);
+        Check("or else by its app and title", players.IdOf(new object(), "b", "Two") == 3 && players.IdOf(new object(), "b", "Three") == 2);
+        Check("or not at all", players.IdOf(new object(), "x", "Two") == 0);
+
+        players.Update([("m", music), ("b", other)]);
+        Check("a player that ended is gone, not the other one of its app", Ids(players) == "1m 3b" && players.Find(2) == null, Ids(players));
+        players.Update([("m", music), ("b", later)]);
+        Check("an app that starts its session again keeps its place", Ids(players) == "1m 3b" && ReferenceEquals(players.Find(3)!.Session, later), Ids(players));
+        players.Clear();
+        players.Update([("m", music)]);
+        Check("a number is not used again", Ids(players) == "4m", Ids(players));
+
+        var named = MediaService.Numbered([(1, "Browser", true), (2, "Music", false), (3, "Browser", false)]);
+        Check("two of a name get a number each", named[0].Number == 1 && named[1].Number == 0 && named[2].Number == 2);
+
+        Check("room left over is shared out", MediaCard.Share([40, 60], 127, 6) is [51, 70]);
+        Check("too little room comes off the widest", MediaCard.Share([30, 200, 100], 212, 6) is [30, 85, 85]);
+        Check("and all of it is used", MediaCard.Share([90, 90, 90], 200, 0).Sum() == 200);
+        Check("four that fit go in one row", MediaCard.InRow([50, 50, 50, 50], 218, 6, 4) == 4);
+        Check("four that don't go in two", MediaCard.InRow([50, 50, 50, 51], 218, 6, 4) == 2);
+        Check("two stay side by side whatever their names", MediaCard.InRow([500, 500], 218, 6, 4) == 2);
+        Check("five go three and two", MediaCard.InRow([50, 50, 50, 50, 50], 218, 6, 4) == 3);
+
+        int asked = 0;
+        var actions = new MediaActions(() => { }, () => { }, () => { }, _ => { }, id => asked = id);
+        var model = new MediaModel("Title", "Artist", "", "Browser", true, TimeSpan.Zero, TimeSpan.FromMinutes(3), null, true, true, true, true);
+        using var plain = MediaCard.Draw(model, 1.25f, actions);
+        using var one = MediaCard.Draw(model with { Players = [named[0]], Shown = 1 }, 1.25f, actions);
+        Check("one player draws the card as it was", one.Bitmap.Size == plain.Bitmap.Size && FirstDifference(one.Bitmap, plain.Bitmap) == plain.Bitmap.Width && one.Hits.Count == plain.Hits.Count);
+
+        var three = model with { Players = named, Shown = 1 };
+        using var timed = MediaCard.Draw(three, 1.25f, actions);
+        using var live = MediaCard.Draw(three with { Duration = TimeSpan.Zero, CanSeek = false, Shown = 3 }, 1.25f, actions);
+        Check("a player without a length keeps the card's size", timed.Bitmap.Size == live.Bitmap.Size, $"{timed.Bitmap.Height}, {live.Bitmap.Height}");
+
+        var places = timed.Hits.Where(hit => hit.Bounds.Top >= plain.Bitmap.Height - 10).ToList();
+        places.ForEach(hit => hit.Click!());
+        Check("each player but the one shown can be pressed", places.Count == 2 && asked == 3, $"{places.Count}, {asked}");
+
+        var many = Enumerable.Range(1, 9).Select(i => new MediaPlayer(i, $"A player with a long name {i}", 0, i % 2 == 0)).ToList();
+        using var full = MediaCard.Draw(model with { Players = many, Shown = 1 }, 1.25f, actions);
+        var below = full.Hits.Where(hit => hit.Bounds.Top >= plain.Bitmap.Height - 10).Select(hit => hit.Bounds).ToList();
+        Check("many players go in rows, apart and inside the card", below.Count == 8 && below.Select(box => box.Top).Distinct().Count() == 5
+            && below.All(box => new Rectangle(Point.Empty, full.Bitmap.Size).Contains(box))
+            && !below.Any(box => below.Any(next => next != box && next.IntersectsWith(box))));
     }
 
     // ---- When a panel is drawn again ----------------------------------------

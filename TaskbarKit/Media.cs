@@ -68,6 +68,103 @@ internal sealed record MediaDetails(
 }
 
 /// <summary>
+/// An app with a media session, as the card offers it. <see cref="Id"/> stays
+/// the same for as long as the card is open and is never 0. When two have the
+/// same name, <see cref="Number"/> tells them apart, counting from 1; it is 0
+/// for a name only one has.
+/// </summary>
+internal sealed record MediaPlayer(int Id, string Name, int Number, bool Playing);
+
+/// <summary>
+/// One reading for the card. <see cref="Chosen"/> is the player that was asked
+/// for, or 0 when it has gone, or none was asked for, and the details are
+/// those of Windows' current session. <see cref="Shown"/> is the player the
+/// details are of, for marking it among <see cref="Players"/>, which is null
+/// when they were not asked for or could not be read.
+/// </summary>
+internal sealed record MediaReading(int Chosen, int Shown, MediaDetails? Details, IReadOnlyList<MediaPlayer>? Players);
+
+/// <summary>
+/// The media sessions there are, each with a number of its own that lasts from
+/// one look to the next. The order never changes, whatever order Windows gives
+/// them in: a new one goes last, so no button moves from under the cursor.
+/// </summary>
+internal sealed class PlayerList<T> where T : class
+{
+    internal sealed class Entry
+    {
+        public required int Id { get; init; }
+        public required string AppId { get; init; }
+        public required T Session { get; set; }
+
+        /// <summary>As last read. Empty for a session with nothing in it.</summary>
+        public string Title { get; set; } = "";
+        public bool Playing { get; set; }
+
+        /// <summary>A session starts before its app has said what is in it, so one without a title gets a second look.</summary>
+        public bool LookedAgain { get; set; }
+    }
+
+    private int _lastId;
+
+    public List<Entry> Entries { get; private set; } = new();
+
+    public Entry? Find(int id) => Entries.Find(entry => entry.Id == id);
+
+    public void Clear() => Entries = new();
+
+    /// <summary>
+    /// Takes in what Windows lists now. A session is known again by being the
+    /// same object. One that is new takes the place of one of the same app
+    /// that has gone: some apps end their session and start another between
+    /// two tracks.
+    /// </summary>
+    public void Update(IReadOnlyList<(string AppId, T Session)> now)
+    {
+        var fresh = new List<(string AppId, T Session)>();
+        var gone = new List<Entry>(Entries);
+        foreach (var each in now)
+        {
+            if (gone.Find(entry => ReferenceEquals(entry.Session, each.Session)) is { } known)
+                gone.Remove(known);
+            else
+                fresh.Add(each);
+        }
+
+        var entries = new List<Entry>(Entries);
+        foreach (var each in fresh)
+        {
+            if (gone.Find(entry => entry.AppId == each.AppId) is { } before)
+            {
+                before.Session = each.Session;
+                before.LookedAgain = false;
+                gone.Remove(before);
+            }
+            else
+            {
+                entries.Add(new Entry { Id = ++_lastId, AppId = each.AppId, Session = each.Session });
+            }
+        }
+
+        entries.RemoveAll(gone.Contains);
+        Entries = entries;
+    }
+
+    /// <summary>
+    /// The number of the one that is Windows' current session. That can come
+    /// as another object than the one in the list, and is then known by its
+    /// app and, where an app has several, by its title. 0 when it isn't here.
+    /// </summary>
+    public int IdOf(T session, string appId, string title)
+    {
+        var found = Entries.Find(entry => ReferenceEquals(entry.Session, session))
+            ?? Entries.Find(entry => entry.AppId == appId && entry.Title == title)
+            ?? Entries.Find(entry => entry.AppId == appId);
+        return found?.Id ?? 0;
+    }
+}
+
+/// <summary>
 /// The media session Windows shows in its own media flyout: the app playing
 /// now, or the one last played. Gives what is playing and the play, pause and
 /// skip controls, the same ones media keys use. No app needs to know about
@@ -90,6 +187,14 @@ internal sealed class MediaService : IDisposable
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
     private GlobalSystemMediaTransportControlsSession? _timelineSession;
+
+    // For the card, and only while Changed has a listener: the sessions there
+    // are, the one the user picked when it isn't simply the current one, and
+    // the session the handlers for a picked one are on. All guarded by _gate.
+    private readonly PlayerList<GlobalSystemMediaTransportControlsSession> _players = new();
+    private GlobalSystemMediaTransportControlsSession? _picked;
+    private GlobalSystemMediaTransportControlsSession? _pickedSession;
+
     private volatile MediaView? _current;
     private volatile Task _started = Task.CompletedTask;
     private bool _disposed;
@@ -103,7 +208,8 @@ internal sealed class MediaService : IDisposable
     /// Raised when anything <see cref="ReadDetailsAsync"/> reports may have
     /// changed: another session became the current one, or the current one
     /// changed its title or picture, its playing state or controls, or its
-    /// position. The argument is true when only the position moved, which
+    /// position. While the card shows a player the user picked, the same goes
+    /// for that one, and position reports are only that one's. The argument is true when only the position moved, which
     /// leaves the title and the picture as they were. It comes on whatever
     /// thread Windows reports on, never the UI thread.
     /// <para>
@@ -118,12 +224,12 @@ internal sealed class MediaService : IDisposable
         add
         {
             Listeners += value;
-            _ = Task.Run(WatchTimeline);
+            _ = Task.Run(WatchForCard);
         }
         remove
         {
             Listeners -= value;
-            _ = Task.Run(WatchTimeline);
+            _ = Task.Run(WatchForCard);
         }
     }
 
@@ -152,33 +258,45 @@ internal sealed class MediaService : IDisposable
         });
     }
 
-    public void PlayPause() => Send(session => session.TryTogglePlayPauseAsync());
+    // Each of these goes to Windows' current session, or to the player given
+    // by its number from a MediaReading. One that has gone gets nothing, and
+    // neither does another in its place.
 
-    public void Next() => Send(session => session.TrySkipNextAsync());
+    public void PlayPause(int player = 0) => Send(player, session => session.TryTogglePlayPauseAsync());
 
-    public void Previous() => Send(session => session.TrySkipPreviousAsync());
+    public void Next(int player = 0) => Send(player, session => session.TrySkipNextAsync());
+
+    public void Previous(int player = 0) => Send(player, session => session.TrySkipPreviousAsync());
 
     /// <summary>
     /// Moves playback to a point counted from the start of the track. An app
     /// that doesn't allow it leaves playback where it was.
     /// </summary>
-    public void Seek(TimeSpan position) => Send(session =>
+    public void Seek(TimeSpan position, int player = 0) => Send(player, session =>
     {
         var start = session.GetTimelineProperties()?.StartTime ?? TimeSpan.Zero;
         return session.TryChangePlaybackPositionAsync((start + position).Ticks);
     });
 
-    private void Send(Func<GlobalSystemMediaTransportControlsSession, global::Windows.Foundation.IAsyncOperation<bool>> command)
+    private void Send(int player, Func<GlobalSystemMediaTransportControlsSession, global::Windows.Foundation.IAsyncOperation<bool>> command)
     {
-        var session = _session;
-        if (session == null)
+        var current = _session;
+        if (player == 0 && current == null)
             return;
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await command(session);
+                var session = current;
+                if (player != 0)
+                {
+                    lock (_gate)
+                        session = _players.Find(player)?.Session;
+                }
+
+                if (session != null)
+                    await command(session);
             }
             catch (Exception ex)
             {
@@ -210,7 +328,7 @@ internal sealed class MediaService : IDisposable
                 session.PlaybackInfoChanged += OnPlaybackInfoChanged;
             }
 
-            MoveTimelineHandler();
+            MoveCardHandlers();
         }
 
         _ = ReadAsync(session);
@@ -235,6 +353,12 @@ internal sealed class MediaService : IDisposable
     // test app that reported every second raised this every second.
     private void OnTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args) => RaiseChanged(positionOnly: true);
 
+    // From a player the user picked that isn't the current one. What the panel
+    // shows is not touched.
+    private void OnPickedPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args) => RaiseChanged(positionOnly: false);
+
+    private void OnPickedPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args) => RaiseChanged(positionOnly: false);
+
     private void RaiseChanged(bool positionOnly)
     {
         try
@@ -249,18 +373,63 @@ internal sealed class MediaService : IDisposable
 
     // Run on the thread pool whenever a listener comes or goes, so that adding
     // one from the UI thread never waits on Windows.
-    private void WatchTimeline()
+    private void WatchForCard()
     {
         lock (_gate)
-            MoveTimelineHandler();
+            MoveCardHandlers();
     }
 
-    // Puts the position handler on the current session while Changed has a
-    // listener, and takes it off when the session changes, the last listener
-    // goes or the service closes. The caller holds _gate.
+    // Puts the handlers only a card needs where they belong while Changed has
+    // a listener, and takes them off when the session changes, the last
+    // listener goes or the service closes. With that listener go the other
+    // players and the one that was picked. The caller holds _gate.
+    private void MoveCardHandlers()
+    {
+        if (_disposed || Listeners == null)
+        {
+            _players.Clear();
+            _picked = null;
+        }
+
+        MovePickedHandlers();
+        MoveTimelineHandler();
+    }
+
+    // The current session already has handlers for these two, for the panel.
+    private void MovePickedHandlers()
+    {
+        var wanted = ReferenceEquals(_picked, _session) ? null : _picked;
+        if (ReferenceEquals(wanted, _pickedSession))
+            return;
+
+        try
+        {
+            if (_pickedSession is { } before)
+            {
+                _pickedSession = null;
+                before.MediaPropertiesChanged -= OnPickedPropertiesChanged;
+                before.PlaybackInfoChanged -= OnPickedPlaybackChanged;
+            }
+
+            if (wanted != null)
+            {
+                _pickedSession = wanted;
+                wanted.MediaPropertiesChanged += OnPickedPropertiesChanged;
+                wanted.PlaybackInfoChanged += OnPickedPlaybackChanged;
+            }
+        }
+        catch (Exception ex)
+        {
+            // A session that has just ended can refuse. The list of sessions
+            // changes with it, and the card reads again then.
+            LogOnce("Media changes of a picked player", ex);
+        }
+    }
+
+    // Position reports are wanted from the one session the card shows.
     private void MoveTimelineHandler()
     {
-        var wanted = _disposed || Listeners == null ? null : _session;
+        var wanted = _disposed || Listeners == null ? null : _picked ?? _session;
         if (ReferenceEquals(wanted, _timelineSession))
             return;
 
@@ -364,16 +533,7 @@ internal sealed class MediaService : IDisposable
     {
         try
         {
-            bool wantArt = artMaxPixels > 0;
-            var text = await Within(Task.Run(() => ReadTextAsync(wantArt)), "Reading the details of what is playing").ConfigureAwait(false);
-            if (text == null)
-                return null;
-
-            if (text.Thumbnail is not { } thumbnail)
-                return text.Details;
-
-            var art = await Within(Task.Run(() => ReadArtAsync(thumbnail, artMaxPixels)), "Reading the picture of what is playing").ConfigureAwait(false);
-            return text.Details with { Art = art };
+            return await ReadDetailsAsync(0, artMaxPixels).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -382,17 +542,208 @@ internal sealed class MediaService : IDisposable
         }
     }
 
+    // The details of the player with this number, or of the current session for 0.
+    private async Task<MediaDetails?> ReadDetailsAsync(int player, int artMaxPixels)
+    {
+        bool wantArt = artMaxPixels > 0;
+        var text = await Within(Task.Run(() => ReadTextAsync(player, wantArt)), "Reading the details of what is playing").ConfigureAwait(false);
+        if (text == null)
+            return null;
+
+        if (text.Thumbnail is not { } thumbnail)
+            return text.Details;
+
+        var art = await Within(Task.Run(() => ReadArtAsync(thumbnail, artMaxPixels)), "Reading the picture of what is playing").ConfigureAwait(false);
+        return text.Details with { Art = art };
+    }
+
+    // ---- The other players, for the card ----------------------------------------
+
+    // How long after a session with no title turned up it is looked at once more.
+    private const int LookAgainMs = 1000;
+
+    /// <summary>
+    /// <see cref="ReadDetailsAsync(int)"/> for the card, which can also show a
+    /// player other than the current one: the one with the number
+    /// <paramref name="chosen"/>, or the current one for 0 and when the chosen
+    /// one has gone. With <paramref name="withPlayers"/> every session there
+    /// is gets read too; leave it out when only the position moved.
+    /// <para>
+    /// For a card that listens to <see cref="Changed"/>. From here until it
+    /// stops, or asks for another, the player shown is the one listened to.
+    /// The others are not: a card reads again when a session comes, goes or
+    /// becomes the current one, which is when what they do matters.
+    /// </para>
+    /// </summary>
+    public async Task<MediaReading> ReadPlayerAsync(int chosen, bool withPlayers, int artMaxPixels)
+    {
+        try
+        {
+            var picked = await Within(Task.Run(() => PickAsync(chosen, withPlayers)), "Finding the players").ConfigureAwait(false);
+            if (picked == null)
+                return new MediaReading(chosen, 0, null, null);
+
+            var players = withPlayers
+                ? await Within(Task.Run(() => ReadPlayersAsync(picked.Sessions)), "Reading the players").ConfigureAwait(false)
+                : null;
+            var details = await ReadDetailsAsync(picked.Chosen, artMaxPixels).ConfigureAwait(false);
+
+            int shown = picked.Chosen;
+            if (shown == 0 && picked.Current != null)
+            {
+                lock (_gate)
+                    shown = _players.IdOf(picked.Current, picked.CurrentAppId, details?.Title ?? "");
+            }
+
+            return new MediaReading(picked.Chosen, shown, details, players);
+        }
+        catch (Exception ex)
+        {
+            LogOnce("Reading the players", ex);
+            return new MediaReading(chosen, 0, null, null);
+        }
+    }
+
+    private sealed record Picked(int Chosen, GlobalSystemMediaTransportControlsSession? Current, string CurrentAppId, List<PlayerList<GlobalSystemMediaTransportControlsSession>.Entry> Sessions);
+
+    // Finds the player asked for and moves the card's handlers to it. Null once
+    // nobody listens: the card has closed, and must not leave a handler behind.
+    private async Task<Picked?> PickAsync(int chosen, bool look)
+    {
+        // A first call can come before Start has found the session.
+        await _started.ConfigureAwait(false);
+
+        lock (_gate)
+        {
+            if (_disposed || _manager == null || Listeners == null)
+                return null;
+
+            if (look)
+            {
+                var now = new List<(string AppId, GlobalSystemMediaTransportControlsSession Session)>();
+                foreach (var session in _manager.GetSessions())
+                {
+                    if (AppIdOf(session) is { } appId)
+                        now.Add((appId, session));
+                }
+
+                _players.Update(now);
+            }
+
+            _picked = _players.Find(chosen)?.Session;
+            MoveCardHandlers();
+            return new Picked(_picked == null ? 0 : chosen, _session, _session == null ? "" : AppIdOf(_session) ?? "", _players.Entries);
+        }
+    }
+
+    // Null for a session that ended a moment ago and no longer answers.
+    private string? AppIdOf(GlobalSystemMediaTransportControlsSession session)
+    {
+        try
+        {
+            return session.SourceAppUserModelId ?? "";
+        }
+        catch (Exception ex)
+        {
+            LogOnce("Asking a session for its app", ex);
+            return null;
+        }
+    }
+
+    // What each session has in it, by the same rule as Current: one with no
+    // title has nothing in it, and is not a player to offer.
+    private async Task<IReadOnlyList<MediaPlayer>?> ReadPlayersAsync(List<PlayerList<GlobalSystemMediaTransportControlsSession>.Entry> sessions)
+    {
+        // The one there is, is what the card shows already.
+        if (sessions.Count < 2)
+            return [];
+
+        var names = new List<string>();
+        foreach (var entry in sessions)
+            names.Add(SourceName(entry.AppId));
+
+        bool lookAgain = false;
+        foreach (var entry in sessions)
+        {
+            GlobalSystemMediaTransportControlsSession session;
+            lock (_gate)
+                session = entry.Session;
+
+            try
+            {
+                bool playing = session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                var properties = await session.TryGetMediaPropertiesAsync();
+                string title = properties?.Title?.Trim() ?? "";
+                lock (_gate)
+                {
+                    entry.Title = title;
+                    entry.Playing = playing;
+                }
+
+                // The answer can arrive on a thread Windows is waiting on. The
+                // next session is asked from one of our own.
+                await Task.Yield();
+            }
+            catch (Exception ex)
+            {
+                // One changing track can refuse for a moment. What was known of it stands.
+                LogOnce($"Reading a player (0x{ex.HResult:X8})", ex);
+            }
+
+            lock (_gate)
+            {
+                if (entry.Title.Length == 0 && !entry.LookedAgain)
+                    entry.LookedAgain = lookAgain = true;
+            }
+        }
+
+        if (lookAgain)
+            _ = LookAgainAsync();
+
+        lock (_gate)
+        {
+            var titled = new List<(int Id, string Name, bool Playing)>();
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                if (sessions[i].Title.Length > 0)
+                    titled.Add((sessions[i].Id, names[i], sessions[i].Playing));
+            }
+
+            return Numbered(titled);
+        }
+    }
+
+    // Once for each session that turned up without a title, not again and again.
+    private async Task LookAgainAsync()
+    {
+        await Task.Delay(LookAgainMs).ConfigureAwait(false);
+        RaiseChanged(positionOnly: false);
+    }
+
+    /// <summary>Gives those that share a name a number each, in their order: two tabs of a browser are "1" and "2".</summary>
+    internal static IReadOnlyList<MediaPlayer> Numbered(IReadOnlyList<(int Id, string Name, bool Playing)> players)
+    {
+        var numbered = new List<MediaPlayer>();
+        foreach (var (id, name, playing) in players)
+        {
+            bool shared = players.Count(other => other.Name == name) > 1;
+            numbered.Add(new MediaPlayer(id, name, shared ? 1 + numbered.Count(before => before.Name == name) : 0, playing));
+        }
+
+        return numbered;
+    }
+
     /// <summary>The details without the picture, and where the picture can be read from when it is wanted and there is one.</summary>
     private sealed record TextDetails(MediaDetails Details, IRandomAccessStreamReference? Thumbnail);
 
-    private async Task<TextDetails?> ReadTextAsync(bool wantArt)
+    private async Task<TextDetails?> ReadTextAsync(int player, bool wantArt)
     {
         // A first call can come before Start has found the session.
         await _started.ConfigureAwait(false);
 
         GlobalSystemMediaTransportControlsSession? session;
         lock (_gate)
-            session = _session;
+            session = player == 0 ? _session : _players.Find(player)?.Session;
         if (session == null)
             return null;
 
@@ -696,7 +1047,7 @@ internal sealed class MediaService : IDisposable
                 _session = null;
             }
 
-            MoveTimelineHandler();
+            MoveCardHandlers();
             _manager = null;
         }
     }

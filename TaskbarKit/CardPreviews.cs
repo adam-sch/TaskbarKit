@@ -112,6 +112,24 @@ internal static class CardPreviews
         yield return ("weather-fog", scale => WeatherCard.Draw(SampleSky(45, 7.6, 43, 15), scale, SkyTime(7.6)));
         yield return ("media", scale => MediaCard.Draw(SampleMedia(SampleCover()), scale, null));
         yield return ("media-paused", scale => MediaCard.Draw(SampleMedia(null) with { Playing = false, Title = "A Talk With a Long Title That Runs On to a Second Line and Then Further Still", Album = "", Duration = TimeSpan.FromMinutes(83), Position = TimeSpan.FromMinutes(21.4), CanPrevious = false }, scale, null));
+
+        // With actions that do nothing, so the places that answer are counted.
+        yield return ("media-two", scale => MediaCard.Draw(SampleMedia(SampleCover()) with { Players = [new(1, "Music Player", 0, true), new(2, "Web Browser", 0, false)], Shown = 1 }, scale, NoMedia));
+        yield return ("media-two-live", scale => MediaCard.Draw(SampleMedia(null) with
+        {
+            Title = "A Live Stream", Artist = "", Album = "", Source = "Web Browser", Duration = TimeSpan.Zero, CanPrevious = false, CanNext = false, CanSeek = false,
+            Players = [new(1, "Music Player", 0, false), new(2, "Web Browser", 0, true)], Shown = 2,
+        }, scale, NoMedia));
+        yield return ("media-four", scale => MediaCard.Draw(SampleMedia(SampleCover()) with
+        {
+            Source = "The Example Radio Player",
+            Players = [new(1, "The Example Radio Player", 0, true), new(2, "Another Browser Entirely", 0, true), new(3, "Podcasts And Audiobooks", 0, false), new(4, "Video Library Player", 0, false)], Shown = 1,
+        }, scale, NoMedia));
+        yield return ("media-same", scale => MediaCard.Draw(SampleMedia(null) with
+        {
+            Title = "A Talk About Bridges", Artist = "example.com", Album = "", Source = "Web Browser", Playing = false,
+            Players = [new(1, "Web Browser", 1, true), new(2, "Web Browser", 2, false)], Shown = 2,
+        }, scale, NoMedia));
         yield return ("volume", scale => VolumeCard.Draw(SampleVolume(), scale, null));
         yield return ("volume-none", scale => VolumeCard.Draw(SampleVolume() with { DeviceName = "No playback device", Outputs = [], Apps = [], HasDevice = false }, scale, null));
         yield return ("volume-mics", scale => VolumeCard.Draw(SampleVolume() with { MicsOpen = true, MicMuted = true }, scale, null));
@@ -174,6 +192,8 @@ internal static class CardPreviews
         var snapshot = new SystemSnapshot(18.6, cores, byCpu, byMemory, (long)(17.4 * (1L << 30)), (long)(61.7 * (1L << 30)), 314, 6104, 173_873);
         return new SystemModel(snapshot, "↓ 1.2M  ↑ 64K", new TimeSpan(3, 4, 12, 0));
     }
+
+    private static readonly MediaActions NoMedia = new(() => { }, () => { }, () => { }, _ => { }, _ => { });
 
     private static MediaModel SampleMedia(Bitmap? cover) => new(
         "Night Drive",

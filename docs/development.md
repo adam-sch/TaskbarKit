@@ -75,7 +75,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `SideBar.cs` | TaskbarKit's own bars on monitors with no Windows taskbar: `Monitors` names the monitors, `SideBars` decides which get a bar and feeds them, `Bar` is one bar's window |
 | `PanelRenderer.cs` | Draws the panel: one line of type, with a capsule for a part that has a level. Also `PanelParts` and `PanelContent.Keep`, which pick the parts one panel shows |
 | `SystemMeters.cs` | CPU, memory and network figures for the panel |
-| `Media.cs` | What's playing, and play, pause, skip and seek, through Windows' media session API; the details and cover for the Media card |
+| `Media.cs` | What's playing, and play, pause, skip and seek, through Windows' media session API; the details and cover for the Media card, and the players it can go between |
 | `Weather.cs`, `WeatherIcons.cs` | Open-Meteo readings, place lookup, weather icons |
 | `Glyphs.cs`, `OsdForm.cs` | Tray and popup icons, the on-screen popup |
 | `Native.cs` | Windows API declarations |
