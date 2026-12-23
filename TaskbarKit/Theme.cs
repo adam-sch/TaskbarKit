@@ -4,9 +4,11 @@ using System.Drawing.Imaging;
 namespace TaskbarKit;
 
 /// <summary>
-/// The colours every card and popup shares: neutral greys, so they sit under a
-/// dark taskbar without a tint of their own. Colour is kept for the few things
-/// that need attention.
+/// Afterglow, the look every surface shares. The greys are neutral, so they
+/// sit under a dark taskbar without a tint of their own, and a thing is grey
+/// until it has something to say. Then it gives off light, in a colour that
+/// means the same wherever it is: a load is green, amber or red, sound is
+/// blue, music is pink, the weather has colours of its own.
 /// </summary>
 internal static class Theme
 {
@@ -26,19 +28,19 @@ internal static class Theme
     public static readonly Color Hover = Color.FromArgb(0x30, 0x30, 0x30);
     public static readonly Color Edge = Color.FromArgb(0x3d, 0x3d, 0x3d);
     public static readonly Color Line = Color.FromArgb(0x2e, 0x2e, 0x2e);
-    public static readonly Color Track = Color.FromArgb(0x38, 0x38, 0x38);
+    public static readonly Color Track = Color.FromArgb(0x40, 0x40, 0x40);
 
     /// <summary>
     /// The ground of a card whose sections sit on tiles: darker than
     /// <see cref="Surface"/>, so a tile lifts off it.
     /// </summary>
-    public static readonly Color Ground = Color.FromArgb(0x17, 0x17, 0x17);
+    public static readonly Color Ground = Color.FromArgb(0x14, 0x14, 0x14);
 
     /// <summary>A tile, its edge, the lighter line along its top, and the shade under it.</summary>
-    public static readonly Color Tile = Color.FromArgb(0x23, 0x23, 0x23);
-    public static readonly Color TileEdge = Color.FromArgb(0x30, 0x30, 0x30);
-    public static readonly Color TileLight = Color.FromArgb(0x2c, 0x2c, 0x2c);
-    public static readonly Color TileShade = Color.FromArgb(0x0e, 0x0e, 0x0e);
+    public static readonly Color Tile = Color.FromArgb(0x21, 0x21, 0x21);
+    public static readonly Color TileEdge = Color.FromArgb(0x31, 0x31, 0x31);
+    public static readonly Color TileLight = Color.FromArgb(0x3a, 0x3a, 0x3a);
+    public static readonly Color TileShade = Color.FromArgb(0x0a, 0x0a, 0x0a);
 
     /// <summary>A button or a blank cover on a tile, where <see cref="Raised"/> would hardly show.</summary>
     public static readonly Color Lifted = Color.FromArgb(0x33, 0x33, 0x33);
@@ -54,11 +56,11 @@ internal static class Theme
     }
 
     public static readonly Color Ink = Color.FromArgb(0xf2, 0xf2, 0xf2);
-    public static readonly Color Ink2 = Color.FromArgb(0xb8, 0xb8, 0xb8);
-    public static readonly Color Ink3 = Color.FromArgb(0x84, 0x84, 0x84);
+    public static readonly Color Ink2 = Color.FromArgb(0xc4, 0xc4, 0xc4);
+    public static readonly Color Ink3 = Color.FromArgb(0x9a, 0x9a, 0x9a);
 
     /// <summary>Text that is there for completeness, such as next month's days in a calendar.</summary>
-    public static readonly Color Dim = Color.FromArgb(0x5c, 0x5c, 0x5c);
+    public static readonly Color Dim = Color.FromArgb(0x74, 0x74, 0x74);
 
     /// <summary>The filled part of a bar.</summary>
     public static readonly Color Fill = Color.FromArgb(0xd6, 0xd6, 0xd6);
@@ -67,7 +69,40 @@ internal static class Theme
     public static readonly Color Warm = Color.FromArgb(0xe6, 0xb4, 0x50);
 
     /// <summary>Something is off: a muted microphone, a missing device.</summary>
-    public static readonly Color Alert = Color.FromArgb(0xff, 0x5a, 0x5a);
+    public static readonly Color Alert = Color.FromArgb(0xff, 0x66, 0x66);
+
+    /// <summary>A load with plenty to spare.</summary>
+    public static readonly Color Calm = Color.FromArgb(0x5d, 0xca, 0xa5);
+
+    /// <summary>How loud something is.</summary>
+    public static readonly Color Sound = Color.FromArgb(0x7f, 0xb4, 0xde);
+
+    /// <summary>What's playing.</summary>
+    public static readonly Color Tune = Color.FromArgb(0xed, 0x93, 0xb1);
+
+    // From here a load is busy, and from here it is nearly full.
+    private const int BusyPercent = 70;
+    private const int FullPercent = 90;
+
+    /// <summary>The colour of a load, from 0 to 100: green, amber when busy, red when nearly full.</summary>
+    public static Color Load(double percent) => percent >= FullPercent ? Alert : percent >= BusyPercent ? Warm : Calm;
+
+    /// <summary>A round patch of light that fades to nothing at its rim.</summary>
+    public static void Glow(Graphics g, PointF centre, float radius, Color colour)
+    {
+        if (radius < 1f)
+            return;
+
+        using var round = new GraphicsPath();
+        round.AddEllipse(centre.X - radius, centre.Y - radius, radius * 2f, radius * 2f);
+        using var light = new PathGradientBrush(round)
+        {
+            CenterPoint = centre,
+            CenterColor = colour,
+            SurroundColors = [Color.FromArgb(0, colour)],
+        };
+        g.FillPath(light, round);
+    }
 }
 
 /// <summary>
@@ -162,16 +197,21 @@ internal sealed class CardFonts : IDisposable
     /// <summary>The one line a card leads with.</summary>
     public readonly Font Head;
 
+    /// <summary>The one figure a card is about.</summary>
+    public readonly Font Hero;
+
     public CardFonts(float scale)
     {
         Scale = scale;
         string face = Glyphs.TextFontName;
-        Title = new Font(face, 13.5f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
+        string strong = Glyphs.StrongFontName;
+        Title = new Font(strong, 14.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
         Body = new Font(face, 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Strong = new Font(face, 13f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
-        Small = new Font(face, 11.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        Strong = new Font(strong, 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        Small = new Font(face, 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
         Large = new Font(face, 26f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Head = new Font(face, 19f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        Head = new Font(strong, 18f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        Hero = new Font(Glyphs.LightFontName, 62f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
     }
 
     private readonly Dictionary<Font, int> _heights = new();
@@ -252,6 +292,7 @@ internal sealed class CardFonts : IDisposable
         Small.Dispose();
         Large.Dispose();
         Head.Dispose();
+        Hero.Dispose();
     }
 }
 
@@ -322,6 +363,10 @@ internal sealed unsafe class CardCanvas : IDisposable
             G.Clear(Back);
             G.SmoothingMode = SmoothingMode.AntiAlias;
             G.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            // Smoothed in greys, like the panel: the coloured fringes of
+            // ClearType show on a neutral ground.
+            G.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         }
         catch
         {
@@ -346,6 +391,10 @@ internal sealed unsafe class CardCanvas : IDisposable
 
     public void Text(string text, Font font, int x, int y, Color color) =>
         TextRenderer.DrawText(G, text, font, new Point(x, y), color, Back, CardFonts.Flags);
+
+    /// <summary>Text on a picture, where there is no one colour behind it.</summary>
+    public void TextOver(string text, Font font, int x, int y, Color color) =>
+        TextRenderer.DrawText(G, text, font, new Point(x, y), color, CardFonts.Flags);
 
     public void TextRight(string text, Font font, int right, int y, Color color) =>
         Text(text, font, right - CardFonts.Width(text, font), y, color);

@@ -124,8 +124,8 @@ internal enum PanelFlush
 internal static class PanelFit
 {
     /// <summary>
-    /// Parts are left out, the least needed first, until what is left fits:
-    /// what's playing, the meters, the volume, the weather, then the launcher.
+    /// First the quieter words of each part go. Then whole parts are left
+    /// out, the least needed first, until what is left fits: what's playing, the meters, the volume, the weather, then the launcher.
     /// <paramref name="fits"/> is false when even the last of them is too wide.
     /// </summary>
     public static Bitmap Render(PanelContent content, int height, float scale, bool light, int room, out PanelSpan[] spans, out bool fits)
@@ -140,14 +140,15 @@ internal static class PanelFit
 
             // Leaving out a part that isn't shown changes nothing, so those steps are skipped.
             PanelContent? smaller = null;
-            while (step < 5 && smaller == null)
+            while (step < 6 && smaller == null)
             {
                 var candidate = step++ switch
                 {
-                    0 => content with { Status = content.Status with { Media = null } },
-                    1 => content with { Status = content.Status with { Meters = null } },
-                    2 => content with { Status = content.Status with { AudioGlyph = null, Volume = null } },
-                    3 => content with { Weather = null },
+                    0 => content with { Brief = true },
+                    1 => content with { Status = content.Status with { Media = null } },
+                    2 => content with { Status = content.Status with { Meters = null } },
+                    3 => content with { Status = content.Status with { AudioGlyph = null, Volume = null } },
+                    4 => content with { Weather = null },
                     _ => content with { Status = content.Status with { Launcher = false } },
                 };
                 if (!candidate.Equals(content))

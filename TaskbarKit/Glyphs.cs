@@ -37,6 +37,13 @@ internal static class Glyphs
     public static readonly string IconFontName = FontExists("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
     public static readonly string TextFontName = FontExists("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
 
+
+    /// <summary>The same face, heavier. Windows cuts a family's name off at 31 letters.</summary>
+    public static readonly string StrongFontName = FontExists("Segoe UI Variable Text Semibold") ? "Segoe UI Variable Text Semibold" : "Segoe UI Semibold";
+
+    /// <summary>For figures too large to need any weight.</summary>
+    public static readonly string LightFontName = FontExists("Segoe UI Variable Display Light") ? "Segoe UI Variable Display Light" : "Segoe UI Light";
+
     /// <summary>Renders one glyph as a square tray icon. The caller owns the returned icon.</summary>
     public static Icon RenderIcon(string glyph, int size, Color color)
     {
@@ -136,44 +143,40 @@ internal static class Glyphs
         g.FillPath(brush, blocks);
     }
 
-    // A chip seen from above: a square body with a core, and legs on every side.
+    // A chip seen from above: a solid body with a window in it, and legs on every side.
     private static void DrawProcessor(Graphics g, RectangleF box, Color color)
     {
         UseGrid(g, box);
 
-        using var body = new Pen(color, 1.5f);
-        using var outline = new GraphicsPath();
-        AddRoundedRect(outline, 3.2f, 3.2f, 9.6f, 9.6f, 1.6f);
-        g.DrawPath(body, outline);
-
         using var brush = new SolidBrush(color);
-        g.FillRectangle(brush, 6.1f, 6.1f, 3.8f, 3.8f);
+        using var body = new GraphicsPath(FillMode.Alternate);
+        AddRoundedRect(body, 2.6f, 2.6f, 10.8f, 10.8f, 2.2f);
+        AddRoundedRect(body, 5.8f, 5.8f, 4.4f, 4.4f, 0.8f);
+        g.FillPath(brush, body);
 
-        using var leg = new Pen(color, 1.4f);
+        using var leg = new Pen(color, 1.6f);
         foreach (float at in (float[])[5.6f, 10.4f])
         {
-            g.DrawLine(leg, at, 0.6f, at, 2.6f);
-            g.DrawLine(leg, at, 13.4f, at, 15.4f);
-            g.DrawLine(leg, 0.6f, at, 2.6f, at);
-            g.DrawLine(leg, 13.4f, at, 15.4f, at);
+            g.DrawLine(leg, at, 0.4f, at, 2.8f);
+            g.DrawLine(leg, at, 13.2f, at, 15.6f);
+            g.DrawLine(leg, 0.4f, at, 2.8f, at);
+            g.DrawLine(leg, 13.2f, at, 15.6f, at);
         }
     }
 
-    // A memory module on its edge: a long board, its chips, and the contacts below.
+    // A memory module on its edge: a solid board with its chips cut out, and the contacts below.
     private static void DrawMemory(Graphics g, RectangleF box, Color color)
     {
         UseGrid(g, box);
 
-        using var board = new Pen(color, 1.5f);
-        using var outline = new GraphicsPath();
-        AddRoundedRect(outline, 1.2f, 3.8f, 13.6f, 7f, 1.2f);
-        g.DrawPath(board, outline);
-
         using var brush = new SolidBrush(color);
-        g.FillRectangle(brush, 4.1f, 6.1f, 2.2f, 2.4f);
-        g.FillRectangle(brush, 9.7f, 6.1f, 2.2f, 2.4f);
-        foreach (float at in (float[])[2.6f, 6.1f, 9.6f, 13.1f])
-            g.FillRectangle(brush, at - 0.7f, 11.4f, 1.4f, 2.4f);
+        using var board = new GraphicsPath(FillMode.Alternate);
+        AddRoundedRect(board, 0.6f, 3f, 14.8f, 7.8f, 1.6f);
+        board.AddRectangle(new RectangleF(3.4f, 5.4f, 3f, 3f));
+        board.AddRectangle(new RectangleF(9.6f, 5.4f, 3f, 3f));
+        g.FillPath(brush, board);
+        foreach (float at in (float[])[2.2f, 6.1f, 9.9f, 13.8f])
+            g.FillRectangle(brush, at - 0.9f, 11.6f, 1.8f, 2.4f);
     }
 
     private static void UseGrid(Graphics g, RectangleF box)

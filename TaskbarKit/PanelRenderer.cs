@@ -84,8 +84,10 @@ internal readonly record struct PanelSpan(PanelPart Part, float Left, float Righ
 /// the same picture, which is how the panel knows when it has nothing to redraw.
 /// <paramref name="Hover"/> is the part under the cursor, which is drawn lit.
 /// A bar on another monitor can leave the clock out with <paramref name="Clock"/>.
+/// <paramref name="Brief"/> leaves out the quieter words of each part, for a
+/// taskbar with little room.
 /// </summary>
-internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather, PanelStatus Status, PanelPart Hover = PanelPart.None, bool Clock = true)
+internal sealed record PanelContent(string Time, string Meridiem, string Day, string Date, WeatherView? Weather, PanelStatus Status, PanelPart Hover = PanelPart.None, bool Clock = true, bool Brief = false)
 {
     // An old reading is worse than none: after this long the weather half is
     // left out until a fresh one arrives.
@@ -176,54 +178,51 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
 }
 
 /// <summary>
-/// Draws the panel as a row of parts on the bare taskbar, each with a block
-/// behind it only while the cursor is on it. Levels are rings: processor,
-/// memory, and the volume round the output device's icon. Colour says
-/// something: a ring goes from green through amber to red as it fills, the
-/// weather has the Weather card's colours, a muted microphone is a red ring.
-/// The user picked this from mock-ups on 2026-12-13, over the row of tiles
-/// of earlier that day. Left to right: a muted microphone, the launcher,
-/// the system meter, what's playing, the output device and volume, the
-/// clock, and the weather.
+/// Draws the panel as a row of parts on the bare taskbar, one line of heavy
+/// type with room above and below it. A part that has a level is a capsule
+/// that fills from the left, brightest at the level itself, so the whole part
+/// is the gauge. The launcher and what's playing are capsules too; the clock
+/// and the weather stand on the bare taskbar and get a block only while the
+/// cursor is on them. Colour says something: a load goes from green through
+/// amber to red, the volume is blue, the weather has the Weather card's
+/// colours, a muted microphone is red. Built for v2 on 2026-12-23, in place
+/// of the rings of 2026-12-13. Left to right: a muted microphone, the
+/// launcher, the system meter, what's playing, the output device and volume,
+/// the clock, and the weather.
 /// </summary>
 internal static class PanelRenderer
 {
     // How much of the font size a capital letter or a digit takes up in Segoe UI.
     private const float CapHeight = 0.70f;
 
-    // A tile, in DIPs on a 32 DIP taskbar: how far it stays from the taskbar's
-    // top and bottom, from its own edge to what is on it, and from the next tile.
-    private const float TileInset = 3f;
-    private const float TilePad = 8f;
-    private const float TileGap = 2f;
-    private const float TileRadius = 6f;
+    // In DIPs on a 32 DIP taskbar: how tall a capsule is, from its end to what
+    // is on it, from one part to the next, and how round it is.
+    private const float PlateTall = 21f;
+    private const float PlatePad = 9f;
+    private const float PlateGap = 5f;
+    private const float PlateRadius = 7f;
 
-    // A ring: across, and how thick its line is.
-    private const float RingSize = 22f;
-    private const float RingLine = 2.5f;
+    // What stands on the bare taskbar keeps a little further from its block's ends.
+    private const float BarePad = 8f;
 
-    // A level this high is busy.
-    private const int BusyPercent = 70;
-
-    // From a tile's edge to a button that sits on it, and the button's size.
-    private const float ChipInset = 3f;
-    private const float ChipWidth = 26f;
-
-    // A figure this high is worth a look.
-    private const int HotPercent = 90;
-
-    // Reads as "off" on both a dark and a light taskbar.
-    private static readonly Color MicMutedRed = Color.FromArgb(0xff, 0x5d, 0x5d);
+    // The sizes of type: the time and the temperature, the figures, the words beside them.
+    private const float BigType = 16.5f;
+    private const float FigureType = 13f;
+    private const float WordType = 12.5f;
 
     private readonly record struct Item(float Width, Action<Graphics, float>? Draw);
 
-    /// <summary>One part's tile while the panel is being laid out.</summary>
-    private sealed class Tile(PanelPart part)
+    /// <summary>One part's tile while the panel is being laid out. A part can have more than one, side by side.</summary>
+    private sealed class Tile(PanelPart part, bool plate)
     {
         public readonly PanelPart Part = part;
+        public readonly bool Plate = plate;
         public readonly List<Item> Items = new();
-        public float PadLeft = TilePad;
-        public float PadRight = TilePad;
+        public float Pad = plate ? PlatePad : BarePad;
+
+        /// <summary>How full the capsule is, 0 to 1, and in what colour.</summary>
+        public double Level;
+        public Color Colour;
 
         /// <summary>The item that is a button of its own on this tile, and the part it counts as.</summary>
         public int ChipItem = -1;
@@ -231,7 +230,6 @@ internal static class PanelRenderer
 
         public float Left;
         public float Right;
-        public float ChipLeft;
         public float ChipRight;
     }
 
@@ -246,20 +244,17 @@ internal static class PanelRenderer
     public static Bitmap Render(PanelContent content, int height, float scale, bool lightTaskbar, out PanelSpan[] spans)
     {
         Color ink = lightTaskbar ? Color.Black : Color.White;
-        Color soft = Color.FromArgb(190, ink);
-        Color softer = Color.FromArgb(140, ink);
-        Color warm = lightTaskbar ? Color.FromArgb(0xa8, 0x62, 0x00) : Theme.Warm;
+        Color soft = Color.FromArgb(lightTaskbar ? 200 : 205, ink);
+        Color softer = Color.FromArgb(lightTaskbar ? 165 : 150, ink);
         float centre = height / 2f;
 
-        // What a level's ring is drawn in, by how full it is; the volume's ring; what's playing.
-        Color calm = lightTaskbar ? Color.FromArgb(0x0f, 0x6e, 0x56) : Color.FromArgb(0x5d, 0xca, 0xa5);
-        Color full = lightTaskbar ? Color.FromArgb(0xa3, 0x2d, 0x2d) : MicMutedRed;
-        Color level = lightTaskbar ? Color.FromArgb(0x18, 0x5f, 0xa5) : Color.FromArgb(0x7f, 0xb4, 0xde);
-        Color tune = lightTaskbar ? Color.FromArgb(0x99, 0x35, 0x56) : Color.FromArgb(0xed, 0x93, 0xb1);
-        Color track = Color.FromArgb(lightTaskbar ? 40 : 38, ink);
+        // The theme's colours are for a dark ground; a light taskbar gets them darkened.
+        Color Shade(Color colour) => lightTaskbar ? Theme.Blend(colour, Color.Black, 0.45) : colour;
 
-        using var big = NewFont(19f * scale);
-        using var small = NewFont(11f * scale);
+        using var big = NewFont(BigType * scale, strong: true);
+        using var figures = NewFont(FigureType * scale, strong: true);
+        using var strongWords = NewFont(WordType * scale, strong: true);
+        using var words = NewFont(WordType * scale, strong: false);
         using var format = (StringFormat)StringFormat.GenericTypographic.Clone();
         using var scratch = new Bitmap(1, 1, PixelFormat.Format32bppArgb);
         using var measure = Graphics.FromImage(scratch);
@@ -272,20 +267,21 @@ internal static class PanelRenderer
 
         float Measure(string text, Font font) => measure.MeasureString(text, font, PointF.Empty, format).Width;
 
-        void Gap(float dips) => tile.Items.Add(new Item(dips * scale, null));
+        // Everything in a part stands on one line. Next to large type, small
+        // type stands on the large type's line and not halfway up it.
+        float LineFor(Font font) => centre + CapHeight * font.Size / 2f;
 
-        void Text(string text, Font font, Color color)
-        {
-            float baseline = centre + CapHeight * font.Size / 2f;
-            tile.Items.Add(new Item(Measure(text, font), (g, x) => DrawText(g, text, font, color, x, baseline, format)));
-        }
+        void Gap(float dips) => tile.Items.Add(new Item(dips * scale, null));
 
         // Text that changes often takes the width of its widest form, so the
         // panel doesn't shift about as the figures change.
-        void FixedText(string text, string widest, Font font, Color color)
+        void Text(string text, Font font, Color color, Font? beside = null, string? widest = null)
         {
-            float baseline = centre + CapHeight * font.Size / 2f;
-            tile.Items.Add(new Item(Math.Max(Measure(text, font), Measure(widest, font)), (g, x) => DrawText(g, text, font, color, x, baseline, format)));
+            float baseline = LineFor(beside ?? font);
+            float width = Measure(text, font);
+            if (widest != null)
+                width = Math.Max(width, Measure(widest, font));
+            tile.Items.Add(new Item(width, (g, x) => DrawText(g, text, font, color, x, baseline, format)));
         }
 
         void Glyph(string glyph, float dips, Color color)
@@ -295,123 +291,27 @@ internal static class PanelRenderer
                 Glyphs.Draw(g, glyph, new RectangleF(MathF.Round(x), MathF.Round(centre - size / 2f), size, size), color)));
         }
 
-        // Two small lines, one over the other. The baselines of the two.
-        float lineGap = 13f * scale;
-        float upper = centre - (lineGap - CapHeight * small.Size) / 2f;
-        float lower = upper + lineGap;
-
-        void Stack(string top, string bottom, string? widestTop = null, string? widestBottom = null, Color? topInk = null)
-        {
-            // One line on its own sits in the middle, not above an empty one.
-            if (bottom.Length == 0 && widestBottom == null)
-            {
-                Text(top, small, soft);
-                return;
-            }
-
-            float width = Math.Max(Measure(top, small), Measure(bottom, small));
-            if (widestTop != null)
-                width = Math.Max(width, Measure(widestTop, small));
-            if (widestBottom != null)
-                width = Math.Max(width, Measure(widestBottom, small));
-            tile.Items.Add(new Item(width, (g, x) =>
-            {
-                DrawText(g, top, small, topInk ?? soft, x, upper, format);
-                DrawText(g, bottom, small, softer, x, lower, format);
-            }));
-        }
-
-        // A ring filled as far round as a level, from the top, with an icon
-        // in it. With no level it is a plain circle; solid, a filled one.
-        void DrawRing(Graphics g, float x, float size, double? fraction, Color colour, string glyph, float glyphDips, Color glyphInk, Color? disc = null)
-        {
-            float line = MathF.Max(1.5f, RingLine * scale);
-            var box = new RectangleF(x + line / 2f, centre - size / 2f + line / 2f, size - line, size - line);
-            if (disc is { } inside)
-            {
-                using var fill = new SolidBrush(inside);
-                g.FillEllipse(fill, box);
-            }
-
-            using (var behind = new Pen(track, line))
-                g.DrawEllipse(behind, box);
-
-            double part = Math.Clamp(fraction ?? 0, 0, 1);
-            if (part > 0.005)
-            {
-                using var pen = new Pen(colour, line) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                if (part >= 0.995)
-                    g.DrawEllipse(pen, box);
-                else
-                    g.DrawArc(pen, box, -90f, (float)(360 * part));
-            }
-
-            int icon = Math.Max(8, (int)MathF.Round(glyphDips * scale));
-            Glyphs.Draw(g, glyph, new RectangleF(MathF.Round(x + (size - icon) / 2f), MathF.Round(centre - icon / 2f), icon, icon), glyphInk);
-        }
-
-        Color LevelColour(int percent) => percent >= HotPercent ? full : percent >= BusyPercent ? warm : calm;
-
-        // Processor and memory, a ring and a figure each: green, amber when
-        // busy, red when nearly full. A figure has the width of its widest
-        // form, so nothing shifts as it changes.
-        void Gauges(MeterView meters)
-        {
-            float size = MathF.Round(RingSize * scale);
-            float toFigure = MathF.Round(5f * scale);
-            float figure = Measure("100%", small);
-            float between = MathF.Round(7f * scale);
-            float one = size + toFigure + figure;
-            float baseline = centre + CapHeight * small.Size / 2f;
-            tile.Items.Add(new Item(2 * one + between, (g, x) =>
-            {
-                Gauge(g, x, Glyphs.Processor, meters.Cpu);
-                Gauge(g, x + one + between, Glyphs.Memory, meters.Memory);
-            }));
-
-            void Gauge(Graphics g, float x, string glyph, int percent)
-            {
-                bool hot = percent >= HotPercent;
-                DrawRing(g, x, size, percent / 100.0, LevelColour(percent), glyph, 11f, hot ? full : soft);
-                DrawText(g, $"{percent}%", small, hot ? full : soft, x + size + toFigure, baseline, format);
-            }
-        }
-
+        // The weather's icon, with a little of its light around it.
         void Icon(WeatherView weather, Color colour)
         {
-            int size = Math.Max(8, (int)MathF.Round(21f * scale));
+            int size = Math.Max(8, (int)MathF.Round(18f * scale));
             tile.Items.Add(new Item(size, (g, x) =>
             {
+                int left = (int)MathF.Round(x), top = (int)MathF.Round(centre - size / 2f);
+                if (!lightTaskbar)
+                    Theme.Glow(g, new PointF(left + size / 2f, centre), Math.Min(centre, size * 0.85f), Color.FromArgb(52, colour));
+
                 using var icon = WeatherIcons.Render(weather.Kind, weather.IsDay, size, colour);
                 var state = g.Save();
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;
-                g.DrawImage(icon, new Rectangle((int)MathF.Round(x), (int)MathF.Round(centre - size / 2f), size, size));
+                g.DrawImage(icon, new Rectangle(left, top, size, size));
                 g.Restore(state);
             }));
         }
 
-        // A ring that is a button of its own at the part's left end, or just
-        // a ring: the level round an icon. As a button it is a part in
-        // itself, lit, by filling in, and clicked apart from the rest.
-        void Dial(PanelPart? button, string glyph, double? fraction, Color colour)
+        void Part(PanelPart part, bool plate, Action build)
         {
-            float size = MathF.Round(ChipWidth * scale);
-            bool lit = button != null && content.Hover == button;
-            if (button is { } part)
-            {
-                tile.PadLeft = ChipInset;
-                tile.ChipItem = tile.Items.Count;
-                tile.ChipPart = part;
-            }
-
-            tile.Items.Add(new Item(size, (g, x) =>
-                DrawRing(g, MathF.Round(x), size, fraction, colour, glyph, 14f, lit || button == null ? ink : soft,
-                    button == null ? null : Color.FromArgb(lit ? (lightTaskbar ? 44 : 66) : (lightTaskbar ? 14 : 20), ink))));
-        }
-
-        void Part(PanelPart part, Action build)
-        {
-            tile = new Tile(part);
+            tile = new Tile(part, plate);
             tiles.Add(tile);
             build();
         }
@@ -435,135 +335,161 @@ internal static class PanelRenderer
         // A muted microphone leads the panel, in red, so it is hard to miss.
         if (status.MicMuted)
         {
-            Part(PanelPart.Mic, () =>
+            Part(PanelPart.Mic, true, () =>
             {
-                tile.PadLeft = tile.PadRight = ChipInset;
-                float size = MathF.Round(ChipWidth * scale);
-                tile.Items.Add(new Item(size, (g, x) =>
-                    DrawRing(g, MathF.Round(x), size, 1, full, Glyphs.MicrophoneOff, 14f, full, Color.FromArgb(56, full))));
+                tile.Level = 1;
+                tile.Colour = Shade(Theme.Alert);
+                Glyph(Glyphs.MicrophoneOff, 14f, ink);
             });
         }
 
         if (status.Launcher)
-        {
-            Part(PanelPart.Launcher, () =>
-            {
-                tile.PadLeft = tile.PadRight = 8f;
-                Glyph(Glyphs.Launcher, 15f, soft);
-            });
-        }
+            Part(PanelPart.Launcher, true, () => Glyph(Glyphs.Launcher, 15f, ink));
 
         if (status.Meters is { } meters)
         {
-            Part(PanelPart.Meters, () =>
+            void Load(string glyph, int percent) => Part(PanelPart.Meters, true, () =>
             {
-                Gauges(meters);
-                if (meters.ShowNetwork)
-                {
-                    Gap(9);
-                    Stack($"↓ {meters.Down}", $"↑ {meters.Up}", "↓ 99.9M", "↑ 99.9M");
-                }
+                tile.Level = percent / 100.0;
+                tile.Colour = Shade(Theme.Load(percent));
+                Glyph(glyph, 13f, ink);
+                Gap(6);
+                Text($"{percent}%", figures, ink, widest: "100%");
             });
+
+            Load(Glyphs.Processor, meters.Cpu);
+            Load(Glyphs.Memory, meters.Memory);
+            if (meters.ShowNetwork && !content.Brief)
+            {
+                Part(PanelPart.Meters, true, () =>
+                {
+                    Text($"↓ {meters.Down}", words, soft, widest: "↓ 99.9M");
+                    Gap(6);
+                    Text($"↑ {meters.Up}", words, softer, widest: "↑ 99.9M");
+                });
+            }
         }
 
         if (status.Media is { } media)
         {
-            Part(PanelPart.Media, () =>
+            Part(PanelPart.Media, true, () =>
             {
-                Glyph(media.Playing ? Glyphs.MusicNote : Glyphs.Pause, 16f, media.Playing ? tune : softer);
-                Gap(8);
-                float most = 170f * scale;
-                Stack(Fit(media.Title, small, most), Fit(media.Artist, small, most));
+                Glyph(media.Playing ? Glyphs.MusicNote : Glyphs.Pause, 13f, media.Playing ? Shade(Theme.Tune) : softer);
+                Gap(6);
+                Text(Fit(media.Title, strongWords, 170f * scale), strongWords, media.Playing ? ink : soft);
+                if (!content.Brief && media.Artist.Length > 0)
+                {
+                    Gap(6);
+                    Text(Fit(media.Artist, words, 100f * scale), words, softer);
+                }
             });
         }
 
         if (status.AudioGlyph != null && status.Volume != null)
         {
-            Part(PanelPart.Volume, () =>
+            Part(PanelPart.Volume, true, () =>
             {
                 // With devices to swap between, the device's icon is a button
                 // that swaps; the figure beside it is what opens the card.
-                // The level is a ring round the device's icon; muted, the ring is empty.
                 double? heard = int.TryParse(status.Volume.TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int percent)
                     ? percent / 100.0 : null;
-                Dial(status.CanSwap ? PanelPart.Swap : null, status.AudioGlyph, heard, level);
+                tile.Level = heard ?? 0;
+                tile.Colour = Shade(Theme.Sound);
+                if (status.CanSwap)
+                {
+                    tile.ChipItem = 0;
+                    tile.ChipPart = PanelPart.Swap;
+                }
+
+                Glyph(status.AudioGlyph, 14f, heard == null ? softer : ink);
                 Gap(7);
-                FixedText(status.Volume, "Muted", small, heard == null ? softer : soft);
+                Text(status.Volume, figures, heard == null ? softer : ink, widest: "100%");
             });
         }
 
         if (content.Clock)
         {
-            Part(PanelPart.Clock, () =>
+            Part(PanelPart.Clock, false, () =>
             {
                 Text(content.Time, big, ink);
+                if (content.Meridiem.Length > 0)
+                {
+                    Gap(4);
+                    Text(content.Meridiem, words, softer, beside: big);
+                }
+
                 Gap(8);
-                Stack(content.Meridiem.Length > 0 ? $"{content.Meridiem} · {content.Day}" : content.Day, content.Date);
+                Text(content.Brief ? content.Date : $"{content.Day}, {content.Date}", words, soft, beside: big);
             });
         }
 
         if (content.Weather is { } weather)
         {
-            Part(PanelPart.Weather, () =>
+            Part(PanelPart.Weather, false, () =>
             {
-                // The weather's own colour, as on its card. They are pale,
-                // for a dark ground, so a light taskbar gets them darkened.
-                Color accent = WeatherColours.Accent(weather.Kind, weather.IsDay);
-                if (lightTaskbar)
-                    accent = Theme.Blend(accent, Color.Black, 0.55);
-
+                Color accent = Shade(WeatherColours.Accent(weather.Kind, weather.IsDay));
                 Icon(weather, accent);
-                Gap(8);
+                Gap(7);
                 Text(weather.Temperature, big, ink);
-                Gap(9);
+                Gap(8);
 
-                // Something on its way is in the weather's colour.
-                Stack(Fit(weather.Line, small, 150f * scale), $"↑ {weather.High}  ↓ {weather.Low}",
-                    topInk: weather.Coming ? Theme.Blend(accent, ink, 0.25) : null);
+                // Something on its way is in the weather's colour, and heavier.
+                if (weather.Coming)
+                    Text(Fit(weather.Line, strongWords, 160f * scale), strongWords, Theme.Blend(accent, ink, 0.2), beside: big);
+                else
+                    Text(Fit(weather.Line, words, 160f * scale), words, soft, beside: big);
+
+                if (!content.Brief)
+                {
+                    Gap(8);
+                    Text($"↑{weather.High}  ↓{weather.Low}", words, softer, beside: big);
+                }
             });
         }
 
         // Where each tile and each item on it falls. A tile's edges are on
         // whole pixels, so its outline is sharp.
-        float gapBetween = MathF.Round(TileGap * scale);
+        float gapBetween = MathF.Round(PlateGap * scale);
         float at = 0f;
         var starts = new List<float[]>(tiles.Count);
         foreach (var each in tiles)
         {
             each.Left = at;
-            float x = at + each.PadLeft * scale;
+            float x = at + each.Pad * scale;
             var itemStarts = new float[each.Items.Count];
             for (int i = 0; i < each.Items.Count; i++)
             {
                 itemStarts[i] = x;
-                if (i == each.ChipItem)
-                {
-                    each.ChipLeft = x;
-                    each.ChipRight = x + each.Items[i].Width;
-                }
-
                 x += each.Items[i].Width;
+                if (i == each.ChipItem)
+                    each.ChipRight = MathF.Round(x + 3.5f * scale);
             }
 
             starts.Add(itemStarts);
-            each.Right = MathF.Ceiling(x + each.PadRight * scale);
+            each.Right = MathF.Ceiling(x + each.Pad * scale);
             at = each.Right + gapBetween;
         }
 
         float total = tiles.Count > 0 ? tiles[^1].Right : 1f;
 
-        // What the mouse is matched against. A tile's part reaches halfway
-        // across the gap to its neighbours, and to the panel's ends, so there
-        // is no dead space between two parts. A button on a tile comes before
-        // the tile it is on, so it is found first.
+        // What the mouse is matched against. A part reaches halfway across the
+        // gap to its neighbours, and to the panel's ends, so there is no dead
+        // space between two parts. A button on a tile comes before the tile it
+        // is on, so it is found first. Tiles of one part make one span.
         var found = new List<PanelSpan>(tiles.Count + 1);
         for (int i = 0; i < tiles.Count; i++)
         {
             var each = tiles[i];
             float left = i == 0 ? 0f : each.Left - gapBetween / 2f;
             float right = i == tiles.Count - 1 ? total : each.Right + gapBetween / 2f;
+            if (found.Count > 0 && found[^1].Part == each.Part)
+            {
+                found[^1] = found[^1] with { Right = right };
+                continue;
+            }
+
             if (each.ChipItem >= 0)
-                found.Add(new PanelSpan(each.ChipPart, left, each.ChipRight + ChipInset * scale));
+                found.Add(new PanelSpan(each.ChipPart, left, each.ChipRight));
             found.Add(new PanelSpan(each.Part, left, right));
         }
 
@@ -575,28 +501,15 @@ internal static class PanelRenderer
             g.Clear(Color.Transparent);
             Prepare(g);
 
-            float inset = MathF.Round(TileInset * scale);
-            float radius = TileRadius * scale;
-            float line = MathF.Max(1f, MathF.Round(scale));
+            // As far from the taskbar's top as from its bottom, on whole pixels.
+            float inset = MathF.Max(1f, MathF.Round((height - PlateTall * scale) / 2f));
             for (int i = 0; i < tiles.Count; i++)
             {
                 var each = tiles[i];
-                var box = new RectangleF(each.Left, inset, each.Right - each.Left, height - 2 * inset);
-
-                // The part under the cursor is lit, the way the taskbar lights
-                // its own buttons.
-                // There is a block behind a part only while it is lit.
                 bool lit = content.Hover == each.Part && each.Part != PanelPart.None;
-                if (lit)
-                {
-                    using var shape = CardCanvas.Rounded(box, radius);
-                    using (var fill = new SolidBrush(Color.FromArgb(lightTaskbar ? 30 : 36, ink)))
-                        g.FillPath(fill, shape);
-
-                    using var outline = CardCanvas.Rounded(new RectangleF(box.X + line / 2f, box.Y + line / 2f, box.Width - line, box.Height - line), radius);
-                    using var edge = new Pen(Color.FromArgb(lightTaskbar ? 40 : 46, ink), line);
-                    g.DrawPath(edge, outline);
-                }
+                if (each.Plate || lit)
+                    DrawPlate(g, each, new RectangleF(each.Left, inset, each.Right - each.Left, height - 2 * inset), scale, ink, lit, lightTaskbar,
+                        chipLit: each.ChipItem >= 0 && content.Hover == each.ChipPart);
 
                 var itemStarts = starts[i];
                 for (int item = 0; item < each.Items.Count; item++)
@@ -607,6 +520,49 @@ internal static class PanelRenderer
         return bitmap;
     }
 
+    /// <summary>
+    /// A capsule: a faint block, the level filling it from the left and
+    /// brightest where it ends, and a thin edge. Under the cursor it is lit,
+    /// the way the taskbar lights its own buttons.
+    /// </summary>
+    private static void DrawPlate(Graphics g, Tile tile, RectangleF box, float scale, Color ink, bool lit, bool light, bool chipLit)
+    {
+        float radius = PlateRadius * scale;
+        float line = MathF.Max(1f, MathF.Round(scale));
+        using var shape = CardCanvas.Rounded(box, radius);
+        using (var fill = new SolidBrush(Color.FromArgb(lit ? 44 : light ? 18 : 24, ink)))
+            g.FillPath(fill, shape);
+
+        float filled = MathF.Round((float)Math.Clamp(tile.Level, 0, 1) * box.Width);
+        if (filled >= 1f)
+            FillTo(filled, Color.FromArgb(light ? 60 : 70, tile.Colour), Color.FromArgb(light ? 120 : 165, tile.Colour));
+        if (chipLit)
+            FillTo(tile.ChipRight - box.X, Color.FromArgb(60, ink), Color.FromArgb(60, ink));
+
+        // Fills the capsule's left end as far as a width. The colours stop
+        // dead at it inside one brush over the whole shape, because GDI+ does
+        // not smooth the edge of a clip and the round corners would show steps.
+        void FillTo(float width, Color from, Color to)
+        {
+            float stop = Math.Clamp((width + 1f) / (box.Width + 2f), 0.001f, 0.998f);
+            using var brush = new LinearGradientBrush(new RectangleF(box.X - 1f, box.Y, box.Width + 2f, box.Height), from, to, LinearGradientMode.Horizontal);
+            if (width < box.Width)
+            {
+                brush.InterpolationColors = new ColorBlend
+                {
+                    Colors = [from, to, Color.FromArgb(0, to), Color.FromArgb(0, to)],
+                    Positions = [0f, stop, stop + 0.001f, 1f],
+                };
+            }
+
+            g.FillPath(brush, shape);
+        }
+
+        using var outline = CardCanvas.Rounded(new RectangleF(box.X + line / 2f, box.Y + line / 2f, box.Width - line, box.Height - line), radius - line / 2f);
+        using var edge = new Pen(Color.FromArgb(lit ? 60 : 26, ink), line);
+        g.DrawPath(edge, outline);
+    }
+
     private static void Prepare(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -614,7 +570,8 @@ internal static class PanelRenderer
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
     }
 
-    private static Font NewFont(float pixels) => new(Glyphs.TextFontName, pixels, FontStyle.Regular, GraphicsUnit.Pixel);
+    private static Font NewFont(float pixels, bool strong) =>
+        new(strong ? Glyphs.StrongFontName : Glyphs.TextFontName, pixels, FontStyle.Regular, GraphicsUnit.Pixel);
 
     /// <summary>Draws text with its left edge at x and its baseline at the given height.</summary>
     private static void DrawText(Graphics g, string text, Font font, Color color, float x, float baseline, StringFormat format)
