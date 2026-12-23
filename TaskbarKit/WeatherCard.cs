@@ -161,8 +161,9 @@ internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
             _c.TextOver(CardFonts.Fit(under, _fonts.Body, room), _fonts.Body, side, y, Color.FromArgb(0xd8, 0xd8, 0xd8));
 
             // The place and the reading's age, on the dark of the ground.
-            string about = $"{_weather.Place}  ·  {_weather.FetchedUtc.ToLocalTime().ToString("t", _culture)}";
-            about = CardFonts.Fit(about, _fonts.Small, _width / 2 - side);
+            // A long name gives way to the age, which says whether to trust the rest.
+            string age = $"  ·  {_weather.FetchedUtc.ToLocalTime().ToString("t", _culture)}";
+            string about = CardFonts.Fit(_weather.Place, _fonts.Small, _width / 2 - side - CardFonts.Width(age, _fonts.Small)) + age;
             _c.TextOver(about, _fonts.Small, _width - Px(18) - CardFonts.Width(about, _fonts.Small), tall - _small - Px(1), Theme.Ink2);
             _y = tall + Px(5);
         }
@@ -293,7 +294,11 @@ internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
                 _c.TextCentred(label, _fonts.Small, at, _column, labelTop, current ? Theme.Ink : Theme.Ink3);
             }
 
-            // Where it is now, ringed so it shows against the line.
+            // Where it is now, ringed so it shows against the line. An old
+            // reading starts at an hour that has gone, and has no such place.
+            if (Math.Abs((hours[0].Time - _now).TotalMinutes) >= 60)
+                return;
+
             float dot = Px(10);
             _c.Fill(new RectangleF(points[0].X - dot / 2 - Px(2), points[0].Y - dot / 2 - Px(2), dot + 2 * Px(2), dot + 2 * Px(2)), Theme.Tile, dot);
             _c.Fill(new RectangleF(points[0].X - dot / 2, points[0].Y - dot / 2, dot, dot), Theme.Ink, dot / 2);
@@ -344,7 +349,7 @@ internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
             var facts = new List<Action<Rectangle>>();
             if (_weather.Wind is double wind)
                 facts.Add(box => Wind(box, wind));
-            if (_weather.Sunrise is DateTime rise && _weather.Sunset is DateTime set && set > rise)
+            if (_weather.Sunrise is DateTime rise && _weather.Sunset is DateTime set)
                 facts.Add(box => SunsWay(box, rise, set));
             if (_weather.Humidity is int humidity)
                 facts.Add(box => Humidity(box, humidity));
@@ -422,6 +427,13 @@ internal sealed class WeatherCard(Func<WeatherSnapshot?> weather) : Card
         // The sun's way over the day, walked as far as it has come.
         private void SunsWay(Rectangle box, DateTime rise, DateTime set)
         {
+            var sky = SkyScene.Sky.Of(_weather, _now);
+            if (sky.AlwaysUp || sky.NeverUp)
+            {
+                Fact(box.X + Px(16), box, "Sun", sky.AlwaysUp ? "Up all day" : "Down all day", "");
+                return;
+            }
+
             float left = box.X + Px(22), right = box.Right - Px(22);
             float foot = box.Bottom - Px(12) - _small, rises = Px(38);
             PointF On(double t) => new((float)(left + (right - left) * t), (float)(foot - Math.Sin(Math.PI * t) * rises));

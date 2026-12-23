@@ -103,6 +103,11 @@ internal static class CardPreviews
         yield return ("weather-night", scale => WeatherCard.Draw(SampleSky(0, 23.4, 48, 0), scale, SkyTime(23.4)));
         yield return ("weather-rain", scale => WeatherCard.Draw(SampleSky(63, 15.5, 54, 90), scale, SkyTime(15.5)));
         yield return ("weather-thunder", scale => WeatherCard.Draw(SampleSky(95, 20.6, 71, 80), scale, SkyTime(20.6)));
+
+        // Near a pole in winter, from a place with a long name, read two hours ago.
+        yield return ("weather-polar", scale => WeatherCard.Draw(
+            SampleSky(1, 9.7, -17, 0) with { Sunrise = SkyTime(0), Sunset = SkyTime(0), IsDay = false, Place = "A Settlement With A Remarkably Long Name, Far North" },
+            scale, SkyTime(11.7)));
         yield return ("weather-snow", scale => WeatherCard.Draw(SampleSky(73, 9.5, -4, 85), scale, SkyTime(9.5)));
         yield return ("weather-fog", scale => WeatherCard.Draw(SampleSky(45, 7.6, 43, 15), scale, SkyTime(7.6)));
         yield return ("media", scale => MediaCard.Draw(SampleMedia(SampleCover()), scale, null));

@@ -85,6 +85,11 @@ internal static class SelfTest
         Check("the moon is halfway at the middle of the night", !At(1).IsDay && Math.Abs(At(1).Along - 0.5) < 0.001, At(1).Along.ToString("0.000"));
         Check("the evening's moon has just risen", !At(20.5).IsDay && At(20.5).Along < 0.1);
         Check("the light is lowest at sunset and plain at noon", At(20).Dusk > 0.99 && At(13).Dusk == 0);
+
+        // What Open-Meteo sends near the poles: midnight twice, or midnight to midnight.
+        SkyScene.Sky Polar(double hour, int days) => new(WeatherKind.Clear, 0, day.AddHours(hour), day, day.AddDays(days));
+        Check("a sun that doesn't rise isn't in the sky", !Polar(9.75, 0).IsDay && !Polar(0, 0).IsDay && Polar(9.75, 0).Dusk == 0);
+        Check("a sun that doesn't set stays in it", Polar(23.9, 1).IsDay && Polar(24.5, 1).IsDay && Polar(12, 1).Dusk == 0 && Math.Abs(Polar(12, 1).Along - 0.5) < 0.001);
     }
 
     private static void CardStays()

@@ -11,16 +11,17 @@ namespace TaskbarKit;
 internal static class SkyScene
 {
     /// <param name="Cover">How much of the sky is cloud, 0 to 1.</param>
-    /// <param name="Rise">Today's sunrise; a plain guess when the reading has none.</param>
+    /// <param name="Rise">
+    /// Today's sunrise; a plain guess when the reading has none. Near the poles
+    /// Open-Meteo gives midnight for both when the sun stays down, and midnight
+    /// to midnight when it stays up.
+    /// </param>
     internal readonly record struct Sky(WeatherKind Kind, double Cover, DateTime Now, DateTime Rise, DateTime Set)
     {
         public static Sky Of(WeatherSnapshot weather, DateTime now)
         {
             var rise = weather.Sunrise ?? now.Date.AddHours(6.5);
             var set = weather.Sunset ?? now.Date.AddHours(18.5);
-            if (set <= rise)
-                set = rise.AddHours(12);
-
             double cover = weather.Code switch
             {
                 0 => 0,
@@ -31,13 +32,22 @@ internal static class SkyScene
             return new Sky(weather.Kind, cover, now, rise, set);
         }
 
-        public bool IsDay => Now >= Rise && Now < Set;
+        /// <summary>The sun doesn't set today.</summary>
+        public bool AlwaysUp => Set - Rise >= TimeSpan.FromHours(24);
+
+        /// <summary>The sun doesn't rise today.</summary>
+        public bool NeverUp => Set <= Rise;
+
+        public bool IsDay => AlwaysUp || (Now >= Rise && Now < Set);
 
         /// <summary>How far the sun, or at night the moon, is on its way across, 0 to 1.</summary>
         public double Along
         {
             get
             {
+                if (AlwaysUp || NeverUp)
+                    return Now.TimeOfDay / TimeSpan.FromDays(1);
+
                 if (IsDay)
                     return (Now - Rise) / (Set - Rise);
 
@@ -52,6 +62,9 @@ internal static class SkyScene
         {
             get
             {
+                if (AlwaysUp || NeverUp)
+                    return 0;
+
                 double minutes = Math.Min(Math.Abs((Now - Rise).TotalMinutes), Math.Abs((Now - Set).TotalMinutes));
                 return Math.Clamp(1 - minutes / 75, 0, 1);
             }

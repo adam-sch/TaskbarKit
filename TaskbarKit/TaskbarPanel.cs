@@ -1014,6 +1014,12 @@ internal sealed class TaskbarPanel : IDisposable
             return;
         }
 
+        // Under its taskbar with something else over both, such as a game that
+        // has just gone full screen: lifting it would put it over the game.
+        var middle = new Native.POINT { X = (slot.Bounds.Left + slot.Bounds.Right) / 2, Y = (slot.Bounds.Top + slot.Bounds.Bottom) / 2 };
+        if (!IsTaskbarShowingAt(slot.Taskbar, middle))
+            return;
+
         // Moving it back to the top is enough.
         Native.SetWindowPos(window.Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
