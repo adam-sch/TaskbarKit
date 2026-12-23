@@ -117,6 +117,32 @@ internal static class Launcher
         StartEach([item], failed);
 
     /// <summary>
+    /// Goes to the item's window where it has one, and starts it where it
+    /// hasn't, as a click on a taskbar button does. Like
+    /// <see cref="StartLater"/> it holds nothing up.
+    /// </summary>
+    public static void OpenLater(LauncherItemConfig item, Action<string>? failed = null) =>
+        StartEach([item], failed, switchTo: true);
+
+    // Its frontmost window, brought up if it was minimised. False when it has
+    // none, or when what was asked for may not be what is open: with
+    // arguments, the same program can be something else.
+    private static bool SwitchTo(LauncherItemConfig item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.Args) || Identify(item) is not { } identity)
+            return false;
+
+        var windows = RunningApps.Snapshot().WindowsOf(identity);
+        if (windows.Count == 0)
+            return false;
+
+        nint window = windows[0];
+        if (Native.IsIconic(window))
+            Native.ShowWindowAsync(window, Native.SW_RESTORE);
+        return Native.SetForegroundWindow(window);
+    }
+
+    /// <summary>
     /// Starts every item of a group that isn't running already, one after the
     /// other with a short gap, on a thread of its own. Returns how many are
     /// being started. <paramref name="failed"/> is called on the caller's
@@ -136,7 +162,7 @@ internal static class Launcher
         return wanted.Count;
     }
 
-    private static void StartEach(List<LauncherItemConfig> wanted, Action<string>? failed)
+    private static void StartEach(List<LauncherItemConfig> wanted, Action<string>? failed, bool switchTo = false)
     {
         if (wanted.Count == 0)
             return;
@@ -148,6 +174,9 @@ internal static class Launcher
             {
                 if (i > 0)
                     Thread.Sleep(GroupGapMs);
+
+                if (switchTo && SwitchTo(wanted[i]))
+                    continue;
 
                 if (Start(wanted[i]) is { } problem && failed != null)
                 {

@@ -242,6 +242,14 @@ internal static unsafe class Native
     public static extern bool ShowWindow(nint hWnd, int nCmdShow);
 
     [DllImport("user32.dll")]
+    public static extern bool ShowWindowAsync(nint hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(nint hWnd);
+
+    public const int SW_RESTORE = 9;
+
+    [DllImport("user32.dll")]
     public static extern nint GetDC(nint hWnd);
 
     [DllImport("user32.dll")]

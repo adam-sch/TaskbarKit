@@ -6,7 +6,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 - **Mute the microphone** with one key, with a red indicator on the taskbar while it's muted.
 - **Scroll over the taskbar** to change the volume, or over an app's button to change just that app; **middle-click** empty taskbar space to mute, or an app's button to close it.
 - **Clock and weather** drawn on the taskbar, left of the tray: time, day and date, conditions, temperature, what's on its way ("Rain in 25 min"), and the day's high and low. Optionally also what's playing, the output device and volume, and processor and memory use. Levels are capsules that fill, and colour follows what a part shows: load, the weather, a muted microphone.
-- **A launcher.** A button on the panel opens your groups of apps, files, folders and links. Click one to start it, or **Start all** to start whatever in a group isn't running yet: every small app a sim-racing session needs, say. **Close all** asks them to close again. A group can have a hotkey. Add things from the Start menu, from what's on the taskbar, or by browsing, and right-click anything on the launcher to rename, move or remove it. Where the Claude app is installed, the launcher also opens a new chat, your chats and projects, and the Code sessions you last worked in.
+- **A launcher.** A button on the panel opens your groups of apps, files, folders and links. Click one to start it, or to go to its window if it is already open, or **Start all** to start whatever in a group isn't running yet: every small app a sim-racing session needs, say. **Close all** asks them to close again. A group can have a hotkey. Add things from the Start menu, from what's on the taskbar, or by browsing, and right-click anything on the launcher to rename, move or remove it. Where the Claude app is installed, the launcher also opens a new chat, your chats and projects, and the Code sessions you last worked in.
 - **A card under each part of the panel.** Rest the cursor on a part and a card opens under it:
   - **Weather:** the sky as it is now, with the sun or the moon where it really is, a note when rain is about to start or stop, the next 12 hours as a curve, wind, daylight and humidity, and the week ahead.
   - **Clock:** the time with seconds, the date in full, and a month calendar with week numbers that the wheel or the arrows turn.
@@ -38,7 +38,7 @@ On its first start the settings window opens. Tick the devices to swap between, 
 
 ## Updates
 
-Each running copy checks GitHub for a new release a minute after it starts and every 6 hours after that. When it finds one, it downloads it, checks it against the release's SHA-256, and restarts into it. Your settings are kept. **Check for updates** in the tray menu checks right away. Set `"autoUpdate": false` to turn automatic updates off.
+Each running copy checks GitHub for a new release a minute after it starts and every 6 hours after that. When it finds one, it downloads it, checks it against the release's SHA-256, and restarts into it. While a full-screen app such as a game is in front it waits. Your settings are kept. **Check for updates** in the tray menu checks right away. Set `"autoUpdate": false` to turn automatic updates off.
 
 ## Controls
 
@@ -154,7 +154,7 @@ A group is a name, an optional hotkey that starts all of it, and a list of items
 }
 ```
 
-**Start all** leaves out the apps that are already running, and starts the rest a third of a second apart. An app counts as running when its program is, in your own Windows account, with or without a window. A link, a folder or a document is opened every time. **Close all** asks each of the group's windows to close, the way its own close button would, so an app with unsaved work can still ask; an app that only sits in the tray is left alone.
+**Start all** leaves out the apps that are already running, and starts the rest a third of a second apart. An app counts as running when its program is, in your own Windows account, with or without a window. A link, a folder or a document is opened every time. A click on an item whose app has a window open goes to that window; **Start another** in its right-click menu starts a second one. An item with arguments is always started. **Close all** asks each of the group's windows to close, the way its own close button would, so an app with unsaved work can still ask; an app that only sits in the tray is left alone.
 
 A `claude.ai` address added as a link is turned into one the Claude app answers to, so a chat or a project opens in the app. The Code sessions on the launcher are read from the records the Claude app keeps on this PC; that list has no published format, so it may come up empty after a Claude update, and the fixed shortcuts stay.
 

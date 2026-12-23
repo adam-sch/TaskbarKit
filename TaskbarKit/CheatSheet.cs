@@ -516,3 +516,75 @@ internal static class CheatSheetRenderer
         return lines;
     }
 }
+
+/// <summary>
+/// The cheat sheet as a window of its own, opened from the tray menu, in the
+/// middle of the screen the cursor is on. A click, any key or going to
+/// another window closes it, as with a menu.
+/// </summary>
+internal sealed class ControlsForm : Form
+{
+    private readonly Bitmap _sheet;
+
+    public ControlsForm(SheetContent content, Point at)
+    {
+        _sheet = CheatSheetRenderer.Render(content, CardPopup.ScaleAt(at));
+
+        Text = "TaskbarKit controls";
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = Theme.Ground;
+        DoubleBuffered = true;
+        KeyPreview = true;
+        TopMost = true;
+
+        var area = Screen.FromPoint(at).WorkingArea;
+        Bounds = new Rectangle(area.X + (area.Width - _sheet.Width) / 2, area.Y + Math.Max(0, (area.Height - _sheet.Height) / 2), _sheet.Width, _sheet.Height);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int round = Native.DWMWCP_ROUND;
+        Native.DwmSetWindowAttribute(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+        int edge = Theme.Edge.R | (Theme.Edge.G << 8) | (Theme.Edge.B << 16);
+        Native.DwmSetWindowAttribute(Handle, Native.DWMWA_BORDER_COLOR, ref edge, sizeof(int));
+    }
+
+    // The sheet is drawn for the screen it opens on and stays that size.
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg != Native.WM_DPICHANGED)
+            base.WndProc(ref m);
+    }
+
+    protected override void OnPaint(PaintEventArgs e) => e.Graphics.DrawImageUnscaled(_sheet, 0, 0);
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        Close();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        Close();
+    }
+
+    protected override void OnDeactivate(EventArgs e)
+    {
+        base.OnDeactivate(e);
+        if (IsHandleCreated && !Disposing)
+            BeginInvoke(Close);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _sheet.Dispose();
+        base.Dispose(disposing);
+    }
+}

@@ -215,6 +215,21 @@ internal static class SelfTest
 
     private static void Wording()
     {
+        var own = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var evening = new DateTime(2026, 3, 14, 21, 5, 0);
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            var german = PanelContent.Create(evening, null);
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+            var english = PanelContent.Create(evening, null);
+            Check("the panel's clock follows the PC's", german is { Time: "21:05", Meridiem: "" } && english is { Time: "9:05", Meridiem: "PM" }, $"{german.Time} {german.Meridiem}, {english.Time} {english.Meridiem}");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = own;
+        }
+
         var american = System.Globalization.CultureInfo.GetCultureInfo("en-US");
         var british = System.Globalization.CultureInfo.GetCultureInfo("en-GB");
         var now = new DateTime(2026, 3, 14, 21, 0, 0);

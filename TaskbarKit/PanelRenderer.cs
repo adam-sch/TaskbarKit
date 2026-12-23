@@ -96,9 +96,10 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
     public static PanelContent Create(DateTime now, WeatherSnapshot? weather, PanelStatus? status = null, PanelPart hover = PanelPart.None, bool clock = true)
     {
         var culture = CultureInfo.CurrentCulture;
+        bool twelveHour = Theme.TwelveHour(culture);
         return new PanelContent(
-            now.ToString("h:mm", culture),
-            now.ToString("tt", culture),
+            now.ToString(twelveHour ? "h:mm" : "H:mm", culture),
+            twelveHour ? now.ToString("tt", culture) : "",
             now.ToString("ddd", culture),
             now.ToString("MMM d", culture),
             View(weather, now),

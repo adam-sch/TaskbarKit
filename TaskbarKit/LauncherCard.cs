@@ -599,9 +599,12 @@ internal sealed class LauncherCard(LauncherHost host) : Card
 
     // ---- What a click does -------------------------------------------------
 
-    private void Open(LauncherItemConfig item)
+    private void Open(LauncherItemConfig item, bool another = false)
     {
-        Launcher.StartLater(item, _host.Problem);
+        if (another)
+            Launcher.StartLater(item, _host.Problem);
+        else
+            Launcher.OpenLater(item, _host.Problem);
         Dismiss?.Invoke();
     }
 
@@ -701,6 +704,13 @@ internal sealed class LauncherCard(LauncherHost host) : Card
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add(Item("Open", () => Open(item)));
+
+        // Open goes to the window of an app that has one.
+        bool running;
+        lock (_gate)
+            running = _running.Contains(item.Target);
+        if (running)
+            menu.Items.Add(Item("Start another", () => Open(item, another: true)));
 
         string target = Launcher.Resolve(item.Target);
         // A file on another PC is not asked after here: one that is off would hold the menu up for seconds.

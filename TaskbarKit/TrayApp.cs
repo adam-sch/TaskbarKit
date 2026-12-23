@@ -215,6 +215,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly WeatherService _weather;
     private readonly OsdForm _osd;
     private readonly CardPopup _cheatSheet;
+    private ControlsForm? _controls;
     private readonly CardPopup _cards;
     private readonly FileSystemWatcher _watcher;
     private readonly SelfUpdate _selfUpdate;
@@ -725,7 +726,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void StartItem(LauncherItemConfig item)
     {
-        Launcher.StartLater(item, problem => _osd.ShowMessage(Glyphs.Warning, problem));
+        Launcher.OpenLater(item, problem => _osd.ShowMessage(Glyphs.Warning, problem));
     }
 
     private void SwitchOutput(AudioDevice device)
@@ -761,6 +762,28 @@ internal sealed class TrayApp : ApplicationContext
         catch (Exception ex)
         {
             Log.Error("Showing the cheat sheet", ex);
+        }
+    }
+
+    // The same sheet from the tray menu, for whoever hasn't found Alt yet. It
+    // stays until it is clicked, a key is pressed or something else is.
+    private void ShowControls()
+    {
+        try
+        {
+            _controls?.Close();
+            _controls = new ControlsForm(CheatSheet.Build(_config), Cursor.Position);
+            _controls.FormClosed += (closed, _) =>
+            {
+                if (ReferenceEquals(_controls, closed))
+                    _controls = null;
+            };
+            _controls.Show();
+            _controls.Activate();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Showing the controls", ex);
         }
     }
 
@@ -1148,6 +1171,10 @@ internal sealed class TrayApp : ApplicationContext
         var settings = new ToolStripMenuItem("Settings…");
         settings.Click += (_, _) => OpenSettings();
         _menu.Items.Add(settings);
+
+        var controls = new ToolStripMenuItem("Controls…");
+        controls.Click += (_, _) => ShowControls();
+        _menu.Items.Add(controls);
 
         var update = new ToolStripMenuItem("Check for updates") { ShortcutKeyDisplayString = Updater.CurrentVersionText };
         update.Click += (_, _) => _updater.Check(manual: true);
@@ -1656,6 +1683,7 @@ internal sealed class TrayApp : ApplicationContext
             _audio.Dispose();
             _osd.Dispose();
             _cheatSheet.Dispose();
+            _controls?.Dispose();
             _window.DestroyHandle();
         }
 

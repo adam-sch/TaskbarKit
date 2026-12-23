@@ -322,7 +322,7 @@ internal sealed class CardPopup : Form
 
     private static Point Centre(Rectangle box) => new(box.Left + box.Width / 2, box.Top + box.Height / 2);
 
-    private static float ScaleAt(Point point)
+    internal static float ScaleAt(Point point)
     {
         var at = new Native.POINT { X = point.X, Y = point.Y };
         nint monitor = Native.MonitorFromPoint(at, Native.MONITOR_DEFAULTTONEAREST);

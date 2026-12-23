@@ -39,6 +39,9 @@ internal sealed class Updater : IDisposable
     private const int FirstCheckMs = 60 * 1000;
     private const int CheckIntervalMs = 6 * 60 * 60 * 1000;
 
+    // With a game in front, a check that is due waits and looks again after this.
+    private const int GameWaitMs = 10 * 60 * 1000;
+
     // Declared before Http, which uses it: static fields start in this order.
     public static Version CurrentVersion { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version);
 
@@ -55,8 +58,10 @@ internal sealed class Updater : IDisposable
         _timer = new System.Windows.Forms.Timer { Interval = FirstCheckMs };
         _timer.Tick += (_, _) =>
         {
-            _timer.Interval = CheckIntervalMs;
-            Check(manual: false);
+            bool game = MouseHook.IsFullScreenAppInFront();
+            _timer.Interval = game ? GameWaitMs : CheckIntervalMs;
+            if (!game)
+                Check(manual: false);
         };
     }
 

@@ -107,6 +107,11 @@ internal sealed class SelfUpdate : IDisposable
             return;
         }
 
+        // Restarting takes a moment of processor and disk, which a game would
+        // feel. The new file can wait until the game has left the front.
+        if (MouseHook.IsFullScreenAppInFront())
+            return;
+
         _timer.Stop();
         try
         {
