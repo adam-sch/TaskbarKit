@@ -1432,16 +1432,20 @@ internal sealed class TrayApp : ApplicationContext
             // With two devices to swap between, the device's icon is a button that swaps.
             bool canSwap = Switcher.Configured(_config).Count >= 2;
             _status = new PanelStatus(_micMuted == true, glyph, volume, meters, media, canSwap, _config.Launcher.Enabled);
-            _panel.Status = _status with
+
+            // The System card takes the network speeds from _status; the
+            // panels are not told of speeds they don't show.
+            var shown = _status with { Meters = meters?.AsShown };
+            _panel.Status = shown with
             {
-                Launcher = _status.Launcher && panel.ShowLauncher,
+                Launcher = shown.Launcher && panel.ShowLauncher,
                 AudioGlyph = panel.ShowVolume ? glyph : null,
                 Volume = panel.ShowVolume ? volume : null,
-                Meters = panel.ShowMeters ? meters : null,
+                Meters = panel.ShowMeters ? shown.Meters : null,
                 Media = panel.ShowMedia ? media : null,
             };
-            _panel.SideStatus = _status;
-            _bars.Status = _status;
+            _panel.SideStatus = shown;
+            _bars.Status = shown;
         }
         catch (Exception ex)
         {

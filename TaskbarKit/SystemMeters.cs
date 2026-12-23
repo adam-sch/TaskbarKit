@@ -13,6 +13,13 @@ internal sealed record MeterView(int Cpu, int Memory, string Down, string Up, bo
 {
     /// <summary>Both speeds on one line.</summary>
     public string Network => $"↓ {Down}  ↑ {Up}";
+
+    /// <summary>
+    /// The reading as a panel shows it. Speeds a panel leaves out are blank,
+    /// so that a change in them doesn't make two readings that look the same
+    /// compare as different, and the panel be drawn again for nothing.
+    /// </summary>
+    public MeterView AsShown => ShowNetwork || (Down.Length == 0 && Up.Length == 0) ? this : this with { Down = "", Up = "" };
 }
 
 /// <summary>

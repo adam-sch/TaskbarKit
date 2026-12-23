@@ -178,6 +178,37 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
 }
 
 /// <summary>
+/// The last couple of things of one kind that were made, for what is dear to
+/// make and wanted again at the next drawing. Two, because the panel's thread
+/// draws for monitors of two sizes in turn. What falls out is disposed, so
+/// what <see cref="Get"/> returns is only borrowed. For one thread: GDI+
+/// objects can't be used from two at once.
+/// </summary>
+internal sealed class LastMade<TKey, T>(Func<TKey, T> make) where TKey : notnull, IEquatable<TKey> where T : class, IDisposable
+{
+    private (TKey Key, T Value)? _latest;
+    private (TKey Key, T Value)? _before;
+
+    public T Get(TKey key)
+    {
+        if (_latest is { } latest && latest.Key.Equals(key))
+            return latest.Value;
+
+        if (_before is { } before && before.Key.Equals(key))
+        {
+            (_latest, _before) = (_before, _latest);
+            return before.Value;
+        }
+
+        var made = make(key);
+        _before?.Value.Dispose();
+        _before = _latest;
+        _latest = (key, made);
+        return made;
+    }
+}
+
+/// <summary>
 /// Draws the panel as a row of parts on the bare taskbar, one line of heavy
 /// type with room above and below it. A part that has a level is a capsule
 /// that fills from the left, brightest at the level itself, so the whole part
@@ -209,6 +240,47 @@ internal static class PanelRenderer
     private const float BigType = 16.5f;
     private const float FigureType = 13f;
     private const float WordType = 12.5f;
+
+    /// <summary>The fonts at one size, and what measures text in them.</summary>
+    private sealed class Lettering(float scale) : IDisposable
+    {
+        private readonly Bitmap _scratch = new(1, 1, PixelFormat.Format32bppArgb);
+        private Graphics? _measure;
+
+        public readonly Font Big = NewFont(BigType * scale, strong: true);
+        public readonly Font Figures = NewFont(FigureType * scale, strong: true);
+        public readonly Font StrongWords = NewFont(WordType * scale, strong: true);
+        public readonly Font Words = NewFont(WordType * scale, strong: false);
+        public readonly StringFormat Format = (StringFormat)StringFormat.GenericTypographic.Clone();
+
+        public float Measure(string text, Font font)
+        {
+            if (_measure == null)
+            {
+                _measure = Graphics.FromImage(_scratch);
+                Prepare(_measure);
+            }
+
+            return _measure.MeasureString(text, font, PointF.Empty, Format).Width;
+        }
+
+        public void Dispose()
+        {
+            _measure?.Dispose();
+            _scratch.Dispose();
+            Big.Dispose();
+            Figures.Dispose();
+            StrongWords.Dispose();
+            Words.Dispose();
+            Format.Dispose();
+        }
+    }
+
+    // A panel with the meter on it is drawn once a second, nearly always at
+    // the size and with the weather of the last time. Each thread that draws
+    // keeps its own: the panels have one, the bars another.
+    [ThreadStatic] private static LastMade<float, Lettering>? _lettering;
+    [ThreadStatic] private static LastMade<(WeatherKind Kind, bool IsDay, int Size, Color Ink), Bitmap>? _icons;
 
     private readonly record struct Item(float Width, Action<Graphics, float>? Draw);
 
@@ -251,21 +323,16 @@ internal static class PanelRenderer
         // The theme's colours are for a dark ground; a light taskbar gets them darkened.
         Color Shade(Color colour) => lightTaskbar ? Theme.Blend(colour, Color.Black, 0.45) : colour;
 
-        using var big = NewFont(BigType * scale, strong: true);
-        using var figures = NewFont(FigureType * scale, strong: true);
-        using var strongWords = NewFont(WordType * scale, strong: true);
-        using var words = NewFont(WordType * scale, strong: false);
-        using var format = (StringFormat)StringFormat.GenericTypographic.Clone();
-        using var scratch = new Bitmap(1, 1, PixelFormat.Format32bppArgb);
-        using var measure = Graphics.FromImage(scratch);
-        Prepare(measure);
+        var letters = (_lettering ??= new(size => new Lettering(size))).Get(scale);
+        Font big = letters.Big, figures = letters.Figures, strongWords = letters.StrongWords, words = letters.Words;
+        var format = letters.Format;
 
         // The panel is a row of tiles, and a tile a row of items, each of which
         // knows its width now and draws itself later, once the total is known.
         var tiles = new List<Tile>();
         Tile tile = null!;
 
-        float Measure(string text, Font font) => measure.MeasureString(text, font, PointF.Empty, format).Width;
+        float Measure(string text, Font font) => letters.Measure(text, font);
 
         // Everything in a part stands on one line. Next to large type, small
         // type stands on the large type's line and not halfway up it.
@@ -301,7 +368,7 @@ internal static class PanelRenderer
                 if (!lightTaskbar)
                     Theme.Glow(g, new PointF(left + size / 2f, centre), Math.Min(centre, size * 0.85f), Color.FromArgb(52, colour));
 
-                using var icon = WeatherIcons.Render(weather.Kind, weather.IsDay, size, colour);
+                var icon = (_icons ??= new(key => WeatherIcons.Render(key.Kind, key.IsDay, key.Size, key.Ink))).Get((weather.Kind, weather.IsDay, size, colour));
                 var state = g.Save();
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;
                 g.DrawImage(icon, new Rectangle(left, top, size, size));

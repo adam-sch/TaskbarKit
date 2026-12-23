@@ -26,6 +26,7 @@ internal static class SelfTest
         Card();
         CardStays();
         Skies();
+        PanelDrawing();
 
         Console.WriteLine(_failed == 0 ? $"all {_passed} checks passed" : $"{_failed} of {_passed + _failed} checks FAILED");
         return _failed == 0 ? 0 : 1;
@@ -94,6 +95,38 @@ internal static class SelfTest
         Check("over a game, a slider being dragged keeps its card", MouseHook.StaysOpen(false, true, covered: true, buttonDown: true, onOwnWindow: false));
         Check("over a game, a menu keeps its card only while the cursor is on it", MouseHook.StaysOpen(false, true, true, false, onOwnWindow: true)
             && !MouseHook.StaysOpen(false, true, true, false, onOwnWindow: false));
+    }
+
+    // ---- When a panel is drawn again ----------------------------------------
+
+    private static void PanelDrawing()
+    {
+        var quiet = new MeterView(7, 41, "0K", "0K", ShowNetwork: false);
+        var busy = quiet with { Down = "1.2M", Up = "64K" };
+        Check("speeds that aren't shown make no difference to a panel", quiet.AsShown.Equals(busy.AsShown));
+        Check("speeds that are shown do", !(quiet with { ShowNetwork = true }).AsShown.Equals((busy with { ShowNetwork = true }).AsShown));
+        Check("a change in processor load still counts", !quiet.AsShown.Equals((busy with { Cpu = 8 }).AsShown));
+        Check("and the reading keeps its speeds for the System card", busy.Network.Contains("1.2M"));
+
+        var gone = new List<int>();
+        int made = 0;
+        var kept = new LastMade<int, Made>(key =>
+        {
+            made++;
+            return new Made(key, gone);
+        });
+        var one = kept.Get(1);
+        kept.Get(2);
+        Check("two things in turn are each made once", ReferenceEquals(kept.Get(1), one) && kept.Get(2).Key == 2 && made == 2 && gone.Count == 0);
+        kept.Get(3);
+        Check("the one used longest ago makes way, and is disposed", gone is [1] && kept.Get(2).Key == 2 && made == 3);
+    }
+
+    private sealed class Made(int key, List<int> gone) : IDisposable
+    {
+        public int Key => key;
+
+        public void Dispose() => gone.Add(key);
     }
 
     private static Native.RECT Box(int left, int right) => new() { Left = left, Top = 0, Right = right, Bottom = 40 };
