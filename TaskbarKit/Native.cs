@@ -167,6 +167,20 @@ internal static unsafe class Native
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT lpPoint);
 
+    public const int CURSOR_SHOWING = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CURSORINFO
+    {
+        public int cbSize;
+        public int flags;
+        public nint hCursor;
+        public POINT ptScreenPos;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool GetCursorInfo(ref CURSORINFO info);
+
     [DllImport("user32.dll")]
     public static extern nint WindowFromPoint(POINT point);
 

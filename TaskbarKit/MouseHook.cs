@@ -408,12 +408,8 @@ internal sealed unsafe class MouseHook : IDisposable
 
         bool anyPanel = false;
         var spots = _cardsEnabled ? PanelAt(pt, cursorKnown, out anyPanel) : null;
-        bool cardPanelGone = !_cardPart.IsNone && !IsPanelUp(_cardPart.Surface);
-        if (!_cardsEnabled || (!anyPanel && (_fullScreenInFront || _cardPart.IsNone)) || (cardPanelGone && _fullScreenInFront))
+        if (!_cardsEnabled || (!anyPanel && _cardPart.IsNone))
         {
-            // Cards are turned off, or the card's panel is hidden under a
-            // full-screen app. A card must not be left hanging over what
-            // covered it, whatever other panels are still showing.
             if (!_cardPart.IsNone)
                 CloseCard();
             _hoverPart = PanelSpot.None;
@@ -421,10 +417,13 @@ internal sealed unsafe class MouseHook : IDisposable
             return false;
         }
 
-        // The panel can also go while a card is open and nothing is full
-        // screen: a taskbar that hides itself slides away once the cursor has
-        // moved down onto the card. The card then stays for as long as the
-        // cursor is on it, and closes the usual way.
+        // The panel can go while its card is open: a taskbar that hides itself
+        // slides away once the cursor has moved down onto the card, and one
+        // brought up over a full-screen game goes back under it. The card then
+        // stays for as long as the cursor is on it, and closes the usual way.
+        // Over a full-screen app being on it is judged more strictly, so that
+        // a card is never left hanging there (StaysOpen).
+        bool covered = _fullScreenInFront && !_cardPart.IsNone && !IsPanelUp(_cardPart.Surface);
         var over = PanelSpot.None;
         bool onCard = false;
         bool nearCard = false;
@@ -458,7 +457,8 @@ internal sealed unsafe class MouseHook : IDisposable
             if (hasCard && now - _hoverSince >= CardOpenDelayMs && !IsMouseButtonDown())
                 OpenCard(over);
         }
-        else if (over == _cardPart || onOwnButton || nearCard || CardDragging?.Invoke() == true)
+        else if (over == _cardPart || onOwnButton
+            || StaysOpen(nearCard, CardDragging?.Invoke() == true, covered, covered && IsMouseButtonDown(), covered && IsOwnWindowAt(pt)))
         {
             // A slider being dragged keeps its card, wherever the drag wanders.
             _cardLeftAt = 0;
@@ -480,6 +480,29 @@ internal sealed unsafe class MouseHook : IDisposable
         // The part stays lit while the cursor is on its card.
         Light(!over.IsNone ? over : _cardPart);
         return onCard;
+    }
+
+    /// <summary>
+    /// Whether an open card stays with the cursor off its part of the panel.
+    /// Usually the cursor being on the card or just beside it is enough, or
+    /// the card being held: by a slider being dragged, or by a menu or window
+    /// it opened. With the panel gone under a full-screen app
+    /// (<paramref name="covered"/>), the cursor also has to be showing, on a
+    /// window of this app: a game that hides the cursor or covers the card
+    /// has taken the screen back. A drag keeps its card while the button is down.
+    /// </summary>
+    internal static bool StaysOpen(bool nearCard, bool held, bool covered, bool buttonDown, bool onOwnWindow) =>
+        covered ? (nearCard && onOwnWindow) || (held && (buttonDown || onOwnWindow)) : nearCard || held;
+
+    /// <summary>True when the cursor is showing and what is under it is a window of this app.</summary>
+    private static bool IsOwnWindowAt(Native.POINT pt)
+    {
+        var cursor = new Native.CURSORINFO { cbSize = sizeof(Native.CURSORINFO) };
+        if (Native.GetCursorInfo(ref cursor) && (cursor.flags & Native.CURSOR_SHOWING) == 0)
+            return false;
+
+        nint window = Native.WindowFromPoint(pt);
+        return window != 0 && Native.GetWindowThreadProcessId(window, out uint process) != 0 && process == (uint)Environment.ProcessId;
     }
 
     /// <summary>
@@ -886,8 +909,10 @@ internal sealed unsafe class MouseHook : IDisposable
                         {
                             break;
                         }
-                        else if (spot != _cardPart)
+                        else if (spot != _cardPart || CardBounds?.Invoke() is { IsEmpty: true })
                         {
+                            // Also when the card meant to be open isn't
+                            // there: the cheat sheet took its place.
                             OpenCard(spot);
                         }
 
@@ -908,6 +933,9 @@ internal sealed unsafe class MouseHook : IDisposable
 
                 case Native.WM_MBUTTONDOWN:
                 {
+                    // As with the left button: the last press is over.
+                    _middleDownSwallowed = false;
+
                     // A plain middle click on what's playing plays or pauses it.
                     if (Keyboard.HeldModifiers() == 0 && !IsAnywhereKeyActive() && IsOverMedia(data->pt))
                     {

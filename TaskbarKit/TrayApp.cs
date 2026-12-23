@@ -420,17 +420,20 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        string launcherAtOpen = ConfigStore.Text(_config.Launcher);
+        // As this window opened with them, to tell later what it changed.
+        var opened = ConfigStore.Clone(_config);
         var host = new SettingsHost
         {
             ActiveOutputs = () => _audio.GetActiveOutputs(),
-            Save = config =>
+            Save = edited =>
             {
-                // The launcher can be changed on its own card while this
-                // window is open. Where the window left it alone, what the
-                // card did stands.
-                if (ConfigStore.Text(config.Launcher) == launcherAtOpen)
-                    config.Launcher = _config.Launcher;
+                // Settings can change elsewhere while this window is open:
+                // from the tray menu, on the launcher's card, in the file, or
+                // on the other account. Where the window left something
+                // alone, what was done elsewhere stands.
+                var config = ConfigStore.Merge(opened, edited, _config);
+                if (_configUnreadable)
+                    ConfigStore.SetAside();
 
                 Volatile.Write(ref _ignoreConfigEventsUntil, Environment.TickCount64 + 1500);
                 ConfigStore.Save(config);
@@ -784,28 +787,41 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
+    private static readonly int OwnSession = OwnSessionId();
+
+    private static int OwnSessionId()
+    {
+        using var own = Process.GetCurrentProcess();
+        return own.SessionId;
+    }
+
     private void ToggleClassicMixer()
     {
         // Already open: the same trigger closes it again.
-        var running = Process.GetProcessesByName("SndVol");
-        if (running.Length > 0)
+        // One open on the other Windows account is not this one's to close,
+        // and doesn't count as open here.
+        bool open = false;
+        foreach (var process in Process.GetProcessesByName("SndVol"))
         {
-            foreach (var process in running)
+            using (process)
             {
                 try
                 {
+                    if (process.SessionId != OwnSession)
+                        continue;
+
+                    open = true;
                     process.CloseMainWindow();
                 }
                 catch (Exception ex)
                 {
                     Log.Error("Closing the mixer", ex);
                 }
-
-                process.Dispose();
             }
-
-            return;
         }
+
+        if (open)
+            return;
 
         try
         {
@@ -1493,7 +1509,10 @@ internal sealed class TrayApp : ApplicationContext
     {
         // Never overwrite a file the user is in the middle of fixing.
         if (_configUnreadable)
+        {
+            _osd.ShowMessage(Glyphs.Warning, "Not saved: config.json has an error");
             return;
+        }
 
         Volatile.Write(ref _ignoreConfigEventsUntil, Environment.TickCount64 + 1500);
         ConfigStore.Save(_config);
@@ -1510,6 +1529,7 @@ internal sealed class TrayApp : ApplicationContext
         var loaded = ConfigStore.TryLoad(out string? error);
         if (loaded == null)
         {
+            _configUnreadable = true;
             Log.Write($"Config error: {error}");
             _osd.ShowMessage(Glyphs.Warning, "config.json has an error, keeping the previous settings");
             return;
@@ -1521,8 +1541,16 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>Makes new settings take effect, whether from the file or the settings window.</summary>
     private void ApplyConfig(AppConfig config, string done)
     {
+        // A launcher that is the same stays the same object: its card, and a
+        // menu or window opened from it, hold on to the groups in it. One
+        // that is different is drawn again if its card is open.
+        bool sameLauncher = ConfigStore.Text(config.Launcher) == ConfigStore.Text(_config.Launcher);
+        if (sameLauncher)
+            config.Launcher = _config.Launcher;
         _config = config;
         _configUnreadable = false;
+        if (!sameLauncher && _cards.Current is LauncherCard open)
+            open.Redraw?.Invoke();
         ApplyKeepAwake();
         _updater.Enabled = _config.AutoUpdate;
         ApplyHookSettings();

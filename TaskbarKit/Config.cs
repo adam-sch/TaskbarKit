@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace TaskbarKit;
@@ -235,12 +236,55 @@ internal static class ConfigStore
     /// <summary>True once a load found no settings file and wrote one with the defaults: a first run.</summary>
     public static bool CreatedFresh { get; private set; }
 
-    /// <summary>A separate copy, for the settings window to change until Save.</summary>
     /// <summary>A part of the settings as the file would hold it, to tell whether two are the same.</summary>
     public static string Text<T>(T part) => JsonSerializer.Serialize(part, Options);
 
+    /// <summary>A separate copy, for the settings window to change until Save.</summary>
     public static AppConfig Clone(AppConfig config) =>
         JsonSerializer.Deserialize<AppConfig>(JsonSerializer.Serialize(config, Options), Options) ?? new AppConfig();
+
+    /// <summary>
+    /// The settings as they are now, with what the settings window changed put
+    /// on top. Settings are taken one by one; a list counts as one setting.
+    /// </summary>
+    public static AppConfig Merge(AppConfig opened, AppConfig edited, AppConfig current)
+    {
+        var merged = MergeObjects(Node(opened), Node(edited), Node(current));
+        return merged.Deserialize<AppConfig>(Options) ?? edited;
+
+        static JsonObject Node(AppConfig config) => JsonSerializer.SerializeToNode(config, Options)!.AsObject();
+    }
+
+    private static JsonObject MergeObjects(JsonObject opened, JsonObject edited, JsonObject current)
+    {
+        var merged = new JsonObject();
+        foreach (string name in edited.Select(p => p.Key).Union(current.Select(p => p.Key)))
+        {
+            // A setting that is empty is left out of the file, and so of these.
+            JsonNode? was = opened[name], now = edited[name], there = current[name];
+            JsonNode? take = JsonNode.DeepEquals(was, now) ? there
+                : was is JsonObject a && now is JsonObject b && there is JsonObject c ? MergeObjects(a, b, c)
+                : now;
+            if (take != null)
+                merged[name] = take.DeepClone();
+        }
+
+        return merged;
+    }
+
+    /// <summary>Keeps a copy of a file that couldn't be read, before it is written over.</summary>
+    public static void SetAside()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                File.Copy(FilePath, Path.Combine(AppContext.BaseDirectory, "config.bad.json"), overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Keeping a copy of config.json", ex);
+        }
+    }
 
     /// <summary>Loads the config. On a parse error returns null and sets <paramref name="error"/>.</summary>
     public static AppConfig? TryLoad(out string? error)

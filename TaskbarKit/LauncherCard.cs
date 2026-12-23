@@ -620,6 +620,21 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         Read();
     }
 
+    // A change to a group, or to something in it. The settings can have been
+    // replaced while the menu or window that asked for it was open; a change
+    // to what is no longer in them would be lost without a word.
+    private void Change(LauncherGroupConfig group, Action<LauncherConfig> change)
+    {
+        if (_host.Config().Groups.Any(there => ReferenceEquals(there, group)))
+        {
+            Change(change);
+            return;
+        }
+
+        _host.Problem("The launcher was changed elsewhere meanwhile; try that again");
+        Redraw?.Invoke();
+    }
+
     private void Change(Action<LauncherConfig> change)
     {
         _closing = null;
@@ -698,7 +713,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         {
             if (LauncherDialogs.EditItem(item) is { } edited)
             {
-                Change(_ =>
+                Change(group, _ =>
                 {
                     item.Name = edited.Name;
                     item.Target = edited.Target;
@@ -708,8 +723,8 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         }));
 
         int index = group.Items.IndexOf(item);
-        menu.Items.Add(Item("Move left", () => Change(_ => Move(group.Items, index, -1)), index > 0));
-        menu.Items.Add(Item("Move right", () => Change(_ => Move(group.Items, index, 1)), index >= 0 && index < group.Items.Count - 1));
+        menu.Items.Add(Item("Move left", () => Change(group, _ => Move(group.Items, index, -1)), index > 0));
+        menu.Items.Add(Item("Move right", () => Change(group, _ => Move(group.Items, index, 1)), index >= 0 && index < group.Items.Count - 1));
 
         var others = _host.Config().Groups.Where(other => !ReferenceEquals(other, group)).ToList();
         if (others.Count > 0)
@@ -717,7 +732,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             var move = new ToolStripMenuItem("Move to");
             foreach (var other in others)
             {
-                move.DropDownItems.Add(Item(other.Name.Length > 0 ? Launcher.MenuText(other.Name) : "Group", () => Change(_ =>
+                move.DropDownItems.Add(Item(other.Name.Length > 0 ? Launcher.MenuText(other.Name) : "Group", () => Change(group, _ =>
                 {
                     group.Items.Remove(item);
                     other.Items.Add(item);
@@ -728,7 +743,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         }
 
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("Remove", () => Change(_ => group.Items.Remove(item))));
+        menu.Items.Add(Item("Remove", () => Change(group, _ => group.Items.Remove(item))));
         _host.ShowMenu(menu, at);
     }
 
@@ -747,17 +762,17 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         menu.Items.Add(Item("Rename…", () =>
         {
             if (LauncherDialogs.Ask("Rename group", "Name", group.Name) is { Length: > 0 } name)
-                Change(_ => group.Name = name);
+                Change(group, _ => group.Name = name);
         }));
         menu.Items.Add(Item("Hotkey and more…", () =>
         {
             Dismiss?.Invoke();
             _host.OpenSettings();
         }));
-        menu.Items.Add(Item("Move up", () => Change(_ => Move(groups, index, -1)), index > 0));
-        menu.Items.Add(Item("Move down", () => Change(_ => Move(groups, index, 1)), index >= 0 && index < groups.Count - 1));
+        menu.Items.Add(Item("Move up", () => Change(group, _ => Move(groups, index, -1)), index > 0));
+        menu.Items.Add(Item("Move down", () => Change(group, _ => Move(groups, index, 1)), index >= 0 && index < groups.Count - 1));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item(group.Items.Count > 1 ? $"Delete the group and its {group.Items.Count} items" : group.Items.Count == 1 ? "Delete the group and its item" : "Delete the group", () => Change(_ => groups.Remove(group))));
+        menu.Items.Add(Item(group.Items.Count > 1 ? $"Delete the group and its {group.Items.Count} items" : group.Items.Count == 1 ? "Delete the group and its item" : "Delete the group", () => Change(group, _ => groups.Remove(group))));
         _host.ShowMenu(menu, at);
     }
 
@@ -842,7 +857,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         // The name is settled now, so that drawing the card never has to ask the shell for it.
         var item = new LauncherItemConfig { Name = name, Target = target, Args = string.IsNullOrWhiteSpace(args) ? null : args };
         item.Name = Launcher.NameOf(item);
-        Change(_ => group.Items.Add(item));
+        Change(group, _ => group.Items.Add(item));
     }
 
     private static void Move<T>(List<T> list, int index, int by)

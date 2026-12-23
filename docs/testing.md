@@ -45,6 +45,8 @@ Items marked "by test input" were passed on 2026-12-05, or on the date they give
 
 ## Cards
 
+- [ ] **A card over a full-screen game.** With a game full screen on the main monitor, bring the taskbar up over it (the Windows key), rest on the launcher and move down onto its card. → The card stays while the cursor is on it, also after the taskbar has gone back under the game, and an item can be clicked. It closes 0.3 s after the cursor leaves. Do the same from a side monitor. Then switch to the game with a card open. → No card is left over it.
+- [ ] **A slider let go elsewhere.** Hold a slider on the Sound card, press Alt+Tab, and let go away from the card. → The card closes as usual.
 - [x] **Open, swap and close.** Rest the cursor on each part of the panel. → After 0.4 s the part lights and its card opens under it. Slide to another part and the card swaps. Move away and it closes after 0.3 s. By test input, 60 rounds of all five cards in a row: memory and handles stayed level.
 - [x] **Media card.** With something playing, open the card under what's playing. Click play or pause, click the progress bar, then drag it. → It pauses and plays; the position jumps to the click, also while paused; a drag moves it once, when the drag comes to rest. By test input with a browser video.
 - [ ] **Media card, the rest.** With Spotify or another player that has covers and a queue: → The cover, title, artist and album are the track's. Previous and next change the track, and the card follows.
@@ -157,6 +159,9 @@ Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in
 
 ## Settings window
 
+- [ ] **Changes made while it is open.** Open it, tick Keep this PC awake in the tray menu, change something else in the window and Save. → Both changes stand.
+- [ ] **Hotkeys with a hotkey box focused.** Click in a hotkey box, then click into another app. → The global hotkeys work there; back in the window, the box records them again.
+- [ ] **A broken config.json.** Put a typo in the file and save it, then tick something in the tray menu. → A popup says it wasn't saved, and the file keeps what was typed.
 - [ ] **Open it.** Tray menu → **Settings…**. → The window opens. Choosing **Settings…** again brings the same window to the front.
 - [ ] **Record a hotkey.** Click a hotkey box and press a combination that's already in use, such as Pause. → The box shows "Pause" and the mic doesn't toggle. Add it, Save, and it works.
 - [ ] **Save applies at once.** Change a few settings and Save. → A popup says "Settings saved", and the changes work without restarting.
@@ -168,6 +173,8 @@ Built on 2026-12-10. Turn them on with **Bars on monitors without a taskbar** in
 
 ## General
 
+- [ ] **The mixer on both accounts.** Leave the classic mixer open on one account and use its hotkey on the other. → It opens there too.
+- [ ] **File Explorer in a launcher group.** With a folder window open it has a running mark, Start all doesn't open another, and Close all closes it.
 - [ ] **Keep awake.** Tick **Keep this PC awake** and leave the PC past its sleep and screen-off times. → It stays awake and the screen stays on. Untick it and they work again.
 - [ ] **Starts at sign-in on `Adam`.** Sign out of `Adam` and back in. → The tray icon and the panel appear within a minute. The start-up entry only reached the right place on 2026-12-04 (see **Problems found**), so this has never been seen working on `Adam`.
 

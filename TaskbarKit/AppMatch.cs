@@ -46,7 +46,7 @@ internal static class AppMatch
 
         // File Explorer's folder windows carry no app ID of their own.
         if (string.Equals(button.AppId, FileExplorerAppId, StringComparison.OrdinalIgnoreCase))
-            return candidates.Where(window => ClassOf(window) == "CabinetWClass").ToList();
+            return candidates.Where(IsFolderWindow).ToList();
 
         var found = candidates.Where(window => Belongs(window, button, exe)).ToList();
 
@@ -84,7 +84,10 @@ internal static class AppMatch
         return found;
     }
 
-    private const string FileExplorerAppId = "Microsoft.Windows.Explorer";
+    internal const string FileExplorerAppId = "Microsoft.Windows.Explorer";
+
+    /// <summary>True for one of File Explorer's folder windows.</summary>
+    internal static bool IsFolderWindow(nint window) => ClassOf(window) == "CabinetWClass";
 
     private static string ClassOf(nint window)
     {

@@ -182,6 +182,7 @@ internal sealed class CardPopup : Form
         _card = null;
         _screenBounds = Rectangle.Empty;
         _hot = -1;
+        Cursor = Cursors.Default;
         _wheelRemainder = 0;
         _sliding = Rectangle.Empty;
         _dragging = false;
@@ -497,6 +498,19 @@ internal sealed class CardPopup : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        _sliding = Rectangle.Empty;
+        _dragging = false;
+    }
+
+    // The mouse can be taken from this window mid-drag, by Alt+Tab or a
+    // window coming to the front, and the button's release then goes
+    // elsewhere. The drag is over, and must not go on holding the card open.
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (Capture)
+            return;
+
         _sliding = Rectangle.Empty;
         _dragging = false;
     }

@@ -80,7 +80,14 @@ internal sealed class Updater : IDisposable
         UpdateResult result;
         try
         {
-            result = await Task.Run(() => CheckAsync(install: true, CancellationToken.None));
+            // A connection that goes silent mid-download would otherwise be
+            // waited on for good, and with it every later check.
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            result = await Task.Run(() => CheckAsync(install: true, limit.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            result = new UpdateResult(UpdateOutcome.Failed, "GitHub took too long to answer");
         }
         catch (Exception ex)
         {

@@ -553,9 +553,9 @@ internal sealed class TaskbarPanel : IDisposable
     }
 
     /// <summary>
-    /// True while the main taskbar's panel is on screen. False when it is
-    /// turned off, or hidden because something covers the taskbar. Read from
-    /// any thread.
+    /// True while either of the main taskbar's panels is on screen. False when
+    /// they are turned off, or hidden because something covers the taskbar.
+    /// Read from any thread.
     /// </summary>
     public bool Showing => _showing;
 
@@ -732,7 +732,7 @@ internal sealed class TaskbarPanel : IDisposable
                 TickSlot(_main, taskbar);
         }
 
-        _showing = _main.Visible;
+        _showing = _main.Visible || _lead.Visible;
         if (!ReferenceEquals(_hotspots, _main.Hotspots))
             _hotspots = _main.Hotspots;
 

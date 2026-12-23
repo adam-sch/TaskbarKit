@@ -770,6 +770,22 @@ internal sealed class SettingsForm : Form
         });
     }
 
+    // Going to another app with a recorder focused raises no Leave either,
+    // and the hotkeys would do nothing there. They are let go of again on return.
+    protected override void OnDeactivate(EventArgs e)
+    {
+        base.OnDeactivate(e);
+        if (ActiveControl is HotkeyBox)
+            _host.ResumeHotkeys();
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (ActiveControl is HotkeyBox)
+            _host.SuspendHotkeys();
+    }
+
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         // Leaving a recorder by closing the window doesn't always raise Leave.

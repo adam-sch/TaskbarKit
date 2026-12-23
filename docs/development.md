@@ -83,6 +83,8 @@ Each PC keeps its own `config.json` next to the exe. It is not tracked. **Settin
 
 On this PC the live file is `TaskbarKit\dist\config.json`, and both accounts read it. The app reloads it when it changes, so no restart is needed.
 
+Since 2026-12-22, Save in the settings window writes only what was changed in that window on top of the settings as they are by then (`ConfigStore.Merge`), so a change made meanwhile from the tray menu, in the file or on the other account stands. A list counts as one setting. While the file has an error nothing is saved over it from the tray menu or a card, and a popup says so; Save in the settings window first keeps the broken file as `config.bad.json`.
+
 Two more files sit next to the exe: `places.json` (weather places already looked up) and `taskbarkit.log`.
 
 ## Command-line modes

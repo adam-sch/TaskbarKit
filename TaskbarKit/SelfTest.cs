@@ -22,7 +22,9 @@ internal static class SelfTest
         Targets();
         Running();
         Settings();
+        Merging();
         Card();
+        CardStays();
 
         Console.WriteLine(_failed == 0 ? $"all {_passed} checks passed" : $"{_failed} of {_passed + _failed} checks FAILED");
         return _failed == 0 ? 0 : 1;
@@ -38,6 +40,43 @@ internal static class SelfTest
 
         _failed++;
         Console.WriteLine($"FAILED  {what}{(got != null ? $"  (got {got})" : "")}");
+    }
+
+    // ---- Saving the settings window over changes made meanwhile ------------
+
+    private static void Merging()
+    {
+        var opened = ConfigStore.Clone(new AppConfig());
+        var edited = ConfigStore.Clone(opened);
+        var current = ConfigStore.Clone(opened);
+        edited.CheatSheet = !opened.CheatSheet;
+        edited.Panel.ShowMedia = !opened.Panel.ShowMedia;
+        edited.SwapHotkeys = ["Ctrl+F9"];
+        current.KeepAwake = !opened.KeepAwake;
+        current.Panel.ShowMeters = !opened.Panel.ShowMeters;
+        current.Launcher.Groups.Add(new LauncherGroupConfig { Name = "Made meanwhile" });
+        current.SwapHotkeys = ["Ctrl+F8"];
+
+        var merged = ConfigStore.Merge(opened, edited, current);
+        Check("saving keeps what the window changed", merged.CheatSheet == edited.CheatSheet && merged.Panel.ShowMedia == edited.Panel.ShowMedia);
+        Check("saving keeps what was changed elsewhere", merged.KeepAwake == current.KeepAwake && merged.Panel.ShowMeters == current.Panel.ShowMeters && merged.Launcher.Groups.Count == 1);
+        Check("changed in both places, the window's stands", merged.SwapHotkeys is ["Ctrl+F9"]);
+        Check("nothing changed anywhere, nothing changes", ConfigStore.Text(ConfigStore.Merge(opened, ConfigStore.Clone(opened), ConfigStore.Clone(opened))) == ConfigStore.Text(opened));
+    }
+
+    // ---- When an open card stays -------------------------------------------
+
+    private static void CardStays()
+    {
+        Check("card stays with the cursor on it", MouseHook.StaysOpen(nearCard: true, held: false, covered: false, buttonDown: false, onOwnWindow: false));
+        Check("card stays while its menu is open", MouseHook.StaysOpen(false, held: true, covered: false, buttonDown: false, onOwnWindow: false));
+        Check("card closes once the cursor has left it", !MouseHook.StaysOpen(false, false, false, false, false));
+        Check("over a game, card stays with the cursor on it", MouseHook.StaysOpen(true, false, covered: true, buttonDown: false, onOwnWindow: true));
+        Check("over a game, card goes when the game covers it or hides the cursor", !MouseHook.StaysOpen(true, false, covered: true, buttonDown: false, onOwnWindow: false));
+        Check("over a game, card goes when the cursor leaves it", !MouseHook.StaysOpen(false, false, covered: true, buttonDown: true, onOwnWindow: true));
+        Check("over a game, a slider being dragged keeps its card", MouseHook.StaysOpen(false, true, covered: true, buttonDown: true, onOwnWindow: false));
+        Check("over a game, a menu keeps its card only while the cursor is on it", MouseHook.StaysOpen(false, true, true, false, onOwnWindow: true)
+            && !MouseHook.StaysOpen(false, true, true, false, onOwnWindow: false));
     }
 
     private static Native.RECT Box(int left, int right) => new() { Left = left, Top = 0, Right = right, Bottom = 40 };

@@ -436,6 +436,10 @@ internal sealed class RunningApps
 
     private bool Matches(int index, LaunchIdentity identity)
     {
+        // File Explorer's folder windows carry no app ID, and its program calls itself something else.
+        if (string.Equals(identity.AppId, AppMatch.FileExplorerAppId, StringComparison.OrdinalIgnoreCase))
+            return AppMatch.IsFolderWindow(_windows[index].Window);
+
         var info = AppMatch.Describe(_windows[index].Pid);
         if (identity.AppId != null)
         {
