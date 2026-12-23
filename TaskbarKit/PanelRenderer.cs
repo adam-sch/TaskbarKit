@@ -264,6 +264,47 @@ internal static class PanelRenderer
             return _measure.MeasureString(text, font, PointF.Empty, Format).Width;
         }
 
+        private readonly Dictionary<Font, float> _seats = new();
+
+        /// <summary>
+        /// How far text in a font has to be moved for its letters to stand
+        /// exactly on a row of pixels. GDI+ sets them down a quarter or half a
+        /// row off, by a different amount for each size, which blurs their
+        /// feet and puts two sizes side by side on different lines. So one
+        /// letter is tried in each place, once per font.
+        /// </summary>
+        public float Seat(Font font)
+        {
+            if (_seats.TryGetValue(font, out float known))
+                return known;
+
+            int foot = (int)MathF.Ceiling(font.Size * 1.5f);
+            float best = 0f;
+            using var trial = new Bitmap((int)MathF.Ceiling(font.Size) + 4, foot + 4, PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(trial);
+            Prepare(g);
+            foreach (float seat in (float[])[0f, 0.25f, -0.25f, 0.5f, -0.5f, 0.75f, -0.75f])
+            {
+                g.Clear(Color.Transparent);
+                g.DrawString("H", font, Brushes.White, 2f, foot - Ascent(font) + seat, Format);
+                if (Darkest(foot - 1) >= 250 && Darkest(foot) <= 8)
+                {
+                    best = seat;
+                    break;
+                }
+            }
+
+            return _seats[font] = best;
+
+            int Darkest(int row)
+            {
+                int most = 0;
+                for (int x = 0; x < trial.Width; x++)
+                    most = Math.Max(most, trial.GetPixel(x, row).A);
+                return most;
+            }
+        }
+
         public void Dispose()
         {
             _measure?.Dispose();
@@ -336,7 +377,7 @@ internal static class PanelRenderer
 
         // Everything in a part stands on one line. Next to large type, small
         // type stands on the large type's line and not halfway up it.
-        float LineFor(Font font) => centre + CapHeight * font.Size / 2f;
+        float LineFor(Font font) => MathF.Round(centre + CapHeight * font.Size / 2f);
 
         void Gap(float dips) => tile.Items.Add(new Item(dips * scale, null));
 
@@ -348,7 +389,7 @@ internal static class PanelRenderer
             float width = Measure(text, font);
             if (widest != null)
                 width = Math.Max(width, Measure(widest, font));
-            tile.Items.Add(new Item(width, (g, x) => DrawText(g, text, font, color, x, baseline, format)));
+            tile.Items.Add(new Item(width, (g, x) => DrawText(g, text, font, color, x, baseline + letters.Seat(font), format)));
         }
 
         void Glyph(string glyph, float dips, Color color)
@@ -640,12 +681,17 @@ internal static class PanelRenderer
     private static Font NewFont(float pixels, bool strong) =>
         new(strong ? Glyphs.StrongFontName : Glyphs.TextFontName, pixels, FontStyle.Regular, GraphicsUnit.Pixel);
 
+    // From the top of a line of text to the line its letters stand on.
+    private static float Ascent(Font font)
+    {
+        var family = font.FontFamily;
+        return font.Size * family.GetCellAscent(font.Style) / family.GetEmHeight(font.Style);
+    }
+
     /// <summary>Draws text with its left edge at x and its baseline at the given height.</summary>
     private static void DrawText(Graphics g, string text, Font font, Color color, float x, float baseline, StringFormat format)
     {
-        var family = font.FontFamily;
-        float ascent = font.Size * family.GetCellAscent(font.Style) / family.GetEmHeight(font.Style);
         using var brush = new SolidBrush(color);
-        g.DrawString(text, font, brush, MathF.Round(x), MathF.Round(baseline) - ascent, format);
+        g.DrawString(text, font, brush, MathF.Round(x), baseline - Ascent(font), format);
     }
 }

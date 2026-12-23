@@ -842,6 +842,11 @@ internal static class Cli
             new("12:30", "PM", "Fri", "Jan 8", new WeatherView(WeatherKind.Snow, true, "−4°", "−11°", "3°", "Snowing now", true), none),
             new("3:17", "PM", "Tue", "Dec 1", new WeatherView(WeatherKind.Thunder, true, "104°", "88°", "104°", "Thunderstorm with hail", false), none),
             new("3:17", "PM", "Tue", "Dec 1", null, none),
+
+            // With the cursor on a part, and shortened for a taskbar with little room.
+            new("10:42", "PM", "Mon", "Nov 30", new WeatherView(WeatherKind.Clear, true, "78°", "61°", "83°", "Clear", false), speakers, PanelPart.Swap),
+            new("10:42", "PM", "Mon", "Nov 30", new WeatherView(WeatherKind.Clear, true, "78°", "61°", "83°", "Clear", false), speakers with { Meters = new MeterView(74, 41, "", "", ShowNetwork: false) }, PanelPart.Weather),
+            new("10:42", "PM", "Mon", "Nov 30", new WeatherView(WeatherKind.Clear, true, "78°", "61°", "83°", "Clear", false), speakers, PanelPart.Meters, Brief: true),
         ];
 
         // Each sample on a dark taskbar, then the same ones on a light taskbar.
