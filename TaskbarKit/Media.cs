@@ -233,29 +233,35 @@ internal sealed class MediaService : IDisposable
         }
     }
 
-    public void Start()
-    {
-        _started = Task.Run(async () =>
-        {
-            try
-            {
-                var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-                lock (_gate)
-                {
-                    if (_disposed)
-                        return;
-                    _manager = manager;
-                }
+    public void Start() => _started = Task.Run(() => FindSessionsAsync(StartAgainMs));
 
-                manager.CurrentSessionChanged += (_, _) => Follow();
-                manager.SessionsChanged += (_, _) => Follow();
-                Follow();
-            }
-            catch (Exception ex)
+    // Just after signing in, Windows' media service may not answer yet.
+    private static readonly int[] StartAgainMs = [10_000, 60_000, 300_000];
+
+    private async Task FindSessionsAsync(int[] again)
+    {
+        try
+        {
+            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            lock (_gate)
             {
-                Log.Error("Media sessions", ex);
+                if (_disposed)
+                    return;
+                _manager = manager;
             }
-        });
+
+            manager.CurrentSessionChanged += (_, _) => Follow();
+            manager.SessionsChanged += (_, _) => Follow();
+            Follow();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Media sessions", ex);
+
+            // Not waited for: a card that opens meanwhile says that nothing is playing.
+            if (again.Length > 0)
+                _ = Task.Delay(again[0]).ContinueWith(_ => FindSessionsAsync(again[1..]), TaskScheduler.Default);
+        }
     }
 
     // Each of these goes to Windows' current session, or to the player given
