@@ -108,9 +108,14 @@ internal static class CardPreviews
         yield return ("media", scale => MediaCard.Draw(SampleMedia(SampleCover()), scale, null));
         yield return ("media-paused", scale => MediaCard.Draw(SampleMedia(null) with { Playing = false, Title = "A Talk With a Long Title That Runs On to a Second Line and Then Further Still", Album = "", Duration = TimeSpan.FromMinutes(83), Position = TimeSpan.FromMinutes(21.4), CanPrevious = false }, scale, null));
         yield return ("volume", scale => VolumeCard.Draw(SampleVolume(), scale, null));
+        yield return ("volume-none", scale => VolumeCard.Draw(SampleVolume() with { DeviceName = "No playback device", Outputs = [], Apps = [], HasDevice = false }, scale, null));
         yield return ("mic", scale => MicCard.Draw("Pause", scale, null));
         yield return ("launcher", scale => LauncherCard.Draw(SampleLauncher(), SampleClaude(), scale));
         yield return ("launcher-empty", scale => LauncherCard.Draw([], null, scale));
+        yield return ("popup-level", scale => OsdForm.DrawLevel("Volume", 0.38f, false, scale, 4000));
+        yield return ("popup-muted", scale => OsdForm.DrawLevel("Music Player", 0.62f, true, scale, 4000));
+        yield return ("popup-problem", scale => OsdForm.DrawMessage(Glyphs.Warning, "Couldn't switch to Headphones", scale, 4000));
+        yield return ("popup-mic", scale => OsdForm.DrawMessage(Glyphs.MicrophoneOff, "Microphone muted", scale, 4000));
     }
 
     private static List<LauncherSection> SampleLauncher()
@@ -129,7 +134,7 @@ internal static class CardPreviews
         new("New chat", "", false, null), new("Chats", "", false, null), new("Projects", "", false, null), new("New Code", "", false, null),
     ],
     [
-        new("Photo library clean-up", "12 min ago", ""), new("Website redesign", "yesterday", ""), new("Trip planning notes", "Nov 30", ""),
+        new("Photo library clean-up", "12 min ago", ""), new("Website redesign", "Yesterday", ""), new("Trip planning notes", "Nov 30", ""),
     ]);
 
     private static SystemModel SampleSystem()

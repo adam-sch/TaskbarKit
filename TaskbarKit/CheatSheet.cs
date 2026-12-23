@@ -1,5 +1,3 @@
-using System.Drawing.Drawing2D;
-
 namespace TaskbarKit;
 
 internal enum TokenKind
@@ -35,55 +33,55 @@ internal static class CheatSheet
 
         var swap = new List<SheetRow>();
         foreach (var combo in Combos(config.SwapHotkeys, ref usesEither))
-            swap.Add(new("anywhere", combo));
+            swap.Add(new("Anywhere", combo));
         if (config.Panel.Enabled && config.Panel.ShowVolume && Switcher.Configured(config).Count >= 2)
-            swap.Add(new("panel, device icon", [Mouse("Click")]));
-        swap.Add(new("tray icon", [Mouse("Left-click")]));
+            swap.Add(new("Device icon", [Mouse("Click")]));
+        swap.Add(new("Tray icon", [Mouse("Left-click")]));
 
         var volume = new List<SheetRow>();
         if (config.Wheel.Enabled)
-            volume.Add(new("taskbar", [Mouse("Scroll")]));
+            volume.Add(new("Taskbar", [Mouse("Scroll")]));
         if (anywhere != null)
-            volume.Add(new("anywhere", [.. anywhere, Plus, Mouse("Scroll")]));
+            volume.Add(new("Anywhere", [.. anywhere, Plus, Mouse("Scroll")]));
 
         var mute = new List<SheetRow>();
         if (config.MiddleClickMute)
-            mute.Add(new("empty taskbar", [Mouse("Middle-click")]));
+            mute.Add(new("Empty taskbar", [Mouse("Middle-click")]));
         if (anywhere != null)
-            mute.Add(new("anywhere", [.. anywhere, Plus, Mouse("Middle-click")]));
-        mute.Add(new("tray icon", [Mouse("Middle-click")]));
+            mute.Add(new("Anywhere", [.. anywhere, Plus, Mouse("Middle-click")]));
+        mute.Add(new("Tray icon", [Mouse("Middle-click")]));
 
         var mic = new List<SheetRow>();
         foreach (var combo in Combos(config.MicMuteHotkeys, ref usesEither))
-            mic.Add(new("anywhere", combo));
+            mic.Add(new("Anywhere", combo));
 
         var media = new List<SheetRow>();
         if (config.Panel.Enabled && config.Panel.ShowMedia)
         {
-            media.Add(new("panel, playing", [Mouse("Scroll"), Then, new("skip", TokenKind.Text)]));
-            media.Add(new("panel, playing", [Mouse("Middle-click"), Then, new("play / pause", TokenKind.Text)]));
+            media.Add(new("What's playing", [Mouse("Scroll"), Then, new("skip", TokenKind.Text)]));
+            media.Add(new("What's playing", [Mouse("Middle-click"), Then, new("play or pause", TokenKind.Text)]));
         }
 
         var apps = new List<SheetRow>();
         if (config.Wheel.Enabled && config.AppVolume)
-            apps.Add(new("app's button", [Mouse("Scroll"), Then, new("its volume", TokenKind.Text)]));
+            apps.Add(new("An app's button", [Mouse("Scroll"), Then, new("its volume", TokenKind.Text)]));
         if (config.MiddleClickClose)
-            apps.Add(new("app's button", [Mouse("Middle-click"), Then, new("close", TokenKind.Text)]));
+            apps.Add(new("An app's button", [Mouse("Middle-click"), Then, new("close it", TokenKind.Text)]));
 
         var mixer = new List<SheetRow>();
         foreach (var combo in Combos(config.MixerHotkeys, ref usesEither))
-            mixer.Add(new("anywhere", combo));
+            mixer.Add(new("Anywhere", combo));
         foreach (var modifiers in ModifierChoices(Hotkey.ParseModifierRule(config.MixerClickModifiers), ref usesEither))
-            mixer.Add(new("taskbar", [.. modifiers, Plus, Mouse("Middle-click")]));
-        mixer.Add(new("tray icon", [Mouse("Right-click"), Then, new("Volume mixer", TokenKind.Text)]));
+            mixer.Add(new("Taskbar", [.. modifiers, Plus, Mouse("Middle-click")]));
+        mixer.Add(new("Tray icon", [Mouse("Right-click"), Then, new("Volume mixer", TokenKind.Text)]));
 
         var launcher = new List<SheetRow>();
         if (config.Launcher.Enabled)
         {
             if (config.Panel.Enabled && config.Panel.ShowLauncher && config.Panel.ShowCards)
             {
-                launcher.Add(new("panel, launcher", [Mouse("Click"), Then, new("groups to start", TokenKind.Text)]));
-                launcher.Add(new("on the launcher", [Mouse("Right-click"), Then, new("change", TokenKind.Text)]));
+                launcher.Add(new("Launcher's button", [Mouse("Click"), Then, new("open the groups", TokenKind.Text)]));
+                launcher.Add(new("On its card", [Mouse("Right-click"), Then, new("edit", TokenKind.Text)]));
             }
 
             foreach (var group in config.Launcher.Groups)
@@ -92,7 +90,7 @@ internal static class CheatSheet
                     continue;
 
                 foreach (var combo in Combos([group.Hotkey], ref usesEither))
-                    launcher.Add(new(group.Name.Length > 0 ? $"start {group.Name}" : "start a group", combo));
+                    launcher.Add(new(group.Name.Length > 0 ? $"Start {group.Name}" : "Start a group", combo));
             }
         }
 
@@ -111,13 +109,13 @@ internal static class CheatSheet
 
         var notes = new List<string>();
         if (usesEither)
-            notes.Add("Ctrl / Shift: either one, left or right");
+            notes.Add("Ctrl / Shift: either one");
         if (config.Wheel.Enabled || anywhere != null)
             notes.Add($"Volume: {VolumeStep(config)}% per notch");
         if (string.Equals((config.Mixer ?? "classic").Trim(), "classic", StringComparison.OrdinalIgnoreCase))
-            notes.Add("Mixer: the same action closes it");
+            notes.Add("Do the same again to close the mixer");
         if (config.Panel.Enabled && config.Panel.ShowCards)
-            notes.Add("Rest on a panel item, or click it, for its card");
+            notes.Add("Rest on a part of the panel, or click it, for its card");
         notes.Add("Shown while Alt is held over empty taskbar");
 
         return new SheetContent(sections.ToArray(), notes.ToArray());
@@ -338,212 +336,156 @@ internal static class CheatSheet
     }
 }
 
-/// <summary>Draws a <see cref="SheetContent"/> as a dark card, two columns of sections over a line of notes.</summary>
+/// <summary>
+/// Draws a <see cref="SheetContent"/> like a card: each section on a tile of
+/// its own, in two columns, over a line or two of notes.
+/// </summary>
 internal static class CheatSheetRenderer
 {
-    private static readonly Color Background = Theme.Surface;
-    private static readonly Color Ink = Theme.Ink;
-    private static readonly Color Ink2 = Theme.Ink2;
-    private static readonly Color Ink3 = Theme.Ink3;
-    private static readonly Color Line = Theme.Line;
-    private static readonly Color KeyFill = Theme.Raised;
-    private static readonly Color KeyEdge = Theme.Edge;
-
-    private const TextFormatFlags Flags =
-        TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-
-    private sealed class Fonts : IDisposable
-    {
-        public readonly Font Title;
-        public readonly Font Heading;
-        public readonly Font Where;
-        public readonly Font Key;
-        public readonly Font Mouse;
-        public readonly Font Note;
-
-        public Fonts(float s)
-        {
-            string face = Glyphs.TextFontName;
-            Title = new Font(face, 15f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-            Heading = new Font(face, 13.5f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-            Where = new Font(face, 12.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-            Key = new Font(face, 13f * s, FontStyle.Bold, GraphicsUnit.Pixel);
-            Mouse = new Font(face, 13f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-            Note = new Font(face, 12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
-        }
-
-        public void Dispose()
-        {
-            Title.Dispose();
-            Heading.Dispose();
-            Where.Dispose();
-            Key.Dispose();
-            Mouse.Dispose();
-            Note.Dispose();
-        }
-    }
+    private const string Title = "TaskbarKit controls";
+    private const float SheetRowDips = 28f;
 
     /// <param name="scale">Device pixels per DIP: 1.25 at 120 DPI.</param>
     public static Bitmap Render(SheetContent content, float scale)
     {
-        float s = scale;
-        using var fonts = new Fonts(s);
+        using var fonts = new CardFonts(scale);
+        int edge = fonts.Px(8);
+        int pad = fonts.Px(12);
+        int side = fonts.Px(16);
+        int row = fonts.Px(SheetRowDips);
+        int whereGap = fonts.Px(16);
+        int above = fonts.Px(9);
+        int below = fonts.Px(5);
+        int heading = fonts.LineHeight(fonts.Strong) + fonts.Px(5);
 
-        int pad = Px(18, s);
-        int columnGap = Px(30, s);
-        int sectionGap = Px(14, s);
-        int headingGap = Px(6, s);
-        int whereGap = Px(12, s);
-        int tokenGap = Px(5, s);
-        int chipHeight = TextHeight(fonts.Key) + Px(8, s);
-        int rowHeight = chipHeight + Px(7, s);
-        int headingHeight = TextHeight(fonts.Heading);
-        const string title = "TaskbarKit controls";
-        int titleHeight = TextHeight(fonts.Title);
+        int Tall(SheetSection section) => above + heading + section.Rows.Length * row + below;
 
-        // Sections split into two columns, the first half on the left.
-        var sections = content.Sections;
-        int leftCount = (sections.Length + 1) / 2;
-        var columns = new[] { sections[..leftCount], sections[leftCount..] }.Where(c => c.Length > 0).ToArray();
+        var columns = Split(content.Sections, section => Tall(section) + edge);
+        var whereWidths = columns.Select(column => column.SelectMany(section => section.Rows).Max(r => CardFonts.Width(r.Where, fonts.Body))).ToArray();
+        var widths = columns.Select((column, i) => 2 * pad + Math.Max(
+            column.Max(section => CardFonts.Width(section.Title, fonts.Strong)),
+            whereWidths[i] + whereGap + column.SelectMany(section => section.Rows).Max(r => TokensWidth(r.How, fonts)))).ToArray();
+        var heights = columns.Select(column => column.Sum(section => Tall(section) + edge)).ToArray();
 
-        var whereWidths = columns.Select(c => c.SelectMany(x => x.Rows).Select(r => Measure(r.Where, fonts.Where)).DefaultIfEmpty(0).Max()).ToArray();
-        var columnWidths = new int[columns.Length];
-        var columnHeights = new int[columns.Length];
-        for (int c = 0; c < columns.Length; c++)
-        {
-            int width = 0;
-            int height = 0;
-            foreach (var section in columns[c])
-            {
-                width = Math.Max(width, Measure(section.Title, fonts.Heading));
-                foreach (var row in section.Rows)
-                    width = Math.Max(width, whereWidths[c] + whereGap + TokensWidth(row.How, fonts, s, tokenGap));
-                height += (height > 0 ? sectionGap : 0) + headingHeight + headingGap + section.Rows.Length * rowHeight;
-            }
+        int width = Math.Max(edge + widths.Sum(w => w + edge), 2 * side + CardFonts.Width(Title, fonts.Title));
+        int body = heights.DefaultIfEmpty(0).Max();
 
-            columnWidths[c] = width;
-            columnHeights[c] = height;
-        }
+        var notes = WrapNotes(content.Notes, fonts.Small, width - 2 * side);
+        int noteTall = fonts.LineHeight(fonts.Small) + fonts.Px(4);
+        int room = fonts.LineHeight(fonts.Title) + fonts.Px(40) + body + notes.Count * noteTall + fonts.Px(24);
 
-        int bodyWidth = columnWidths.Sum() + columnGap * Math.Max(0, columns.Length - 1);
-        bodyWidth = Math.Max(bodyWidth, Measure(title, fonts.Title));
-        int bodyHeight = columnHeights.DefaultIfEmpty(0).Max();
+        using var c = new CardCanvas(width, room, fonts);
+        int top = c.Heading(Title, null);
 
-        var noteLines = WrapNotes(content.Notes, fonts.Note, bodyWidth);
-        int noteLineHeight = TextHeight(fonts.Note) + Px(4, s);
-        int notesTop = pad + titleHeight + Px(14, s) + bodyHeight + Px(14, s);
-
-        int width2 = pad * 2 + bodyWidth;
-        int height2 = notesTop + Px(12, s) + noteLines.Count * noteLineHeight + pad - Px(4, s);
-
-        // 24-bit: GDI text drawn on a 32-bit bitmap leaves its alpha at zero.
-        var bitmap = new Bitmap(width2, height2, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
-        using var g = Graphics.FromImage(bitmap);
-        g.Clear(Background);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-        DrawText(g, title, fonts.Title, pad, pad, Ink);
-        int top = pad + titleHeight + Px(14, s);
-
-        int x = pad;
-        for (int c = 0; c < columns.Length; c++)
+        int x = edge;
+        for (int i = 0; i < columns.Length; i++)
         {
             int y = top;
-            foreach (var section in columns[c])
+            for (int s = 0; s < columns[i].Length; s++)
             {
-                DrawText(g, section.Title, fonts.Heading, x, y, Ink);
-                y += headingHeight + headingGap;
+                var section = columns[i][s];
 
-                foreach (var row in section.Rows)
+                // The last tile of the shorter column reaches down as far as
+                // the longer one, so that the sheet has a straight foot.
+                int tall = Tall(section) + (s == columns[i].Length - 1 ? body - heights[i] : 0);
+                c.Tile(new Rectangle(x, y, widths[i], tall));
+                c.Back = Theme.Tile;
+
+                int line = y + above;
+                c.Text(section.Title, fonts.Strong, x + pad, line, Theme.Ink);
+                line += heading;
+                for (int r = 0; r < section.Rows.Length; r++)
                 {
-                    using (var line = new Pen(Line, Math.Max(1, Px(1, s))))
-                        g.DrawLine(line, x, y, x + columnWidths[c], y);
-
-                    int middle = y + rowHeight / 2;
-                    DrawText(g, row.Where, fonts.Where, x, middle - TextHeight(fonts.Where) / 2, Ink2);
-                    DrawTokens(g, row.How, fonts, s, x + whereWidths[c] + whereGap, middle - chipHeight / 2, chipHeight, tokenGap);
-                    y += rowHeight;
+                    if (r > 0)
+                        c.Rule(x + pad, line, widths[i] - 2 * pad);
+                    c.TextRow(section.Rows[r].Where, fonts.Body, x + pad, line, row, Theme.Ink2);
+                    DrawTokens(c, section.Rows[r].How, x + pad + whereWidths[i] + whereGap, line, row);
+                    line += row;
                 }
 
-                y += sectionGap;
+                c.Back = Theme.Ground;
+                y += tall + edge;
             }
 
-            x += columnWidths[c] + columnGap;
+            x += widths[i] + edge;
         }
 
-        using (var line = new Pen(Line, Math.Max(1, Px(1, s))))
-            g.DrawLine(line, pad, notesTop, pad + bodyWidth, notesTop);
-
-        int noteY = notesTop + Px(12, s);
-        foreach (string text in noteLines)
+        int note = top + body + fonts.Px(4);
+        foreach (string text in notes)
         {
-            DrawText(g, text, fonts.Note, pad, noteY, Ink3);
-            noteY += noteLineHeight;
+            c.Text(text, fonts.Small, side, note, Theme.Ink3);
+            note += noteTall;
         }
 
-        return bitmap;
+        return c.Finish(note + fonts.Px(8)).Bitmap;
     }
 
-    private static int TokensWidth(Token[] tokens, Fonts fonts, float s, int gap)
+    /// <summary>
+    /// Sections in two columns, in their order, broken where the longer of
+    /// the two comes out shortest.
+    /// </summary>
+    internal static SheetSection[][] Split(SheetSection[] sections, Func<SheetSection, int> height)
     {
-        int width = 0;
-        foreach (var token in tokens)
-            width += (width > 0 ? gap : 0) + TokenWidth(token, fonts, s);
-        return width;
+        int best = sections.Length;
+        int shortest = int.MaxValue;
+        for (int left = 1; left <= sections.Length; left++)
+        {
+            int longer = Math.Max(sections[..left].Sum(height), sections[left..].Sum(height));
+            if (longer < shortest)
+            {
+                shortest = longer;
+                best = left;
+            }
+        }
+
+        return new[] { sections[..best], sections[best..] }.Where(column => column.Length > 0).ToArray();
     }
 
-    private static int TokenWidth(Token token, Fonts fonts, float s) => token.Kind switch
+    private static int Gap(CardFonts fonts) => fonts.Px(5);
+
+    private static int TokensWidth(Token[] tokens, CardFonts fonts) =>
+        tokens.Sum(token => TokenWidth(token, fonts)) + Math.Max(0, tokens.Length - 1) * Gap(fonts);
+
+    private static int TokenWidth(Token token, CardFonts fonts) => token.Kind switch
     {
-        TokenKind.Key => Measure(token.Text, fonts.Key) + Px(16, s),
-        TokenKind.Mouse => Measure(token.Text, fonts.Mouse) + Px(20, s),
-        TokenKind.Separator => Measure(token.Text, fonts.Mouse),
-        _ => Measure(token.Text, fonts.Key),
+        TokenKind.Key => fonts.KeyWidth(token.Text),
+        TokenKind.Mouse => CardFonts.Width(token.Text, fonts.Small) + fonts.Px(18),
+        TokenKind.Separator => CardFonts.Width(token.Text, fonts.Small),
+        _ => CardFonts.Width(token.Text, fonts.Body),
     };
 
-    private static void DrawTokens(Graphics g, Token[] tokens, Fonts fonts, float s, int x, int y, int height, int gap)
+    private static void DrawTokens(CardCanvas c, Token[] tokens, int x, int top, int height)
     {
+        var fonts = c.Fonts;
         foreach (var token in tokens)
         {
-            int width = TokenWidth(token, fonts, s);
-            var box = new Rectangle(x, y, width, height);
-            const TextFormatFlags centred = Flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
-
+            int width = TokenWidth(token, fonts);
             switch (token.Kind)
             {
                 case TokenKind.Key:
-                {
-                    // A key has depth: a darker edge that is thicker underneath.
-                    float radius = Px(5, s);
-                    int edge = Math.Max(1, Px(1, s));
-                    using (var edgeBrush = new SolidBrush(KeyEdge))
-                        FillRounded(g, edgeBrush, box, radius);
-                    using (var fill = new SolidBrush(KeyFill))
-                        FillRounded(g, fill, new RectangleF(box.X + edge, box.Y + edge, box.Width - 2 * edge, box.Height - edge - Px(3, s)), radius - edge);
-                    TextRenderer.DrawText(g, token.Text, fonts.Key, new Rectangle(box.X, box.Y, box.Width, box.Height - Px(2, s)), Ink, KeyFill, centred);
+                    c.Key(token.Text, x, top, height);
                     break;
-                }
 
                 case TokenKind.Mouse:
                 {
-                    // A mouse action is a flat pill.
-                    using var pen = new Pen(KeyEdge, Math.Max(1, Px(1.25f, s)));
-                    using var path = Rounded(new RectangleF(box.X + 0.5f, box.Y + 0.5f, box.Width - 1, box.Height - 1), (box.Height - 1) / 2f);
-                    g.DrawPath(pen, path);
-                    TextRenderer.DrawText(g, token.Text, fonts.Mouse, box, Ink, Background, centred);
+                    // A key has depth; what the mouse does is a flat pill.
+                    int tall = fonts.LineHeight(fonts.Small) + fonts.Px(6);
+                    var pill = new Rectangle(x, top + (height - tall) / 2, width, tall);
+                    c.Outline(pill, Theme.Blend(Theme.Tile, Theme.Ink, 0.24), (tall - 1) / 2f, Math.Max(1, fonts.Px(1)));
+                    c.TextIn(token.Text, fonts.Small, pill, Theme.Ink);
                     break;
                 }
 
                 case TokenKind.Separator:
-                    TextRenderer.DrawText(g, token.Text, fonts.Mouse, box, Ink3, Background, centred);
+                    c.TextRow(token.Text, fonts.Small, x, top, height, Theme.Ink3);
                     break;
 
                 default:
-                    TextRenderer.DrawText(g, token.Text, fonts.Key, box, Ink, Background, centred);
+                    c.TextRow(token.Text, fonts.Body, x, top, height, Theme.Ink);
                     break;
             }
 
-            x += width + gap;
+            x += width + Gap(fonts);
         }
     }
 
@@ -555,7 +497,7 @@ internal static class CheatSheetRenderer
         foreach (string note in notes)
         {
             string attempt = current.Length == 0 ? note : current + separator + note;
-            if (current.Length > 0 && Measure(attempt, font) > width)
+            if (current.Length > 0 && CardFonts.Width(attempt, font) > width)
             {
                 lines.Add(current);
                 current = note;
@@ -570,31 +512,4 @@ internal static class CheatSheetRenderer
             lines.Add(current);
         return lines;
     }
-
-    private static void DrawText(Graphics g, string text, Font font, int x, int y, Color color) =>
-        TextRenderer.DrawText(g, text, font, new Point(x, y), color, Background, Flags);
-
-    private static int Measure(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, Flags).Width;
-
-    private static int TextHeight(Font font) => TextRenderer.MeasureText("Ag", font, Size.Empty, Flags).Height;
-
-    private static void FillRounded(Graphics g, Brush brush, RectangleF box, float radius)
-    {
-        using var path = Rounded(box, radius);
-        g.FillPath(brush, path);
-    }
-
-    private static GraphicsPath Rounded(RectangleF box, float radius)
-    {
-        float d = Math.Max(0.5f, Math.Min(radius * 2, Math.Min(box.Width, box.Height)));
-        var path = new GraphicsPath();
-        path.AddArc(box.X, box.Y, d, d, 180, 90);
-        path.AddArc(box.Right - d, box.Y, d, d, 270, 90);
-        path.AddArc(box.Right - d, box.Bottom - d, d, d, 0, 90);
-        path.AddArc(box.X, box.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
-
-    private static int Px(float dips, float scale) => (int)MathF.Round(dips * scale);
 }

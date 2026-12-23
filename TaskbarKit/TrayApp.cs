@@ -1262,7 +1262,7 @@ internal sealed class TrayApp : ApplicationContext
             _audio.SetVolume(target);
             if (notches > 0 && _audio.GetMute() == true)
                 _audio.SetMute(false);
-            _osd.ShowMessage(target <= 0f ? Glyphs.Mute : Glyphs.Volume, $"{MathF.Round(target * 100f):0}%", target);
+            _osd.ShowLevel("Volume", target, _audio.GetMute() == true);
             return;
         }
 
@@ -1313,12 +1313,10 @@ internal sealed class TrayApp : ApplicationContext
 
             int step = Math.Clamp(_config.Wheel.StepPercent, 1, 25);
             float target = Math.Clamp(MathF.Round(level * 100f) + notches * step, 0f, 100f) / 100f;
-            var context = Guid.Empty;
-            foreach (var session in sessions)
-                session.SetMasterVolume(target, ref context);
+            VolumeCard.SetLevel(sessions, target, unmute: notches > 0);
 
             string name = button.DisplayName.Length > 0 ? button.DisplayName : "App";
-            _osd.ShowMessage(target <= 0f ? Glyphs.Mute : Glyphs.Volume, $"{name} {MathF.Round(target * 100f):0}%", target);
+            _osd.ShowLevel(name, target, sessions[0].GetMute(out bool muted) == 0 && muted);
             return true;
         }
         catch (Exception ex)

@@ -1,23 +1,14 @@
-using System.Drawing.Drawing2D;
-
 namespace TaskbarKit;
 
 /// <summary>
 /// A small click-through popup next to the taskbar that never takes focus,
-/// in the same greys as the cards.
+/// drawn as a card is. It is drawn once, when it is shown.
 /// </summary>
 internal sealed class OsdForm : Form
 {
-    private const TextFormatFlags TextFlags =
-        TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
-
-    private const float IconDips = 18f;
-
     private readonly System.Windows.Forms.Timer _hideTimer = new() { Interval = 1500 };
     private readonly WindowFade _fade;
-    private string _glyph = "";
-    private string _text = "";
-    private float? _level;
+    private CardImage? _image;
 
     public OsdForm()
     {
@@ -25,8 +16,7 @@ internal sealed class OsdForm : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
-        BackColor = Theme.Surface;
-        ForeColor = Theme.Ink;
+        BackColor = Theme.Ground;
 
         // Being see-through at all is what lets clicks pass to the window below.
         Opacity = 0.98;
@@ -64,34 +54,32 @@ internal sealed class OsdForm : Form
         Native.DwmSetWindowAttribute(Handle, Native.DWMWA_BORDER_COLOR, ref edge, sizeof(int));
     }
 
-    /// <summary>Shows a message for a moment. <paramref name="level"/> (0..1) adds a level bar.</summary>
-    public void ShowMessage(string glyph, string text, float? level = null)
+    /// <summary>Shows a message for a moment.</summary>
+    public void ShowMessage(string glyph, string text) => ShowDrawn((scale, most) => DrawMessage(glyph, text, scale, most));
+
+    /// <summary>Shows how loud something is, from 0 to 1, for a moment.</summary>
+    /// <param name="name">What it is the volume of.</param>
+    public void ShowLevel(string name, float level, bool muted) => ShowDrawn((scale, most) => DrawLevel(name, level, muted, scale, most));
+
+    private void ShowDrawn(Func<float, int, CardImage> draw)
     {
         var screen = Screen.PrimaryScreen;
         if (screen == null)
             return;
 
-        _glyph = glyph;
-        _text = text;
-        _level = level;
-
         float scale = DeviceDpi / 96f;
-        using var textFont = CreateTextFont(scale);
-
-        int pad = Px(18, scale);
-        int glyphWidth = glyph.Length > 0 ? Px(IconDips, scale) : 0;
-        int textWidth = TextRenderer.MeasureText(text, textFont, Size.Empty, TextFlags).Width;
-        int width = pad + glyphWidth + (glyphWidth > 0 ? Px(10, scale) : 0) + textWidth + pad;
-        if (level != null)
-            width = Math.Max(width, Px(200, scale));
-        int height = Px(level != null ? 54 : 44, scale);
-
-        // Sit just inside the work area, on whichever edge the taskbar is docked.
         Rectangle bounds = screen.Bounds;
         Rectangle work = screen.WorkingArea;
-        int margin = Px(12, scale);
-        int y = work.Top > bounds.Top ? work.Top + margin : work.Bottom - height - margin;
-        Bounds = new Rectangle(work.Left + (work.Width - width) / 2, y, width, height);
+        int margin = (int)MathF.Round(12 * scale);
+
+        var image = draw(scale, work.Width - 2 * margin);
+        _image?.Dispose();
+        _image = image;
+
+        // Sit just inside the work area, on whichever edge the taskbar is docked.
+        Size size = image.Bitmap.Size;
+        int y = work.Top > bounds.Top ? work.Top + margin : work.Bottom - size.Height - margin;
+        Bounds = new Rectangle(work.Left + (work.Width - size.Width) / 2, y, size.Width, size.Height);
 
         Invalidate();
         bool wasVisible = Visible;
@@ -106,46 +94,62 @@ internal sealed class OsdForm : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-
-        float scale = DeviceDpi / 96f;
-        using var textFont = CreateTextFont(scale);
-
-        int pad = Px(18, scale);
-        int textAreaHeight = _level != null ? Height - Px(12, scale) : Height;
-        int x = pad;
-
-        if (_glyph.Length > 0)
-        {
-            int iconSize = Px(IconDips, scale);
-            Glyphs.Draw(e.Graphics, _glyph, new RectangleF(x, (textAreaHeight - iconSize) / 2f, iconSize, iconSize), ForeColor);
-            x += iconSize + Px(10, scale);
-        }
-
-        TextRenderer.DrawText(e.Graphics, _text, textFont, new Rectangle(x, 0, Width - x - pad, textAreaHeight), ForeColor, TextFlags);
-
-        if (_level is float level)
-        {
-            int barHeight = Math.Max(3, Px(4, scale));
-            int barTop = Height - Px(15, scale);
-            int barWidth = Width - 2 * pad;
-            float filled = barWidth * Math.Clamp(level, 0f, 1f);
-
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var track = new SolidBrush(Theme.Track);
-            using var fill = new SolidBrush(Theme.Fill);
-            using (var whole = CardCanvas.Rounded(new RectangleF(pad, barTop, barWidth, barHeight), barHeight / 2f))
-                e.Graphics.FillPath(track, whole);
-            if (filled >= 1f)
-            {
-                using var part = CardCanvas.Rounded(new RectangleF(pad, barTop, Math.Max(barHeight, filled), barHeight), barHeight / 2f);
-                e.Graphics.FillPath(fill, part);
-            }
-        }
+        if (_image != null)
+            e.Graphics.DrawImageUnscaled(_image.Bitmap, 0, 0);
     }
 
-    private static Font CreateTextFont(float scale) => new(Glyphs.TextFontName, 14f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+    // ---- Drawing ----------------------------------------------------------
 
-    private static int Px(float dips, float scale) => (int)MathF.Round(dips * scale);
+    /// <param name="most">The widest it may be; a longer message is cut.</param>
+    public static CardImage DrawMessage(string glyph, string text, float scale, int most)
+    {
+        using var fonts = new CardFonts(scale);
+        int pad = fonts.Px(18);
+        int icon = fonts.Px(18);
+        int left = pad + (glyph.Length > 0 ? icon + fonts.Px(12) : 0);
+        int height = fonts.Px(46);
+        text = CardFonts.Fit(text, fonts.Strong, Math.Max(fonts.Px(60), most - left - pad));
+
+        using var c = new CardCanvas(left + CardFonts.Width(text, fonts.Strong) + pad, height, fonts);
+        if (glyph.Length > 0)
+        {
+            // Amber when something didn't work, red for a microphone that is off.
+            Color colour = glyph == Glyphs.Warning ? Theme.Warm : glyph == Glyphs.MicrophoneOff ? Theme.Alert : Theme.Ink;
+            if (colour != Theme.Ink)
+                Theme.Glow(c.G, new PointF(pad + icon / 2f, height / 2f), fonts.Px(22), Color.FromArgb(60, colour));
+            c.Glyph(glyph, new RectangleF(pad, (height - icon) / 2f, icon, icon), colour);
+        }
+
+        c.TextRow(text, fonts.Strong, left, 0, height, Theme.Ink);
+        return c.Finish();
+    }
+
+    /// <param name="most">The widest it may be; a longer name is cut.</param>
+    public static CardImage DrawLevel(string name, float level, bool muted, float scale, int most)
+    {
+        using var fonts = new CardFonts(scale);
+        int pad = fonts.Px(18);
+        int icon = fonts.Px(18);
+        int left = pad + icon + fonts.Px(12);
+        int width = Math.Min(most, fonts.Px(260));
+        int right = width - pad;
+
+        // A muted level is still said: it is what unmuting goes back to.
+        string percent = $"{MathF.Round(Math.Clamp(level, 0f, 1f) * 100f):0}%";
+        string figure = muted ? $"Muted at {percent}" : percent;
+        int figureWidth = CardFonts.Width(figure, fonts.Strong);
+
+        using var c = new CardCanvas(width, fonts.Px(60), fonts);
+        Color ink = muted ? Theme.Ink3 : Theme.Ink;
+        c.Glyph(muted || level <= 0f ? Glyphs.Mute : Glyphs.Volume, new RectangleF(pad, (c.Height - icon) / 2f, icon, icon), ink);
+
+        int row = fonts.Px(20);
+        int top = fonts.Px(12);
+        c.TextRow(CardFonts.Fit(name, fonts.Body, right - left - figureWidth - fonts.Px(12)), fonts.Body, left, top, row, Theme.Ink2);
+        c.TextRowRight(figure, fonts.Strong, right, top, row, ink);
+        c.Bar(left, top + row + fonts.Px(8), right - left, fonts.Px(6), level, muted ? Theme.Dim : Theme.Sound);
+        return c.Finish();
+    }
 
     protected override void Dispose(bool disposing)
     {
@@ -153,6 +157,8 @@ internal sealed class OsdForm : Form
         {
             _fade.Dispose();
             _hideTimer.Dispose();
+            _image?.Dispose();
+            _image = null;
         }
 
         base.Dispose(disposing);

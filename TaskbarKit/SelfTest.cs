@@ -27,6 +27,9 @@ internal static class SelfTest
         CardStays();
         Skies();
         PanelDrawing();
+        Levels();
+        Wording();
+        Window();
 
         Console.WriteLine(_failed == 0 ? $"all {_passed} checks passed" : $"{_failed} of {_passed + _failed} checks FAILED");
         return _failed == 0 ? 0 : 1;
@@ -127,6 +130,124 @@ internal static class SelfTest
         public int Key => key;
 
         public void Dispose() => gone.Add(key);
+    }
+
+    // ---- Turning a muted app up and down ------------------------------------
+
+    private sealed class PretendVolume : ISimpleAudioVolume
+    {
+        public float Level = 0.4f;
+        public bool Muted = true;
+
+        public int SetMasterVolume(float level, ref Guid context)
+        {
+            Level = level;
+            return 0;
+        }
+
+        public int GetMasterVolume(out float level)
+        {
+            level = Level;
+            return 0;
+        }
+
+        public int SetMute(bool mute, ref Guid context)
+        {
+            Muted = mute;
+            return 0;
+        }
+
+        public int GetMute(out bool mute)
+        {
+            mute = Muted;
+            return 0;
+        }
+    }
+
+    private static void Levels()
+    {
+        var app = new PretendVolume();
+        VolumeCard.SetLevel([app], 0.38f, unmute: false);
+        Check("turning a muted app down leaves it muted", app.Muted && Math.Abs(app.Level - 0.38f) < 0.001f);
+        VolumeCard.SetLevel([app], 0f, unmute: true);
+        Check("nor does nothing at all unmute it", app.Muted);
+        VolumeCard.SetLevel([app], 0.4f, unmute: true);
+        Check("turning it up unmutes it", !app.Muted);
+
+        Check("a load's colour", Theme.Load(69) == Theme.Calm && Theme.Load(70) == Theme.Warm && Theme.Load(90) == Theme.Alert);
+        Check("speeds with their units", SystemCard.Speeds("↓ 1.2M  ↑ 64K") == "↓ 1.2 MB/s  ↑ 64 KB/s", SystemCard.Speeds("↓ 1.2M  ↑ 64K"));
+    }
+
+    // ---- The settings window -------------------------------------------------
+
+    // Made but never shown, with settings of its own.
+    private static void Window()
+    {
+        using var form = new SettingsForm(new AppConfig(), new SettingsHost
+        {
+            ActiveOutputs = () => [],
+            Save = _ => { },
+            GetAutostart = () => false,
+            SetAutostart = _ => { },
+            SuspendHotkeys = () => { },
+            ResumeHotkeys = () => { },
+        }, firstRun: false);
+
+        var headings = new List<Label>();
+        void Look(Control control)
+        {
+            if (control is Label label && label.Font.Name == Glyphs.StrongFontName)
+                headings.Add(label);
+            foreach (Control child in control.Controls)
+                Look(child);
+        }
+
+        Look(form);
+        Check("the settings window's headings are larger than its text", headings.Count > 5 && headings.All(label => label.Font.SizeInPoints > form.Font.SizeInPoints), $"{headings.Count} headings");
+    }
+
+    // ---- What things are called ---------------------------------------------
+
+    private static void Wording()
+    {
+        var american = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        var british = System.Globalization.CultureInfo.GetCultureInfo("en-GB");
+        var now = new DateTime(2026, 3, 14, 21, 0, 0);
+        string Ago(DateTime then) => LauncherCard.Ago(then, now, american);
+        Check("a moment ago", Ago(now.AddSeconds(-30)) == "Now" && Ago(now.AddMinutes(-12)) == "12 min ago" && Ago(now.AddHours(-3)) == "3 h ago");
+        Check("yesterday is the day before", Ago(new DateTime(2026, 3, 13, 1, 0, 0)) == "Yesterday" && Ago(new DateTime(2026, 3, 13, 23, 0, 0)) == "Yesterday");
+        Check("and the day before that is not", Ago(new DateTime(2026, 3, 12, 23, 0, 0)) == "2 days ago");
+        Check("a date in the user's order", Ago(new DateTime(2026, 2, 5)) == "Feb 5" && LauncherCard.Ago(new DateTime(2026, 2, 5), now, british) == "5 Feb", $"{Ago(new DateTime(2026, 2, 5))}, {LauncherCard.Ago(new DateTime(2026, 2, 5), now, british)}");
+
+        // The cheat sheet's columns: broken for height, not by how many.
+        SheetSection Rows(int count) => new("", Enumerable.Range(0, count).Select(_ => new SheetRow("", [])).ToArray());
+        var columns = CheatSheetRenderer.Split([Rows(6), Rows(1), Rows(1), Rows(2)], section => section.Rows.Length);
+        Check("the cheat sheet's columns are even", columns.Length == 2 && columns[0].Length == 1 && columns[1].Length == 3);
+        Check("one section makes one column", CheatSheetRenderer.Split([Rows(3)], section => section.Rows.Length).Length == 1);
+
+        // Asking to close a group must not move the button beside it.
+        var group = new LauncherSection("G", null, Enumerable.Range(0, 4).Select(i => new LauncherCell($"{i}", $"C:\\{i}.exe", true, null)).ToList());
+        using var before = LauncherCard.Draw([group], null, 1f, closing: -1);
+        using var asking = LauncherCard.Draw([group], null, 1f, closing: 0);
+        using var fonts = new CardFonts(1f);
+        int button = fonts.Px(8 + 8) + CardFonts.Width("Start all", fonts.Small) + 18 + 6 + CardFonts.Width("Close all", fonts.Small) + 18;
+        int first = FirstDifference(before.Bitmap, asking.Bitmap);
+        Check("asking to close a group moves no other button", first >= before.Bitmap.Width - button && first < before.Bitmap.Width, $"{first} of {before.Bitmap.Width}");
+    }
+
+    // The leftmost column in which two pictures of a size differ, or their width.
+    private static int FirstDifference(Bitmap a, Bitmap b)
+    {
+        for (int x = 0; x < a.Width; x++)
+        {
+            for (int y = 0; y < a.Height; y++)
+            {
+                if (a.GetPixel(x, y) != b.GetPixel(x, y))
+                    return x;
+            }
+        }
+
+        return a.Width;
     }
 
     private static Native.RECT Box(int left, int right) => new() { Left = left, Top = 0, Right = right, Bottom = 40 };
@@ -291,7 +412,7 @@ internal static class SelfTest
 
         var sheet = CheatSheet.Build(config);
         var section = sheet.Sections.FirstOrDefault(s => s.Title == "Launcher");
-        Check("a group's hotkey is on the cheat sheet", section != null && section.Rows.Any(row => row.Where == "start A"));
+        Check("a group's hotkey is on the cheat sheet", section != null && section.Rows.Any(row => row.Where == "Start A"));
 
         config.Launcher.Enabled = false;
         Check("and not with the launcher off", CheatSheet.Build(config).Sections.All(s => s.Title != "Launcher"));
