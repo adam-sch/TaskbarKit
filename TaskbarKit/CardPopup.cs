@@ -330,14 +330,15 @@ internal sealed class CardPopup : Form
         if (_image == null)
             return;
 
-        // The place under the cursor is lit, like a button on the taskbar.
-        if (_hot >= 0 && _hot < image.Hits.Count)
+        // The place under the cursor is lit, like a button on the taskbar. A
+        // slider isn't: the block of light would hide the level it shows.
+        if (_hot >= 0 && _hot < image.Hits.Count && image.Hits[_hot].Slide == null)
         {
             var hit = image.Hits[_hot];
             var box = hit.Bounds;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var lit = new SolidBrush(Color.FromArgb(22, Color.White));
-            using var shape = CardCanvas.Rounded(box, hit.Round ? Math.Min(box.Width, box.Height) / 2f : 5f * _scale);
+            using var lit = new SolidBrush(Color.FromArgb(26, Color.White));
+            using var shape = CardCanvas.Rounded(box, hit.Round ? Math.Min(box.Width, box.Height) / 2f : CardCanvas.ButtonRadius * _scale);
             e.Graphics.FillPath(lit, shape);
         }
     }

@@ -187,34 +187,49 @@ internal sealed class CardFonts : IDisposable
 {
     public const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
 
+    /// <summary>What the windows with ordinary controls are set in, in points, so that Windows scales it. The caller owns the font.</summary>
+    public static Font ForWindow() => new(Glyphs.TextFontName, 9.5f);
+
+    /// <summary>A heading in such a window.</summary>
+    public static Font ForWindowHeading() => new(Glyphs.StrongFontName, 11f);
+
     public readonly float Scale;
-    public readonly Font Title;
-    public readonly Font Body;
-    public readonly Font Strong;
-    public readonly Font Small;
-    public readonly Font Large;
+
+    // Made when first asked for. No card uses them all, and making one costs
+    // more than setting a word in it.
+    private readonly Font?[] _made = new Font?[9];
+
+    public CardFonts(float scale) => Scale = scale;
+
+    /// <summary>A card's name, at its top.</summary>
+    public Font Title => Get(0, Glyphs.StrongFontName, 14.5f);
+
+    public Font Body => Get(1, Glyphs.TextFontName, 13f);
+
+    /// <summary>The name of a group, and a figure that matters.</summary>
+    public Font Strong => Get(2, Glyphs.StrongFontName, 13f);
+
+    public Font Small => Get(3, Glyphs.TextFontName, 12f);
+
+    public Font Large => Get(4, Glyphs.TextFontName, 26f);
 
     /// <summary>The one line a card leads with.</summary>
-    public readonly Font Head;
+    public Font Head => Get(5, Glyphs.StrongFontName, 18f);
 
     /// <summary>The one figure a card is about.</summary>
-    public readonly Font Hero;
+    public Font Hero => Get(6, Glyphs.LightFontName, 62f);
 
-    public CardFonts(float scale)
-    {
-        Scale = scale;
-        string face = Glyphs.TextFontName;
-        string strong = Glyphs.StrongFontName;
-        Title = new Font(strong, 14.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Body = new Font(face, 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Strong = new Font(strong, 13f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Small = new Font(face, 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Large = new Font(face, 26f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Head = new Font(strong, 18f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-        Hero = new Font(Glyphs.LightFontName, 62f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-    }
+    /// <summary>The name of what a card is about, when it can run to two lines.</summary>
+    public Font Lead => Get(7, Glyphs.StrongFontName, 16f);
+
+    /// <summary>The time, large and light.</summary>
+    public Font Clock => Get(8, Glyphs.LightFontName, 44f);
+
+    private Font Get(int index, string face, float dips) =>
+        _made[index] ??= new Font(face, dips * Scale, FontStyle.Regular, GraphicsUnit.Pixel);
 
     private readonly Dictionary<Font, int> _heights = new();
+    private readonly Dictionary<Font, int> _ascents = new();
 
     public int Px(float dips) => (int)MathF.Round(dips * Scale);
 
@@ -226,9 +241,24 @@ internal sealed class CardFonts : IDisposable
         return height;
     }
 
+    /// <summary>From the top of a line to the foot of its letters.</summary>
+    public int Ascent(Font font)
+    {
+        if (!_ascents.TryGetValue(font, out int ascent))
+        {
+            var family = font.FontFamily;
+            _ascents[font] = ascent = (int)MathF.Round(font.Size * family.GetCellAscent(font.Style) / family.GetEmHeight(font.Style));
+        }
+
+        return ascent;
+    }
+
     public static int Width(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, Flags).Width;
 
     public static int Height(Font font) => TextRenderer.MeasureText("Ag", font, Size.Empty, Flags).Height;
+
+    /// <summary>How wide <see cref="CardCanvas.Key"/> draws a key.</summary>
+    public int KeyWidth(string text) => Width(text, Small) + Px(14);
 
     /// <summary>Cuts text to a width, ending it with an ellipsis.</summary>
     public static string Fit(string text, Font font, int width)
@@ -286,13 +316,8 @@ internal sealed class CardFonts : IDisposable
 
     public void Dispose()
     {
-        Title.Dispose();
-        Body.Dispose();
-        Strong.Dispose();
-        Small.Dispose();
-        Large.Dispose();
-        Head.Dispose();
-        Hero.Dispose();
+        foreach (var font in _made)
+            font?.Dispose();
     }
 }
 
@@ -302,6 +327,22 @@ internal sealed class CardFonts : IDisposable
 /// </summary>
 internal sealed unsafe class CardCanvas : IDisposable
 {
+    /// <summary>How round things are, in DIPs: a tile, a button or a cover on it, and a key.</summary>
+    public const float TileRadius = 8f;
+    public const float ButtonRadius = 6f;
+    public const float KeyRadius = 5f;
+
+    /// <summary>A row of a list, a button under the tiles, and a button on one.</summary>
+    public const float RowDips = 27f;
+    public const float ButtonDips = 30f;
+    public const float SmallButtonDips = 22f;
+
+    // The edge of a button or a key: enough to lift it off a tile.
+    private static readonly Color ButtonEdge = Theme.Blend(Theme.Lifted, Theme.Ink, 0.08);
+
+    // How dark the shade under a tile is, one DIP further down at a time.
+    private static readonly double[] Shade = [0.85, 0.5, 0.2];
+
     private readonly List<CardHit> _hits = new();
     private nint _dc;
     private nint _section;
@@ -415,6 +456,13 @@ internal sealed unsafe class CardCanvas : IDisposable
     public void TextRowRight(string text, Font font, int right, int top, int height, Color color) =>
         TextRight(text, font, right, top + (height - Fonts.LineHeight(font)) / 2, color);
 
+    /// <summary>Quieter text after other text in a row, standing on the same line as that text's font.</summary>
+    public void TextBeside(string text, Font font, Font beside, int x, int top, int height, Color color) =>
+        Text(text, font, x, Beside(font, beside, top + (height - Fonts.LineHeight(beside)) / 2), color);
+
+    // Where text goes to stand on the same line as text in another font.
+    private int Beside(Font font, Font beside, int besideTop) => besideTop + Fonts.Ascent(beside) - Fonts.Ascent(font);
+
     /// <summary>From the card's edge to a tile, and from one tile to the next.</summary>
     public int Edge => Px(8);
 
@@ -432,8 +480,7 @@ internal sealed unsafe class CardCanvas : IDisposable
             int room = Width - 2 * side - CardFonts.Width(title, Fonts.Title) - Px(14);
             if (room > Px(40))
             {
-                int drop = Fonts.LineHeight(Fonts.Title) - Fonts.LineHeight(Fonts.Small) - Px(1);
-                TextRight(CardFonts.Fit(note, Fonts.Small, room), Fonts.Small, Width - side, y + drop, Theme.Ink3);
+                TextRight(CardFonts.Fit(note, Fonts.Small, room), Fonts.Small, Width - side, Beside(Fonts.Small, Fonts.Title, y), Theme.Ink3);
             }
         }
 
@@ -447,17 +494,40 @@ internal sealed unsafe class CardCanvas : IDisposable
         return y + Fonts.LineHeight(Fonts.Small) + Px(4);
     }
 
-    /// <summary>A raised button with its words in the middle.</summary>
-    public void Button(string text, Rectangle box, Action? click, Color? ink = null)
+    /// <summary>A raised button with its words in the middle. A small one goes on a tile, beside other things.</summary>
+    public void Button(string text, Rectangle box, Action? click, Color? ink = null, bool small = false)
     {
-        Fill(box, Theme.Raised, Px(6));
-        Outline(box, Theme.Blend(Theme.Raised, Theme.Ink, 0.07), Px(6), Math.Max(1, Px(1)));
+        Fill(box, Theme.Lifted, Px(ButtonRadius));
+        Outline(box, ButtonEdge, Px(ButtonRadius), Math.Max(1, Px(1)));
         var before = Back;
-        Back = Theme.Raised;
-        TextIn(text, Fonts.Body, box, ink ?? Theme.Ink);
+        Back = Theme.Lifted;
+        TextIn(text, small ? Fonts.Small : Fonts.Body, box, ink ?? Theme.Ink);
         Back = before;
         if (click != null)
             Hit(box, click);
+    }
+
+    /// <summary>How wide a small button with these words is.</summary>
+    public int SmallButtonWidth(string text) => CardFonts.Width(text, Fonts.Small) + Px(18);
+
+    /// <summary>
+    /// A key as it looks on a keyboard, for naming one to press: an edge that
+    /// is thicker underneath. Centred in a row; returns how wide it is.
+    /// </summary>
+    public int Key(string text, int x, int top, int height)
+    {
+        int width = Fonts.KeyWidth(text);
+        int tall = Fonts.LineHeight(Fonts.Small) + Px(6);
+        int line = Math.Max(1, Px(1));
+        var box = new Rectangle(x, top + (height - tall) / 2, width, tall);
+        Fill(box, Theme.Blend(Theme.Lifted, Theme.Ink, 0.16), Px(KeyRadius));
+        var cap = new Rectangle(box.X + line, box.Y + line, box.Width - 2 * line, box.Height - line - Px(2.5f));
+        Fill(cap, Theme.Lifted, Px(KeyRadius) - line);
+        var before = Back;
+        Back = Theme.Lifted;
+        TextIn(text, Fonts.Small, cap, Theme.Ink);
+        Back = before;
+        return width;
     }
 
     public void Rule(int x, int y, int width)
@@ -493,7 +563,7 @@ internal sealed unsafe class CardCanvas : IDisposable
     /// </summary>
     public void Tile(Rectangle box)
     {
-        Fill(box, Theme.Tile, Px(8));
+        Fill(box, Theme.Tile, Px(TileRadius));
         Frame(box);
     }
 
@@ -522,7 +592,7 @@ internal sealed unsafe class CardCanvas : IDisposable
             // The corners are rounded by painting the ground back over them.
             using var around = new GraphicsPath(FillMode.Alternate);
             around.AddRectangle(new RectangleF(box.X - 1, box.Y - 1, box.Width + 2, box.Height + 2));
-            using var shape = Rounded(box, Px(8));
+            using var shape = Rounded(box, Px(TileRadius));
             around.AddPath(shape, false);
             G.FillPath(ground, around);
         }
@@ -535,33 +605,53 @@ internal sealed unsafe class CardCanvas : IDisposable
     // A tile's edge, the line of light along its top and the shade under it.
     private void Frame(Rectangle box)
     {
-        float radius = Px(8);
+        float radius = Px(TileRadius);
         int line = Math.Max(1, Px(1));
 
-        // The shade: two copies a little lower, the further one fainter, and
-        // only where they show from under the tile.
+        // The shade: copies of the tile's foot, each a little lower and
+        // fainter, drawn furthest first and only where they show from under it.
         var state = G.Save();
         using (var shape = Rounded(box, radius))
         {
+            int foot = box.Bottom - (int)radius;
+            G.SetClip(new Rectangle(box.X, foot, box.Width, (int)radius + (Shade.Length + 1) * line));
             G.SetClip(shape, CombineMode.Exclude);
-            Fill(new RectangleF(box.X, box.Y + 2 * line, box.Width, box.Height), Theme.Blend(_ground, Theme.TileShade, 0.5), radius);
-            Fill(new RectangleF(box.X, box.Y + line, box.Width, box.Height), Theme.TileShade, radius);
+            for (int i = Shade.Length; i > 0; i--)
+                Fill(new RectangleF(box.X, foot - 2 * radius + i * line, box.Width, 3 * radius), Theme.Blend(_ground, Theme.TileShade, Shade[i - 1]), radius);
         }
 
         G.Restore(state);
 
         Outline(box, Theme.TileEdge, radius, line);
-        using var light = new SolidBrush(Theme.TileLight);
-        G.FillRectangle(light, box.X + radius, box.Y + line, box.Width - 2 * radius, line);
+
+        // The light is strongest in the middle and gone where the corners begin.
+        var top = new RectangleF(box.X + radius, box.Y + line, box.Width - 2 * radius, line);
+        if (top.Width < 1f)
+            return;
+
+        using var light = new LinearGradientBrush(new RectangleF(top.X - 1f, top.Y, top.Width + 2f, top.Height), Theme.Tile, Theme.Tile, LinearGradientMode.Horizontal)
+        {
+            InterpolationColors = new ColorBlend { Colors = [Theme.Tile, Theme.TileLight, Theme.TileLight, Theme.Tile], Positions = [0f, 0.2f, 0.8f, 1f] },
+        };
+        G.FillRectangle(light, top);
     }
 
-    /// <summary>A level from 0 to 1 as a rounded bar.</summary>
+    /// <summary>
+    /// A level from 0 to 1 as a rounded bar. Like the panel's capsules it is
+    /// brightest where it ends, which is the place that says how much.
+    /// </summary>
     public void Bar(int x, int y, int width, int height, double value, Color? fill = null)
     {
         Fill(new RectangleF(x, y, width, height), Theme.Track, height / 2f);
         float filled = (float)(width * Math.Clamp(value, 0, 1));
-        if (filled >= 1f)
-            Fill(new RectangleF(x, y, Math.Max(height, filled), height), fill ?? Theme.Fill, height / 2f);
+        if (filled < 1f)
+            return;
+
+        Color bright = fill ?? Theme.Fill;
+        var box = new RectangleF(x, y, Math.Max(height, filled), height);
+        using var brush = new LinearGradientBrush(new RectangleF(box.X - 1f, box.Y, box.Width + 2f, box.Height), Theme.Blend(Theme.Track, bright, 0.42), bright, LinearGradientMode.Horizontal);
+        using var shape = Rounded(box, height / 2f);
+        G.FillPath(brush, shape);
     }
 
     /// <summary>
@@ -572,7 +662,8 @@ internal sealed unsafe class CardCanvas : IDisposable
     {
         float x = left + Math.Clamp(level, 0f, 1f) * (right - left);
         x = Math.Clamp(x, left + size / 2f, right - size / 2f);
-        Fill(new RectangleF(x - size / 2f - 2, centreY - size / 2f - 2, size + 4, size + 4), Back, size);
+        int ring = Math.Max(1, Px(2));
+        Fill(new RectangleF(x - size / 2f - ring, centreY - size / 2f - ring, size + 2 * ring, size + 2 * ring), Back, size);
         Fill(new RectangleF(x - size / 2f, centreY - size / 2f, size, size), color, size / 2f);
     }
 

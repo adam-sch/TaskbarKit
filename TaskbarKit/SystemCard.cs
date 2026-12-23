@@ -107,9 +107,8 @@ internal sealed class SystemCard(Func<string?> network) : Card
         int pad = fonts.Px(20);
         int width = fonts.Px(362);
         int right = width - pad;
-        int row = fonts.Px(26);
+        int row = fonts.Px(CardCanvas.RowDips);
         int labelWidth = fonts.Px(78);
-        int figure = fonts.Px(104);
         int thick = fonts.Px(6);
 
         using var c = new CardCanvas(width, fonts.Px(560), fonts);
@@ -120,15 +119,23 @@ internal sealed class SystemCard(Func<string?> network) : Card
 
         // ---- Processor ----------------------------------------------------
 
+        // The bars end just short of the widest figure, memory's. It is given
+        // the room of a two-digit one, so the bars don't move as it changes.
+        string of = now != null ? $" of {Gigabytes(now.MemoryTotalBytes)} GB" : "";
+        string used = now != null ? Gigabytes(now.MemoryUsedBytes) : "";
+        int ofWidth = CardFonts.Width(now != null ? of : " of 00.0 GB", fonts.Small);
+        int figure = Math.Max(CardFonts.Width(used, fonts.Strong), CardFonts.Width("00.0", fonts.Strong)) + ofWidth + fonts.Px(14);
+
         int barLeft = pad + labelWidth;
         int barRight = right - figure;
         double cpu = (now?.CpuPercent ?? 0) / 100.0;
         c.TextRow("Processor", fonts.Body, pad, y, row, Theme.Ink2);
-        c.Bar(barLeft, y + (row - thick) / 2, barRight - barLeft, thick, cpu, Level(cpu));
-        c.TextRowRight(now != null ? $"{Math.Round(now.CpuPercent):0}%" : "…", fonts.Strong, right, y, row, Theme.Ink);
+        c.Bar(barLeft, y + (row - thick) / 2, barRight - barLeft, thick, cpu, Theme.Load(cpu * 100));
+        c.TextRowRight(now != null ? $"{Math.Round(now.CpuPercent):0}%" : "…", fonts.Strong, right, y, row, FigureInk(cpu));
         y += row;
 
-        // Each core as a small column that fills from the bottom.
+        // Each core as a small column that fills from the bottom, quieter than
+        // the bar above it until it has a load worth a look.
         // Before the first reading the columns are drawn empty, so the card
         // is the same size when the figures arrive.
         var cores = now?.CoreLoads ?? new double[Math.Clamp(Environment.ProcessorCount, 1, 64)];
@@ -141,6 +148,7 @@ internal sealed class SystemCard(Func<string?> network) : Card
             int span = width - 2 * pad;
             float gap = Math.Max(2f, fonts.Px(3));
             float each = (span - gap * (perRow - 1)) / perRow;
+            int corner = fonts.Px(2);
             if (each >= 3f)
             {
                 for (int i = 0; i < cores.Length; i++)
@@ -148,10 +156,10 @@ internal sealed class SystemCard(Func<string?> network) : Card
                     float x = pad + i % perRow * (each + gap);
                     float rowTop = y + i / perRow * (tall + gap);
                     double load = Math.Clamp(cores[i], 0, 1);
-                    c.Fill(new RectangleF(x, rowTop, each, tall), Theme.Track, fonts.Px(2));
+                    c.Fill(new RectangleF(x, rowTop, each, tall), Theme.Track, corner);
                     float filled = (float)(tall * load);
                     if (filled >= 1f)
-                        c.Fill(new RectangleF(x, rowTop + tall - filled, each, filled), Level(load), Math.Min(fonts.Px(2), filled / 2f));
+                        c.Fill(new RectangleF(x, rowTop + tall - filled, each, filled), CoreColour(load), Math.Min(corner, filled / 2f));
                 }
 
                 y += rows * tall + (int)MathF.Ceiling((rows - 1) * gap) + fonts.Px(8);
@@ -166,12 +174,11 @@ internal sealed class SystemCard(Func<string?> network) : Card
 
         double memory = now is { MemoryTotalBytes: > 0 } ? (double)now.MemoryUsedBytes / now.MemoryTotalBytes : 0;
         c.TextRow("Memory", fonts.Body, pad, y, row, Theme.Ink2);
-        c.Bar(barLeft, y + (row - thick) / 2, barRight - barLeft, thick, memory, Level(memory));
+        c.Bar(barLeft, y + (row - thick) / 2, barRight - barLeft, thick, memory, Theme.Load(memory * 100));
         if (now != null)
         {
-            string of = $" of {Gigabytes(now.MemoryTotalBytes)} GB";
-            c.TextRowRight(of, fonts.Small, right, y + fonts.Px(1), row, Theme.Ink3);
-            c.TextRowRight(Gigabytes(now.MemoryUsedBytes), fonts.Strong, right - CardFonts.Width(of, fonts.Small), y, row, Theme.Ink);
+            c.TextBeside(of, fonts.Small, fonts.Strong, right - ofWidth, y, row, Theme.Ink3);
+            c.TextRowRight(used, fonts.Strong, right - ofWidth, y, row, FigureInk(memory));
         }
         else
         {
@@ -183,7 +190,7 @@ internal sealed class SystemCard(Func<string?> network) : Card
         if (!string.IsNullOrEmpty(model.Network))
         {
             c.TextRow("Network", fonts.Body, pad, y, row, Theme.Ink2);
-            c.TextRowRight(model.Network, fonts.Body, right, y, row, Theme.Ink);
+            c.TextRowRight(Speeds(model.Network), fonts.Body, right, y, row, Theme.Ink);
             y += row;
         }
 
@@ -198,11 +205,13 @@ internal sealed class SystemCard(Func<string?> network) : Card
         int column = (width - 2 * pad - gutter) / 2;
         int second = pad + column + gutter;
         int line = fonts.Px(22);
-        c.Label("Most processor", pad, y);
-        int top = c.Label("Most memory", second, y);
+        c.Label("Top by processor", pad, y);
+        int top = c.Label("Top by memory", second, y);
 
         var byCpu = Apps(now?.TopCpu);
         var byMemory = Apps(now?.TopMemory);
+        if (now == null)
+            c.TextRow("Reading…", fonts.Body, pad, top, line, Theme.Ink3);
         for (int i = 0; i < Rows; i++)
         {
             int rowTop = top + i * line;
@@ -225,7 +234,7 @@ internal sealed class SystemCard(Func<string?> network) : Card
         // On the ground, in line with the title above and the tiles' edge.
         int edge = c.Edge;
         int side = fonts.Px(16);
-        int tall2 = fonts.Px(30);
+        int tall2 = fonts.Px(CardCanvas.ButtonDips);
         int buttonWidth = CardFonts.Width("Task Manager", fonts.Body) + fonts.Px(28);
         if (now != null)
         {
@@ -251,7 +260,7 @@ internal sealed class SystemCard(Func<string?> network) : Card
         string name = CardFonts.Fit(app.Name, fonts.Body, room);
         c.TextRow(name, fonts.Body, x, top, height, ink == Theme.Ink ? Theme.Ink2 : Theme.Ink3);
         if (count.Length > 0)
-            c.TextRow(count, fonts.Small, x + CardFonts.Width(name, fonts.Body) + fonts.Px(5), top + fonts.Px(1), height, Theme.Ink3);
+            c.TextBeside(count, fonts.Small, fonts.Body, x + CardFonts.Width(name, fonts.Body) + fonts.Px(5), top, height, Theme.Ink3);
         c.TextRowRight(value, fonts.Body, x + width, top, height, ink);
     }
 
@@ -260,8 +269,21 @@ internal sealed class SystemCard(Func<string?> network) : Card
         (list ?? []).Where(app => !app.Name.Equals("Memory Compression", StringComparison.OrdinalIgnoreCase)
             && !app.Name.Equals("Idle", StringComparison.OrdinalIgnoreCase)).Take(Rows).ToList();
 
-    // Bars turn amber when what they measure is nearly used up.
-    private static Color Level(double share) => share >= 0.85 ? Theme.Warm : Theme.Fill;
+    // A figure is only coloured once there is next to nothing left.
+    private static Color FigureInk(double share) => Theme.Load(share * 100) == Theme.Alert ? Theme.Alert : Theme.Ink;
+
+    // A wall of green would say nothing, so an easy core is a dimmed one. One
+    // core that is full is an everyday thing while the rest have room, so it
+    // is amber, and red is left to the processor as a whole.
+    private static Color CoreColour(double load) => Theme.Load(load * 100) == Theme.Calm ? CalmCore : Theme.Warm;
+
+    private static readonly Color CalmCore = Theme.Blend(Theme.Track, Theme.Calm, 0.6);
+
+    /// <summary>
+    /// The panel's short speeds with their units written out: "1.2M" is
+    /// "1.2 MB/s" here, where there is room to say it.
+    /// </summary>
+    internal static string Speeds(string brief) => brief.Replace("K", " KB/s").Replace("M", " MB/s");
 
     private static string Gigabytes(long bytes) => (bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.CurrentCulture);
 

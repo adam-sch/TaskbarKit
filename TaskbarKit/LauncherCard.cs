@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Drawing.Imaging;
 
 namespace TaskbarKit;
@@ -69,6 +70,10 @@ internal sealed class LauncherCard(LauncherHost host) : Card
 
     // The group whose "Close all" has been pressed once and waits for a second press.
     private LauncherGroupConfig? _closing;
+    private long _closingAt;
+
+    // How long it waits. A press long after the question is not an answer to it.
+    private const long SureMs = 4000;
 
     // Which apps are running is looked at again every couple of seconds.
     public override int RefreshMs => 2000;
@@ -76,7 +81,11 @@ internal sealed class LauncherCard(LauncherHost host) : Card
     public override bool Tick()
     {
         Read();
-        return false;
+        if (_closing == null || Environment.TickCount64 - _closingAt < SureMs)
+            return false;
+
+        _closing = null;
+        return true;
     }
 
     public override void Closed()
@@ -110,7 +119,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             if (config.ShowClaude && _claude is { Count: > 0 } links)
             {
                 claude = new LauncherSection("Claude", null, links.Select(link => Cell(link.Name, link.Target)).ToList(),
-                    _claudeRecent.Select(link => new LauncherRow(link.Name, link.When is { } when ? Ago(when) : "", link.Target)).ToList());
+                    _claudeRecent.Select(link => new LauncherRow(link.Name, link.When is { } when ? Ago(when.ToLocalTime(), DateTime.Now, CultureInfo.CurrentCulture) : "", link.Target)).ToList());
             }
         }
 
@@ -151,8 +160,10 @@ internal sealed class LauncherCard(LauncherHost host) : Card
                 g.DrawImage(whole.Bitmap, new Rectangle(0, 0, width, room), new Rectangle(0, top, width, room), GraphicsUnit.Pixel);
                 int thumb = Math.Max(bar * 8, (int)((long)room * room / whole.Bitmap.Height));
                 int y = (int)((long)(room - thumb) * top / most);
-                using var brush = new SolidBrush(Color.FromArgb(120, 255, 255, 255));
-                g.FillRectangle(brush, width - bar - 1, y, bar, thumb);
+                using var brush = new SolidBrush(Theme.Ink3);
+                using var shape = CardCanvas.Rounded(new RectangleF(width - bar - 1, y, bar, thumb), bar / 2f);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.FillPath(brush, shape);
             }
 
             var view = new Rectangle(0, 0, width, room);
@@ -187,19 +198,26 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             Thread.Sleep(20);
     }
 
-    // How long ago, in a word or two.
-    private static string Ago(DateTime utc)
+    /// <summary>
+    /// How long ago, in a word or two. Yesterday is the day before this one,
+    /// not any time a day and a bit ago, and a date is in the user's order.
+    /// </summary>
+    internal static string Ago(DateTime then, DateTime now, CultureInfo culture)
     {
-        var gone = DateTime.UtcNow - utc;
+        var gone = now - then;
         if (gone < TimeSpan.FromMinutes(2))
-            return "now";
+            return "Now";
         if (gone < TimeSpan.FromHours(1))
             return $"{(int)gone.TotalMinutes} min ago";
-        if (gone < TimeSpan.FromHours(24))
-            return $"{(int)gone.TotalHours} h ago";
-        if (gone < TimeSpan.FromDays(7))
-            return (int)gone.TotalDays == 1 ? "yesterday" : $"{(int)gone.TotalDays} days ago";
-        return utc.ToLocalTime().ToString("MMM d");
+
+        int days = (now.Date - then.Date).Days;
+        return days switch
+        {
+            <= 0 => $"{(int)gone.TotalHours} h ago",
+            1 => "Yesterday",
+            < 7 => $"{days} days ago",
+            _ => then.ToString(culture.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM"), culture),
+        };
     }
 
     /// <summary>
@@ -227,7 +245,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             c.BeginTile(y);
             int line = fonts.LineHeight(fonts.Body);
             int at = y + fonts.Px(12);
-            c.Text("Groups of things to start", fonts.Strong, left + fonts.Px(4), at, Theme.Ink);
+            c.Text("No groups yet", fonts.Strong, left + fonts.Px(4), at, Theme.Ink);
             at += fonts.LineHeight(fonts.Strong) + fonts.Px(4);
             foreach (string text in CardFonts.Wrap("Put the apps you open together in a group: start one with a click, or all of them at once.", fonts.Body, inner - fonts.Px(8), 3))
             {
@@ -255,27 +273,31 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             // for it alone would be mostly empty.
             bool addAbove = AddsAbove(section.Cells.Count, columns);
 
-            int buttonHeight = fonts.Px(22);
+            int buttonHeight = fonts.Px(CardCanvas.SmallButtonDips);
             int buttonTop = y + (headerHeight - buttonHeight) / 2 + fonts.Px(1);
             if (section.Cells.Count > 0)
             {
                 string startText = "Start all";
-                var start = new Rectangle(right - CardFonts.Width(startText, fonts.Small) - fonts.Px(18), buttonTop, CardFonts.Width(startText, fonts.Small) + fonts.Px(18), buttonHeight);
-                SmallButton(c, fonts, startText, start, group == null ? null : () => card!.StartAll(group), Theme.Ink);
+                int startWidth = c.SmallButtonWidth(startText);
+                var start = new Rectangle(right - startWidth, buttonTop, startWidth, buttonHeight);
+                c.Button(startText, start, group == null ? null : () => card!.StartAll(group), running == section.Cells.Count ? Theme.Ink3 : Theme.Ink, small: true);
                 right = start.Left - fonts.Px(6);
 
                 if (running > 0)
                 {
-                    string closeText = closing == index ? "Sure?" : "Close all";
-                    var close = new Rectangle(right - CardFonts.Width(closeText, fonts.Small) - fonts.Px(18), buttonTop, CardFonts.Width(closeText, fonts.Small) + fonts.Px(18), buttonHeight);
-                    SmallButton(c, fonts, closeText, close, group == null ? null : () => card!.CloseAll(group), closing == index ? Theme.Warm : Theme.Ink2);
+                    // As wide for the question as for the words it takes the
+                    // place of, so that no other button slides under the cursor.
+                    const string closeText = "Close all", sureText = "Sure?";
+                    int closeWidth = Math.Max(c.SmallButtonWidth(closeText), c.SmallButtonWidth(sureText));
+                    var close = new Rectangle(right - closeWidth, buttonTop, closeWidth, buttonHeight);
+                    c.Button(closing == index ? sureText : closeText, close, group == null ? null : () => card!.CloseAll(group), closing == index ? Theme.Warm : Theme.Ink2, small: true);
                     right = close.Left - fonts.Px(6);
                 }
 
                 if (addAbove)
                 {
                     var add = new Rectangle(right - fonts.Px(26), buttonTop, fonts.Px(26), buttonHeight);
-                    SmallButton(c, fonts, "", add, group == null ? null : () => card!.AddMenu(group), Theme.Ink2);
+                    c.Button("", add, group == null ? null : () => card!.AddMenu(group), small: true);
                     using (var pen = new Pen(Theme.Ink2, Math.Max(1f, MathF.Round(1.5f * scale))))
                     {
                         float arm = fonts.Px(10) / 2f;
@@ -295,7 +317,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             int after = nameLeft + CardFonts.Width(shown, fonts.Strong) + fonts.Px(8);
             string note = running > 0 ? $"{running} of {section.Cells.Count} running" : section.Hotkey?.Trim() ?? "";
             if (note.Length > 0 && after + CardFonts.Width(note, fonts.Small) < right)
-                c.TextRow(note, fonts.Small, after, y + fonts.Px(2), headerHeight, Theme.Ink3);
+                c.TextBeside(note, fonts.Small, fonts.Strong, after, y + fonts.Px(1), headerHeight, Theme.Ink3);
 
             if (group != null)
                 c.Hit(new Rectangle(header.X, header.Y, Math.Max(1, right - header.X), header.Height), menu: at => card!.GroupMenu(group, at));
@@ -360,9 +382,9 @@ internal sealed class LauncherCard(LauncherHost host) : Card
                 {
                     var box = new Rectangle(left, bottom, inner, rowHeight);
                     int noteWidth = row.Note.Length > 0 ? CardFonts.Width(row.Note, fonts.Small) + fonts.Px(10) : 0;
-                    c.TextRow(CardFonts.Fit(row.Name, fonts.Body, box.Width - noteWidth - fonts.Px(12)), fonts.Body, box.X + fonts.Px(6), box.Y, box.Height, Theme.Ink);
+                    c.TextRow(CardFonts.Fit(row.Name, fonts.Body, box.Width - noteWidth - fonts.Px(8)), fonts.Body, box.X + fonts.Px(4), box.Y, box.Height, Theme.Ink);
                     if (row.Note.Length > 0)
-                        c.TextRowRight(row.Note, fonts.Small, box.Right - fonts.Px(6), box.Y, box.Height, Theme.Ink3);
+                        c.TextRowRight(row.Note, fonts.Small, box.Right - fonts.Px(4), box.Y, box.Height, Theme.Ink3);
                     if (card != null)
                         c.Hit(box, () => card.OpenLink(row.Name, row.Target));
                     bottom += rowHeight;
@@ -373,12 +395,13 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         }
 
         // On the ground below the tiles, like every card's buttons.
-        int gap = fonts.Px(6);
+        int gap = fonts.Px(8);
+        int buttons = fonts.Px(CardCanvas.ButtonDips);
         int half = (width - 2 * c.Edge - gap) / 2;
-        var newGroup = new Rectangle(c.Edge, y, half, fonts.Px(30));
-        var edit = new Rectangle(newGroup.Right + gap, y, width - c.Edge - newGroup.Right - gap, fonts.Px(30));
+        var newGroup = new Rectangle(c.Edge, y, half, buttons);
+        var edit = new Rectangle(newGroup.Right + gap, y, width - c.Edge - newGroup.Right - gap, buttons);
         c.Button("New group", newGroup, card == null ? null : card.NewGroupMenu);
-        c.Button("Edit…", edit, card == null ? null : () =>
+        c.Button("Launcher settings…", edit, card == null ? null : () =>
         {
             card.Dismiss?.Invoke();
             card._host.OpenSettings();
@@ -409,18 +432,6 @@ internal sealed class LauncherCard(LauncherHost host) : Card
     private static Rectangle Inset(Rectangle box, CardFonts fonts) =>
         Rectangle.Inflate(box, -fonts.Px(2), -fonts.Px(2));
 
-    private static void SmallButton(CardCanvas c, CardFonts fonts, string text, Rectangle box, Action? click, Color ink)
-    {
-        c.Fill(box, Theme.Lifted, fonts.Px(6));
-        c.Outline(box, Theme.TileEdge, fonts.Px(6));
-        var back = c.Back;
-        c.Back = Theme.Lifted;
-        c.TextIn(text, fonts.Small, box, ink);
-        c.Back = back;
-        if (click != null)
-            c.Hit(box, click);
-    }
-
     private static void DrawCell(CardCanvas c, CardFonts fonts, LauncherCell cell, Rectangle box, int icon, Action? click, Action<Point>? menu)
     {
         var place = new Rectangle(box.X + (box.Width - icon) / 2, box.Y + fonts.Px(8), icon, icon);
@@ -441,14 +452,14 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         }
 
         int labelTop = place.Bottom + fonts.Px(7);
-        string label = CardFonts.Fit(cell.Name, fonts.Small, box.Width - fonts.Px(8));
+        string label = CardFonts.Fit(cell.Name, fonts.Small, box.Width - fonts.Px(4));
         c.TextCentred(label, fonts.Small, box.X, box.Width, labelTop, cell.Running ? Theme.Ink : Theme.Ink2);
 
         // Running: a short bar under the icon, the way the taskbar marks it.
         if (cell.Running)
         {
             int bar = fonts.Px(12);
-            c.Fill(new RectangleF(box.X + (box.Width - bar) / 2f, place.Bottom + fonts.Px(3f), bar, Math.Max(2, fonts.Px(2.5f))), Theme.Ink2, fonts.Px(1.5f));
+            c.Fill(new RectangleF(box.X + (box.Width - bar) / 2f, place.Bottom + fonts.Px(3f), bar, Math.Max(2, fonts.Px(2.5f))), Theme.Calm, fonts.Px(1.5f));
         }
 
         if (click != null || menu != null)
@@ -612,6 +623,7 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         if (!ReferenceEquals(_closing, group))
         {
             _closing = group;
+            _closingAt = Environment.TickCount64;
             return;
         }
 
@@ -755,6 +767,19 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         menu.Items.Add(Item("Start all", () => StartAll(group), group.Items.Count > 0));
         menu.Items.Add(Item("Close all", () =>
         {
+            // The same question as the button asks, on that button. Without
+            // one there is nothing known to be running, and nothing to ask.
+            bool running;
+            lock (_gate)
+                running = group.Items.Any(item => _running.Contains(item.Target));
+            if (running)
+            {
+                _closing = null;
+                CloseAll(group);
+                Redraw?.Invoke();
+                return;
+            }
+
             Launcher.CloseGroup(group);
             Read();
         }, group.Items.Count > 0));

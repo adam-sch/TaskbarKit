@@ -57,7 +57,7 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | Play or pause | Middle-click what's playing on the panel |
 | Open a part's card | Rest the cursor on that part of the panel, or click it. Move away and it closes |
 | Start something | Click the launcher's button on the panel, then an item, or **Start all** for its whole group. The groups are in the tray menu too, under **Launch** |
-| Change the launcher | Click **Add** at the end of a group, or right-click an item or a group's name. **Edit…** opens its page in the settings |
+| Change the launcher | Click **Add** at the end of a group, or right-click an item or a group's name. **Launcher settings…** opens its page in the settings |
 | Use a card | Click its buttons and rows, drag its sliders, or scroll over a slider or the calendar |
 | Cheat sheet | Hold Alt over empty taskbar space, or over a bar on another monitor |
 | This app's menu | Right-click the tray icon, or a bar on another monitor |

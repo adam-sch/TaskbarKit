@@ -39,7 +39,7 @@ internal sealed record MediaActions(Action Previous, Action PlayPause, Action Ne
 /// </summary>
 internal sealed class MediaCard(MediaService media) : Card
 {
-    private const float ArtDips = 76f;
+    private const float ArtDips = 84f;
 
     // How long the cursor must rest on the bar, button still down, before a
     // drag counts as having stopped. A released button counts at once.
@@ -52,6 +52,10 @@ internal sealed class MediaCard(MediaService media) : Card
     // How long to wait before asking again after a read that came back empty
     // while something is playing.
     private const int RetryMs = 350;
+
+    // Solid, so the button that matters most reads at a glance.
+    private const string PlaySolid = "\uF5B0";
+    private const string PauseSolid = "\uF8AE";
 
     private readonly object _sync = new();
 
@@ -309,24 +313,24 @@ internal sealed class MediaCard(MediaService media) : Card
 
         int art = fonts.Px(ArtDips);
         var artBox = new Rectangle(pad, y, art, art);
-        DrawArt(c, model.Art, artBox, fonts.Px(6));
+        DrawArt(c, model.Art, artBox, fonts.Px(CardCanvas.ButtonRadius));
 
-        int textLeft = artBox.Right + fonts.Px(12);
+        int textLeft = artBox.Right + fonts.Px(14);
         int room = right - textLeft;
         string title = model.Title.Length > 300 ? model.Title[..300] : model.Title;
-        var titleLines = CardFonts.Wrap(title, fonts.Strong, room, model.Artist.Length > 0 && model.Album.Length > 0 ? 2 : 3);
-        int strong = fonts.LineHeight(fonts.Strong);
+        var titleLines = CardFonts.Wrap(title, fonts.Lead, room, model.Artist.Length > 0 && model.Album.Length > 0 ? 2 : 3);
+        int lead = fonts.LineHeight(fonts.Lead);
         int body = fonts.LineHeight(fonts.Body);
         int small = fonts.LineHeight(fonts.Small);
-        int block = titleLines.Count * strong
+        int block = titleLines.Count * lead
             + (model.Artist.Length > 0 ? fonts.Px(3) + body : 0)
             + (model.Album.Length > 0 ? fonts.Px(2) + small : 0);
 
         int line = y + Math.Max(0, (art - block) / 2);
         foreach (string text in titleLines)
         {
-            c.Text(text, fonts.Strong, textLeft, line, Theme.Ink);
-            line += strong;
+            c.Text(text, fonts.Lead, textLeft, line, Theme.Ink);
+            line += lead;
         }
 
         if (model.Artist.Length > 0)
@@ -364,7 +368,7 @@ internal sealed class MediaCard(MediaService media) : Card
 
             c.TextRow(at, fonts.Small, pad, y, rowTall, Theme.Ink2);
             c.TextRowRight(length, fonts.Small, right, y, rowTall, Theme.Ink3);
-            c.Bar(barLeft, y + (rowTall - thick) / 2, barRight - barLeft, thick, share, model.Playing ? Theme.Fill : Theme.Ink3);
+            c.Bar(barLeft, y + (rowTall - thick) / 2, barRight - barLeft, thick, share, model.Playing ? Theme.Tune : Theme.Ink3);
             if (timed && model.CanSeek)
             {
                 c.Knob(barLeft, barRight, y + rowTall / 2, (float)share, fonts.Px(10), model.Playing ? Theme.Ink : Theme.Ink2);
@@ -391,7 +395,7 @@ internal sealed class MediaCard(MediaService media) : Card
         // The one that matters most is the one filled in.
         c.Fill(play, model.CanPlayPause ? Theme.Fill : Theme.Lifted, big / 2f);
         int playGlyph = fonts.Px(14);
-        c.Glyph(model.Playing ? Glyphs.Pause : Glyphs.Play, Centred(play, playGlyph), model.CanPlayPause ? Theme.Surface : Theme.Dim);
+        c.Glyph(model.Playing ? PauseSolid : PlaySolid, Centred(play, playGlyph), model.CanPlayPause ? Theme.Ground : Theme.Dim);
         if (model.CanPlayPause && actions != null)
             c.Hit(play, actions.PlayPause, round: true);
 

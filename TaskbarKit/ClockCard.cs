@@ -46,31 +46,29 @@ internal sealed class ClockCard : Card
         using var c = new CardCanvas(width, fonts.Px(440), fonts);
         int y = c.Edge;
         c.BeginTile(y);
-        y += fonts.Px(7);
 
-        // The time. The AM or PM sits where the widest time would end, so it
+        // The time, whose line has room of its own above the digits. The AM or PM sits where the widest time would end, so it
         // stays put as the digits change.
         bool twelveHour = Theme.TwelveHour(culture);
         string time = now.ToString(twelveHour ? "h:mm:ss" : "H:mm:ss", culture);
-        c.Text(time, fonts.Large, pad, y, Theme.Ink);
+        c.Text(time, fonts.Clock, pad - fonts.Px(2), y, Theme.Ink);
         if (twelveHour)
         {
             string widest = string.Concat(time.Select(ch => char.IsDigit(ch) ? '0' : ch));
-            int after = pad + Math.Max(CardFonts.Width(time, fonts.Large), CardFonts.Width(widest, fonts.Large)) + fonts.Px(6);
-            int drop = fonts.LineHeight(fonts.Large) - fonts.LineHeight(fonts.Body) - fonts.Px(4);
-            c.Text(now.ToString("tt", culture), fonts.Body, after, y + drop, Theme.Ink2);
+            int after = pad + Math.Max(CardFonts.Width(time, fonts.Clock), CardFonts.Width(widest, fonts.Clock)) + fonts.Px(5);
+            c.TextBeside(now.ToString("tt", culture), fonts.Strong, fonts.Clock, after, y, fonts.LineHeight(fonts.Clock), Theme.Ink2);
         }
 
-        string utc = "UTC " + now.ToUniversalTime().ToString(twelveHour ? "h:mm tt" : "H:mm", culture);
-        c.TextRight(utc, fonts.Small, width - pad, y + fonts.Px(5), Theme.Ink3);
-        y += fonts.LineHeight(fonts.Large) + fonts.Px(2);
+        y += fonts.LineHeight(fonts.Clock) + fonts.Px(1);
 
         c.Text(CardFonts.Fit(now.ToString("D", culture), fonts.Body, width - 2 * pad), fonts.Body, pad, y, Theme.Ink2);
         y += fonts.LineHeight(fonts.Body) + fonts.Px(3);
 
         int daysInYear = DateTime.IsLeapYear(now.Year) ? 366 : 365;
         string facts = $"Week {WeekOf(now, culture)}  ·  Day {now.DayOfYear} of {daysInYear}";
-        c.Text(facts, fonts.Small, pad, y, Theme.Ink3);
+        string utc = "UTC " + now.ToUniversalTime().ToString(twelveHour ? "h:mm tt" : "H:mm", culture);
+        c.Text(CardFonts.Fit(facts, fonts.Small, width - 2 * pad - CardFonts.Width(utc, fonts.Small) - fonts.Px(8)), fonts.Small, pad, y, Theme.Ink3);
+        c.TextRight(utc, fonts.Small, width - pad, y, Theme.Ink3);
         y = c.EndTile(y + fonts.LineHeight(fonts.Small) + fonts.Px(10));
 
         c.BeginTile(y);
@@ -81,9 +79,11 @@ internal sealed class ClockCard : Card
         int calendarTop = y;
         c.TextRow(month.ToString("MMMM yyyy", culture), fonts.Strong, pad, y, row, Theme.Ink);
 
+        // The arrows stand over the last two days of the week.
+        int gridLeft = pad + weekColumn;
         int button = fonts.Px(24);
-        var next = new Rectangle(width - pad - button, y + (row - button) / 2, button, button);
-        var previous = new Rectangle(next.Left - button - fonts.Px(2), next.Top, button, button);
+        var next = new Rectangle(gridLeft + 6 * cell + (cell - button) / 2, y + (row - button) / 2, button, button);
+        var previous = new Rectangle(next.Left - cell, next.Top, button, button);
         int glyph = fonts.Px(11);
         c.Glyph(Glyphs.ChevronLeft, Centred(previous, glyph), Theme.Ink2);
         c.Glyph(Glyphs.ChevronRight, Centred(next, glyph), Theme.Ink2);
@@ -91,19 +91,16 @@ internal sealed class ClockCard : Card
         Rectangle today = Rectangle.Empty;
         if (monthOffset != 0)
         {
-            int todayWidth = CardFonts.Width("Today", fonts.Small) + fonts.Px(14);
-            today = new Rectangle(previous.Left - todayWidth - fonts.Px(4), next.Top + fonts.Px(1), todayWidth, button - fonts.Px(2));
-            c.Fill(today, Theme.Lifted, fonts.Px(5));
-            c.Back = Theme.Lifted;
-            c.TextIn("Today", fonts.Small, today, Theme.Ink2);
-            c.Back = Theme.Tile;
+            int todayWidth = c.SmallButtonWidth("Today");
+            int todayTall = fonts.Px(CardCanvas.SmallButtonDips);
+            today = new Rectangle(previous.Left - todayWidth - fonts.Px(4), y + (row - todayTall) / 2, todayWidth, todayTall);
+            c.Button("Today", today, null, small: true);
         }
 
         y += row + fonts.Px(2);
 
         // Day names, starting on the day the week starts on here.
         int first = (int)format.FirstDayOfWeek;
-        int gridLeft = pad + weekColumn;
         for (int i = 0; i < 7; i++)
         {
             string name = format.ShortestDayNames[(first + i) % 7];
@@ -117,7 +114,7 @@ internal sealed class ClockCard : Card
         int dot = fonts.Px(24);
         for (int week = 0; week < 6; week++)
         {
-            c.TextRow(WeekOf(day, culture).ToString(culture), fonts.Small, pad + fonts.Px(2), y, row, Theme.Dim);
+            c.TextRow(WeekOf(day, culture).ToString(culture), fonts.Small, pad, y, row, Theme.Ink3);
             for (int i = 0; i < 7; i++)
             {
                 var box = new Rectangle(gridLeft + i * cell, y, cell, row);
@@ -126,7 +123,7 @@ internal sealed class ClockCard : Card
                 {
                     c.Fill(new RectangleF(box.Left + (cell - dot) / 2f, box.Top + (row - dot) / 2f, dot, dot), Theme.Fill, dot / 2f);
                     c.Back = Theme.Fill;
-                    c.TextIn(number, fonts.Strong, box, Theme.Surface);
+                    c.TextIn(number, fonts.Strong, box, Theme.Ground);
                     c.Back = Theme.Tile;
                 }
                 else
@@ -189,24 +186,48 @@ internal sealed class MicCard(Func<string?> hotkey, Action unmute) : Card
     {
         using var fonts = new CardFonts(scale);
         int pad = fonts.Px(20);
-        string note = hotkey != null ? $"{hotkey} turns it back on." : "Apps can't hear you.";
-        int width = pad * 2 + Math.Max(fonts.Px(210), CardFonts.Width(note, fonts.Body));
+        int disc = fonts.Px(34);
+        int icon = fonts.Px(18);
+        int left = pad + disc + fonts.Px(12);
+        const string press = "Press", undo = "to unmute";
+        int gap = fonts.Px(6);
 
-        using var c = new CardCanvas(width, fonts.Px(180), fonts);
+        int pressWidth = hotkey != null ? CardFonts.Width(press, fonts.Body) : 0;
+        int noteWidth = hotkey != null
+            ? pressWidth + gap + fonts.KeyWidth(hotkey) + gap + CardFonts.Width(undo, fonts.Body)
+            : CardFonts.Width("Apps can't hear you", fonts.Body);
+        int width = left + Math.Max(fonts.Px(170), noteWidth) + pad;
+
+        using var c = new CardCanvas(width, fonts.Px(125), fonts);
         int y = c.Edge;
         c.BeginTile(y);
-        y += fonts.Px(10);
+        y += fonts.Px(12);
 
-        int icon = fonts.Px(18);
         int titleHeight = fonts.LineHeight(fonts.Title);
-        c.Glyph(Glyphs.MicrophoneOff, new RectangleF(pad, y + (titleHeight - icon) / 2f, icon, icon), Theme.Alert);
-        c.Text("Microphone muted", fonts.Title, pad + icon + fonts.Px(8), y, Theme.Ink);
-        y += titleHeight + fonts.Px(6);
+        int noteTall = fonts.Px(24);
+        int text = titleHeight + fonts.Px(3) + noteTall;
+        var middle = new PointF(pad + disc / 2f, y + text / 2f);
+        c.Fill(new RectangleF(pad, middle.Y - disc / 2f, disc, disc), Theme.Blend(Theme.Tile, Theme.Alert, 0.18), disc / 2f);
+        c.Glyph(Glyphs.MicrophoneOff, new RectangleF(middle.X - icon / 2f, middle.Y - icon / 2f, icon, icon), Theme.Alert);
 
-        c.Text(note, fonts.Body, pad, y, Theme.Ink2);
-        y = c.EndTile(y + fonts.LineHeight(fonts.Body) + fonts.Px(11));
+        c.Text("Microphone muted", fonts.Title, left, y, Theme.Ink);
+        y += titleHeight + fonts.Px(3);
 
-        var button = new Rectangle(c.Edge, y, width - 2 * c.Edge, fonts.Px(30));
+        if (hotkey != null)
+        {
+            c.TextRow(press, fonts.Body, left, y, noteTall, Theme.Ink2);
+            int x = left + pressWidth + gap;
+            x += c.Key(hotkey, x, y, noteTall) + gap;
+            c.TextRow(undo, fonts.Body, x, y, noteTall, Theme.Ink2);
+        }
+        else
+        {
+            c.TextRow("Apps can't hear you", fonts.Body, left, y, noteTall, Theme.Ink2);
+        }
+
+        y = c.EndTile(y + noteTall + fonts.Px(12));
+
+        var button = new Rectangle(c.Edge, y, width - 2 * c.Edge, fonts.Px(CardCanvas.ButtonDips));
         c.Button("Unmute", button, unmute);
         y += button.Height;
 

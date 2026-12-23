@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 
 namespace TaskbarKit;
 
-/// <summary>What the sound card shows. Levels run from 0 to 1.</summary>
+/// <summary>What the sound card shows. Levels run from 0 to 1. <paramref name="HasDevice"/> is false with nothing to play sound on.</summary>
 internal sealed record VolumeModel(
     string DeviceName,
     string Glyph,
@@ -12,7 +12,8 @@ internal sealed record VolumeModel(
     IReadOnlyList<VolumeModel.Output> Outputs,
     IReadOnlyList<VolumeModel.App> Apps,
     bool? MicMuted,
-    string? MicHotkey)
+    string? MicHotkey,
+    bool HasDevice = true)
 {
     internal sealed record Output(string Name, string Detail, bool Current, bool Headphones);
 
@@ -125,12 +126,12 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
             StepApp: (index, notches) =>
             {
                 if (App(index) is { } app && Level(app) is float level)
-                    SetApp(app, Stepped(level, notches));
+                    SetLevel(app.Volumes, Stepped(level, notches), unmute: notches > 0);
             },
             SetApp: (index, level) =>
             {
                 if (App(index) is { } app)
-                    SetApp(app, (float)level);
+                    SetLevel(app.Volumes, (float)level, unmute: level > 0);
             },
             ToggleApp: index =>
             {
@@ -191,7 +192,8 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
             outputs,
             apps,
             audio.GetMicMute(),
-            host.MicHotkey());
+            host.MicHotkey(),
+            HasDevice: current != null);
     }
 
     // Everything the card draws, as text, so a tick with nothing new draws nothing.
@@ -320,14 +322,19 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         host.Refresh();
     }
 
-    private static void SetApp(AppSound app, float level)
+    /// <summary>
+    /// Sets an app's level, on every session it has. Only turning it up, or
+    /// putting it somewhere by hand, says you want to hear it: turning a muted
+    /// app down must not make it sound.
+    /// </summary>
+    internal static void SetLevel(IEnumerable<ISimpleAudioVolume> volumes, float level, bool unmute)
     {
         var context = Guid.Empty;
         level = MathF.Round(Math.Clamp(level, 0f, 1f) * 100f) / 100f;
-        foreach (var volume in app.Volumes)
+        foreach (var volume in volumes)
         {
             volume.SetMasterVolume(level, ref context);
-            if (level > 0)
+            if (unmute && level > 0)
                 volume.SetMute(false, ref context);
         }
     }
@@ -354,13 +361,13 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         using var fonts = new CardFonts(scale);
         int pad = fonts.Px(20);
         int width = fonts.Px(342);
-        int row = fonts.Px(27);
+        int row = fonts.Px(CardCanvas.RowDips);
         int right = width - pad;
         int figure = fonts.Px(42);
 
         // Tall enough for every row there is; Finish keeps what was used.
         using var c = new CardCanvas(width, fonts.Px(280) + row * (model.Outputs.Count + model.Apps.Count), fonts);
-        int y = c.Heading("Sound", model.DeviceName);
+        int y = c.Heading("Sound", model.HasDevice ? model.DeviceName : null);
 
         // ---- The main volume ----------------------------------------------
 
@@ -368,21 +375,29 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         y += fonts.Px(3);
         int big = fonts.Px(34);
         int icon = fonts.Px(18);
-        var mute = new Rectangle(pad - fonts.Px(4), y, icon + fonts.Px(10), big);
-        c.Glyph(model.Glyph, new RectangleF(pad, y + (big - icon) / 2f, icon, icon), model.Muted ? Theme.Ink3 : Theme.Ink);
-
         int barLeft = pad + icon + fonts.Px(12);
         int barRight = right - figure;
-        int thick = fonts.Px(6);
-        c.Bar(barLeft, y + (big - thick) / 2, barRight - barLeft, thick, model.Level, model.Muted ? Theme.Ink3 : Theme.Fill);
-        c.Knob(barLeft, barRight, y + big / 2, model.Level, fonts.Px(12), model.Muted ? Theme.Ink3 : Theme.Ink);
-        c.TextRowRight(model.Muted ? "Muted" : $"{Percent(model.Level)}%", fonts.Strong, right, y, big, model.Muted ? Theme.Ink3 : Theme.Ink);
-
-        if (actions != null)
+        if (!model.HasDevice)
         {
-            c.Hit(new Rectangle(0, y, width, big), wheel: actions.StepMaster);
-            c.Hit(mute, actions.ToggleMute);
-            c.Hit(new Rectangle(barLeft, y + fonts.Px(4), barRight - barLeft, big - fonts.Px(8)), slide: actions.SetMaster);
+            // Said where the slider would be: one that moves nothing looks as if it works.
+            c.Glyph(Glyphs.Speakers, new RectangleF(pad, y + (big - icon) / 2f, icon, icon), Theme.Alert);
+            c.TextRow(CardFonts.Fit(model.DeviceName, fonts.Strong, right - barLeft), fonts.Strong, barLeft, y, big, Theme.Alert);
+        }
+        else
+        {
+            c.Glyph(model.Glyph, new RectangleF(pad, y + (big - icon) / 2f, icon, icon), model.Muted ? Theme.Ink3 : Theme.Ink);
+
+            int thick = fonts.Px(6);
+            c.Bar(barLeft, y + (big - thick) / 2, barRight - barLeft, thick, model.Level, model.Muted ? Theme.Dim : Theme.Sound);
+            c.Knob(barLeft, barRight, y + big / 2, model.Level, fonts.Px(12), model.Muted ? Theme.Ink3 : Theme.Ink);
+            c.TextRowRight(model.Muted ? "Muted" : $"{Percent(model.Level)}%", fonts.Strong, right, y, big, model.Muted ? Theme.Ink3 : Theme.Ink);
+
+            if (actions != null)
+            {
+                c.Hit(new Rectangle(0, y, width, big), wheel: actions.StepMaster);
+                c.Hit(new Rectangle(pad - fonts.Px(4), y, icon + fonts.Px(10), big), actions.ToggleMute);
+                c.Hit(new Rectangle(barLeft, y + fonts.Px(4), barRight - barLeft, big - fonts.Px(8)), slide: actions.SetMaster);
+            }
         }
 
         y = c.EndTile(y + big + fonts.Px(3));
@@ -408,7 +423,7 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
 
                 int used = CardFonts.Width(name, output.Current ? fonts.Strong : fonts.Body) + fonts.Px(8);
                 if (output.Detail.Length > 0 && room - used > fonts.Px(50))
-                    c.TextRow(CardFonts.Fit(output.Detail, fonts.Small, room - used), fonts.Small, x + used, y + fonts.Px(1), row, Theme.Ink3);
+                    c.TextBeside(CardFonts.Fit(output.Detail, fonts.Small, room - used), fonts.Small, output.Current ? fonts.Strong : fonts.Body, x + used, y, row, Theme.Ink3);
 
                 if (output.Current)
                 {
@@ -441,7 +456,9 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
             {
                 var app = model.Apps[i];
                 int index = i;
-                bool quiet = app.Muted || !app.Active;
+
+                // Blue while it plays, grey while it only could, and darker still when muted.
+                Color level = app.Muted ? Theme.Dim : app.Active ? Theme.Sound : Theme.Ink3;
                 Color ink = app.Muted ? Theme.Ink3 : app.Active ? Theme.Ink : Theme.Ink2;
 
                 var iconBox = new Rectangle(pad, y + (row - small) / 2, small, small);
@@ -460,15 +477,15 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
                 int x = pad + small + fonts.Px(10);
                 c.TextRow(CardFonts.Fit(app.Name, fonts.Body, nameWidth), fonts.Body, x, y, row, ink);
 
-                c.Bar(appBarLeft, y + (row - slim) / 2, barRight - appBarLeft, slim, app.Level, quiet ? Theme.Ink3 : Theme.Fill);
-                c.Knob(appBarLeft, barRight, y + row / 2, app.Level, fonts.Px(10), quiet ? Theme.Ink3 : Theme.Ink);
+                c.Bar(appBarLeft, y + (row - slim) / 2, barRight - appBarLeft, slim, app.Level, level);
+                c.Knob(appBarLeft, barRight, y + row / 2, app.Level, fonts.Px(10), app.Muted ? Theme.Dim : app.Active ? Theme.Ink : Theme.Ink2);
                 c.TextRowRight(app.Muted ? "Muted" : $"{Percent(app.Level)}%", fonts.Small, right, y, row, app.Muted ? Theme.Ink3 : Theme.Ink2);
 
                 if (actions != null)
                 {
                     c.Hit(new Rectangle(0, y, width, row), wheel: notches => actions.StepApp(index, notches));
                     c.Hit(new Rectangle(pad - fonts.Px(6), y, appBarLeft - pad - fonts.Px(2), row), () => actions.ToggleApp(index));
-                    c.Hit(new Rectangle(appBarLeft, y + fonts.Px(2), barRight - appBarLeft, row - fonts.Px(4)), slide: level => actions.SetApp(index, level));
+                    c.Hit(new Rectangle(appBarLeft, y + fonts.Px(2), barRight - appBarLeft, row - fonts.Px(4)), slide: along => actions.SetApp(index, along));
                 }
 
                 y += row;
@@ -489,7 +506,7 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
             int x = pad + small + fonts.Px(10);
             c.TextRow("Microphone", fonts.Body, x, y, row, Theme.Ink);
             if (model.MicHotkey != null)
-                c.TextRow(model.MicHotkey, fonts.Small, x + CardFonts.Width("Microphone", fonts.Body) + fonts.Px(10), y + fonts.Px(1), row, Theme.Ink3);
+                c.Key(model.MicHotkey, x + CardFonts.Width("Microphone", fonts.Body) + fonts.Px(10), y, row);
             c.TextRowRight(micMuted ? "Muted" : "On", fonts.Body, right, y, row, micMuted ? Theme.Alert : Theme.Ink2);
             if (actions != null)
                 c.Hit(box, actions.ToggleMic);
@@ -500,7 +517,7 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
         int edge = c.Edge;
         int gap = fonts.Px(8);
         int half = (width - 2 * edge - gap) / 2;
-        int tall = fonts.Px(30);
+        int tall = fonts.Px(CardCanvas.ButtonDips);
         c.Button("Volume mixer", new Rectangle(edge, y, half, tall), actions?.OpenMixer);
         c.Button("Sound settings", new Rectangle(edge + half + gap, y, width - 2 * edge - half - gap, tall), actions?.OpenSettings);
         y += tall;
