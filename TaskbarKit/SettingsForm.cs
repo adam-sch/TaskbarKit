@@ -57,7 +57,7 @@ internal sealed class SettingsForm : Form
         MaximizeBox = false;
         ShowInTaskbar = true;
         ClientSize = new Size(640, 660);
-        
+
         // Wide enough for the notes, which break at 560, and what stands round them.
         MinimumSize = new Size(640, 480);
         // A grey that reads on a dark title bar and on a light one.

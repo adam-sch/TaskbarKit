@@ -23,16 +23,13 @@ internal static class Theme
     public static string Hour(DateTime time, System.Globalization.CultureInfo culture, bool brief = false) =>
         time.ToString(TwelveHour(culture) ? "h tt" : brief ? "HH" : "H:00", culture);
 
-    public static readonly Color Surface = Color.FromArgb(0x1c, 0x1c, 0x1c);
-    public static readonly Color Raised = Color.FromArgb(0x29, 0x29, 0x29);
-    public static readonly Color Hover = Color.FromArgb(0x30, 0x30, 0x30);
     public static readonly Color Edge = Color.FromArgb(0x3d, 0x3d, 0x3d);
     public static readonly Color Line = Color.FromArgb(0x2e, 0x2e, 0x2e);
     public static readonly Color Track = Color.FromArgb(0x40, 0x40, 0x40);
 
     /// <summary>
-    /// The ground of a card whose sections sit on tiles: darker than
-    /// <see cref="Surface"/>, so a tile lifts off it.
+    /// The ground of a card whose sections sit on tiles: dark enough that a
+    /// tile lifts off it.
     /// </summary>
     public static readonly Color Ground = Color.FromArgb(0x14, 0x14, 0x14);
 
@@ -42,7 +39,7 @@ internal static class Theme
     public static readonly Color TileLight = Color.FromArgb(0x3a, 0x3a, 0x3a);
     public static readonly Color TileShade = Color.FromArgb(0x0a, 0x0a, 0x0a);
 
-    /// <summary>A button or a blank cover on a tile, where <see cref="Raised"/> would hardly show.</summary>
+    /// <summary>A button or a blank cover on a tile, lighter than the tile by enough to show.</summary>
     public static readonly Color Lifted = Color.FromArgb(0x33, 0x33, 0x33);
 
     /// <summary>One colour moved part of the way to another: 0 is all <paramref name="from"/>, 1 all <paramref name="to"/>.</summary>
@@ -197,7 +194,7 @@ internal sealed class CardFonts : IDisposable
 
     // Made when first asked for. No card uses them all, and making one costs
     // more than setting a word in it.
-    private readonly Font?[] _made = new Font?[9];
+    private readonly Font?[] _made = new Font?[8];
 
     public CardFonts(float scale) => Scale = scale;
 
@@ -211,19 +208,17 @@ internal sealed class CardFonts : IDisposable
 
     public Font Small => Get(3, Glyphs.TextFontName, 12f);
 
-    public Font Large => Get(4, Glyphs.TextFontName, 26f);
-
     /// <summary>The one line a card leads with.</summary>
-    public Font Head => Get(5, Glyphs.StrongFontName, 18f);
+    public Font Head => Get(4, Glyphs.StrongFontName, 18f);
 
     /// <summary>The one figure a card is about.</summary>
-    public Font Hero => Get(6, Glyphs.LightFontName, 62f);
+    public Font Hero => Get(5, Glyphs.LightFontName, 62f);
 
     /// <summary>The name of what a card is about, when it can run to two lines.</summary>
-    public Font Lead => Get(7, Glyphs.StrongFontName, 16f);
+    public Font Lead => Get(6, Glyphs.StrongFontName, 16f);
 
     /// <summary>The time, large and light.</summary>
-    public Font Clock => Get(8, Glyphs.LightFontName, 44f);
+    public Font Clock => Get(7, Glyphs.LightFontName, 44f);
 
     private Font Get(int index, string face, float dips) =>
         _made[index] ??= new Font(face, dips * Scale, FontStyle.Regular, GraphicsUnit.Pixel);
