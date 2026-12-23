@@ -114,6 +114,15 @@ internal static class CardPreviews
         yield return ("media-paused", scale => MediaCard.Draw(SampleMedia(null) with { Playing = false, Title = "A Talk With a Long Title That Runs On to a Second Line and Then Further Still", Album = "", Duration = TimeSpan.FromMinutes(83), Position = TimeSpan.FromMinutes(21.4), CanPrevious = false }, scale, null));
         yield return ("volume", scale => VolumeCard.Draw(SampleVolume(), scale, null));
         yield return ("volume-none", scale => VolumeCard.Draw(SampleVolume() with { DeviceName = "No playback device", Outputs = [], Apps = [], HasDevice = false }, scale, null));
+        yield return ("volume-mics", scale => VolumeCard.Draw(SampleVolume() with { MicsOpen = true, MicMuted = true }, scale, null));
+        yield return ("volume-one-mic", scale => VolumeCard.Draw(SampleVolume() with { Mics = [new("Headset Microphone", "Wireless Headset", true)] }, scale, null));
+        yield return ("volume-no-mic", scale => VolumeCard.Draw(SampleVolume() with { Mics = [], MicMuted = null }, scale, null));
+
+        // The hotkey a new install has, which leaves no room beside it.
+        yield return ("volume-long-key", scale => VolumeCard.Draw(SampleVolume() with { MicHotkey = "Ctrl+Alt+F10" }, scale, null));
+        yield return ("volume-long-mic", scale => VolumeCard.Draw(SampleVolume() with { Mics = LongMics(), MicsOpen = true }, scale, null));
+        yield return ("volume-long-both", scale => VolumeCard.Draw(SampleVolume() with { Mics = LongMics(), MicMuted = true, MicHotkey = "Ctrl+Alt+F10" }, scale, null));
+        yield return ("volume-many", scale => VolumeCard.Draw(SampleVolume() with { Apps = [.. SampleVolume().Apps, new("Video Player", null, 0.7f, false, false), new("Web Radio", null, 0.5f, false, false)], MoreApps = 3 }, scale, null));
         yield return ("mic", scale => MicCard.Draw("Pause", scale, null));
         yield return ("launcher", scale => LauncherCard.Draw(SampleLauncher(), SampleClaude(), scale));
         yield return ("launcher-empty", scale => LauncherCard.Draw([], null, scale));
@@ -202,6 +211,12 @@ internal static class CardPreviews
         return cover;
     }
 
+    private static VolumeModel.Mic[] LongMics() =>
+    [
+        new("Microphone", "Example Studio Condenser With A Remarkably Long Name", true),
+        new("A Microphone Array With A Name Longer Than The Card Is Wide", "Example Audio", false),
+    ];
+
     private static VolumeModel SampleVolume() => new(
         "Headphones",
         Glyphs.Headphones,
@@ -219,7 +234,12 @@ internal static class CardPreviews
             new VolumeModel.App("Voice Chat", null, 0.6f, false, false),
         ],
         false,
-        "Pause");
+        "Pause",
+        [
+            new VolumeModel.Mic("Microphone", "USB Desk Mic", true),
+            new VolumeModel.Mic("Headset Microphone", "Wireless Headset", false),
+            new VolumeModel.Mic("Microphone", "Webcam", false),
+        ]);
 
     private static DateTime SkyTime(double hour) => new DateTime(2026, 4, 18).AddHours(hour);
 

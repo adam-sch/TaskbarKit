@@ -124,7 +124,7 @@ internal interface IMMNotificationClient
 
 internal sealed record AudioDevice(string Id, string Name);
 
-/// <summary>Reads and changes the default playback device and its volume.</summary>
+/// <summary>Reads and changes the default playback device, its volume, and the default microphone.</summary>
 internal sealed class AudioService : IMMNotificationClient, IDisposable
 {
     private const uint DeviceStateActive = 0x1;
@@ -150,6 +150,10 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     private List<AudioDevice>? _activeOutputs;
     private AudioDevice? _defaultOutput;
 
+    // Asked for only by the Sound card, and so only read while it is open.
+    private List<AudioDevice>? _activeInputs;
+    private AudioDevice? _defaultInput;
+
     /// <summary>Raised on a COM worker thread when devices or the default device change.</summary>
     public event Action? Changed;
 
@@ -173,6 +177,8 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         _micVolumes = null;
         _activeOutputs = null;
         _defaultOutput = null;
+        _activeInputs = null;
+        _defaultInput = null;
     }
 
     // A kept endpoint that stops answering has gone away, so fetch it again next time.
@@ -192,7 +198,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
             DropCacheIfStale();
             if (_activeOutputs == null)
             {
-                var read = ReadActiveOutputs();
+                var read = ReadActive(EDataFlow.eRender);
                 if (read.Count == 0)
                     return read;
                 _activeOutputs = read;
@@ -203,17 +209,44 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         }
     }
 
-    private List<AudioDevice> ReadActiveOutputs()
+    /// <summary>The microphones that are connected and switched on, by name.</summary>
+    public List<AudioDevice> GetActiveInputs()
+    {
+        lock (_cacheGate)
+        {
+            DropCacheIfStale();
+            if (_activeInputs == null)
+            {
+                var read = ReadActive(EDataFlow.eCapture);
+                if (read.Count == 0)
+                    return read;
+                _activeInputs = read;
+            }
+
+            return new List<AudioDevice>(_activeInputs);
+        }
+    }
+
+    // What is made on the way to the names is let go of here, rather than left
+    // for the garbage collector: each is a handle that stays open until then.
+    private List<AudioDevice> ReadActive(EDataFlow flow)
     {
         var list = new List<AudioDevice>();
-        if (_enumerator.EnumAudioEndpoints(EDataFlow.eRender, DeviceStateActive, out var collection) != 0)
+        if (_enumerator.EnumAudioEndpoints(flow, DeviceStateActive, out var collection) != 0)
             return list;
 
-        collection.GetCount(out uint count);
-        for (uint i = 0; i < count; i++)
+        try
         {
-            if (collection.Item(i, out var device) == 0 && Describe(device) is { } info)
-                list.Add(info);
+            collection.GetCount(out uint count);
+            for (uint i = 0; i < count; i++)
+            {
+                if (collection.Item(i, out var device) == 0 && DescribeAndRelease(device) is { } info)
+                    list.Add(info);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(collection);
         }
 
         list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
@@ -235,15 +268,55 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     private AudioDevice? ReadDefaultOutput(ERole role)
     {
         return _enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, role, out var device) == 0
-            ? Describe(device)
+            ? DescribeAndRelease(device)
             : null;
     }
 
-    public bool SetDefaultOutput(string deviceId, bool includeCommunications)
+    /// <summary>
+    /// The default microphone: the one <see cref="GetMicMute"/> answers for,
+    /// which is the ordinary default, or the one for calls when there is no other.
+    /// </summary>
+    public AudioDevice? GetDefaultInput()
     {
+        lock (_cacheGate)
+        {
+            DropCacheIfStale();
+            return _defaultInput ??= ReadDefaultInput(ERole.eConsole) ?? ReadDefaultInput(ERole.eCommunications);
+        }
+    }
+
+    private AudioDevice? ReadDefaultInput(ERole role)
+    {
+        return _enumerator.GetDefaultAudioEndpoint(EDataFlow.eCapture, role, out var device) == 0
+            ? DescribeAndRelease(device)
+            : null;
+    }
+
+    /// <summary>
+    /// Makes a microphone the default for everything, calls included. One that
+    /// already is gets left alone, so nothing using it is told of a change.
+    /// </summary>
+    public bool SetDefaultInput(string deviceId)
+    {
+        if (ReadDefaultInput(ERole.eConsole)?.Id == deviceId
+            && ReadDefaultInput(ERole.eMultimedia)?.Id == deviceId
+            && ReadDefaultInput(ERole.eCommunications)?.Id == deviceId)
+        {
+            return true;
+        }
+
+        return SetDefault(deviceId, includeCommunications: true);
+    }
+
+    public bool SetDefaultOutput(string deviceId, bool includeCommunications) => SetDefault(deviceId, includeCommunications);
+
+    // Windows tells a microphone from an output by its id, so one call does for both.
+    private bool SetDefault(string deviceId, bool includeCommunications)
+    {
+        IPolicyConfig? policy = null;
         try
         {
-            var policy = (IPolicyConfig)new PolicyConfigClientCom();
+            policy = (IPolicyConfig)new PolicyConfigClientCom();
             int hr = policy.SetDefaultEndpoint(deviceId, ERole.eConsole);
             hr |= policy.SetDefaultEndpoint(deviceId, ERole.eMultimedia);
             if (includeCommunications)
@@ -254,7 +327,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         }
         catch (Exception ex)
         {
-            Log.Error("SetDefaultOutput", ex);
+            Log.Error("Setting a default device", ex);
             return false;
         }
         finally
@@ -262,6 +335,8 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
             // Windows reports the change a moment later; a caller that reads
             // the default back straight away must not get the old one.
             _cacheStale = true;
+            if (policy != null)
+                Marshal.ReleaseComObject(policy);
         }
     }
 
@@ -366,6 +441,18 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
             : null;
     }
 
+    private static AudioDevice? DescribeAndRelease(IMMDevice device)
+    {
+        try
+        {
+            return Describe(device);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(device);
+        }
+    }
+
     private static AudioDevice? Describe(IMMDevice device)
     {
         if (device.GetId(out string id) != 0)
@@ -374,12 +461,19 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         string name = id;
         if (device.OpenPropertyStore(0, out var store) == 0)
         {
-            var key = new PROPERTYKEY { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
-            if (store.GetValue(ref key, out var value) == 0)
+            try
             {
-                if (value.vt == VtLpwstr && value.pointerValue != 0)
-                    name = Marshal.PtrToStringUni(value.pointerValue) ?? id;
-                Native.PropVariantClear(ref value);
+                var key = new PROPERTYKEY { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
+                if (store.GetValue(ref key, out var value) == 0)
+                {
+                    if (value.vt == VtLpwstr && value.pointerValue != 0)
+                        name = Marshal.PtrToStringUni(value.pointerValue) ?? id;
+                    Native.PropVariantClear(ref value);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(store);
             }
         }
 

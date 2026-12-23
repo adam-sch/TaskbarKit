@@ -28,6 +28,8 @@ internal static class SelfTest
         Skies();
         PanelDrawing();
         Levels();
+        Microphones();
+        SoundCardPlaces();
         Wording();
         Window();
         SettingsFile();
@@ -184,6 +186,95 @@ internal static class SelfTest
 
         Check("a load's colour", Theme.Load(69) == Theme.Calm && Theme.Load(70) == Theme.Warm && Theme.Load(90) == Theme.Alert);
         Check("speeds with their units", SystemCard.Speeds("↓ 1.2M  ↑ 64K") == "↓ 1.2 MB/s  ↑ 64 KB/s", SystemCard.Speeds("↓ 1.2M  ↑ 64K"));
+    }
+
+    // ---- The Sound card's microphones ---------------------------------------
+
+    private static void Microphones()
+    {
+        Check("a device's name in two parts", VolumeCard.Parts("Speakers (2- Example Audio)") == ("Speakers", "2- Example Audio") && VolumeCard.Parts("Plain") == ("Plain", ""));
+
+        VolumeModel.Mic desk = new("Microphone", "Desk Mic", true);
+        VolumeModel.Mic headset = new("Headset Microphone", "Wireless Headset", false);
+        Check("a microphone called only that goes by its device", VolumeCard.Which([desk, headset]) == "Desk Mic");
+        Check("one with a name of its own goes by it", VolumeCard.Which([desk with { Current = false }, headset with { Current = true }]) == "Headset Microphone");
+        Check("two with one name go by their devices", VolumeCard.Which([new("Mikrofon", "A", false), new("Mikrofon", "B", true)]) == "B");
+        Check("one with nothing but a name", VolumeCard.Which([new("Microphone", "", true)]) == "Microphone");
+        Check("no current microphone, no name", VolumeCard.Which([headset]) == null && VolumeCard.Which([]) == null);
+
+        AudioDevice a = new("a", "A"), b = new("b", "B");
+        int later = SystemInformation.DoubleClickTime + 1;
+        var choice = new MicChoice();
+        choice.Read(false, () => [a, b], () => a, held: false);
+        Check("the list starts folded", choice is { Open: false, CurrentId: "a", Muted: false });
+        choice.Fold(0);
+        Check("the mark unfolds it", choice.Open);
+        Check("a double-click on the mark picks nothing", choice.Pick(1, 10) == null && choice.Open);
+        Check("nor does a row that isn't there", choice.Pick(2, later) == null && choice.Pick(-1, later) == null && choice.Open);
+        Check("a row picks its microphone and folds", choice.Pick(1, later) == b && !choice.Open);
+        choice.Fold(0);
+        choice.Fold(later);
+        Check("the mark folds it again", !choice.Open);
+
+        // While a slider is dragged nothing may change the card's height.
+        choice.Fold(0);
+        choice.Read(null, () => throw new InvalidOperationException(), () => null, held: true);
+        Check("a drag keeps the list as it was", choice is { Open: true, Devices.Count: 2, Muted: false });
+        choice.Read(true, () => [], () => null, held: true);
+        Check("but muting still shows", choice is { Open: true, Devices.Count: 2, Muted: true });
+        choice.Read(false, () => [a], () => a, held: false);
+        Check("with one left there is no list", choice is { Open: false, Devices.Count: 1 });
+        choice.Fold(0);
+        Check("and nothing to unfold", !choice.Open);
+        choice.Read(null, () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), held: false);
+        Check("no microphone, nothing read", choice is { Muted: null, Devices.Count: 0, CurrentId: null });
+    }
+
+    // What a click does at each place on the card, by where the places are.
+    private static void SoundCardPlaces()
+    {
+        string did = "";
+        var actions = new VolumeActions(_ => { }, _ => { }, () => { }, _ => { }, (_, _) => { }, (_, _) => { }, _ => { },
+            ToggleMic: () => did = "mute", FoldMics: () => did = "fold", SwitchMic: i => did = $"mic {i}", OpenMixer: () => did = "mixer", OpenSettings: () => did = "settings");
+        string Act(Action? click)
+        {
+            did = "";
+            click?.Invoke();
+            return did;
+        }
+
+        VolumeModel.Mic[] mics = [new("Microphone", "Desk Mic", true), new("Headset Microphone", "Wireless Headset", false)];
+        foreach (float scale in (float[])[1f, 1.25f, 1.5f, 2f])
+        {
+            foreach (string? key in (string?[])[null, "Pause", "Ctrl+Alt+F10"])
+            {
+                string at = $"at {scale}, hotkey {key ?? "none"}";
+                var model = new VolumeModel("", Glyphs.Speakers, 0.5f, false, [], [new("App", null, 1f, false, true)], false, key, mics, MicsOpen: true, MoreApps: 2);
+                using var open = VolumeCard.Draw(model, scale, actions);
+                using var folded = VolumeCard.Draw(model with { MicsOpen = false }, scale, actions);
+                using var single = VolumeCard.Draw(model with { MicsOpen = false, Mics = mics[..1], MoreApps = 0 }, scale, actions);
+
+                string At(CardImage image, int x, int y) => Act(image.Hits.LastOrDefault(hit => hit.Click != null && hit.Bounds.Contains(x, y))?.Click);
+                Rectangle Where(CardImage image, string what) => image.Hits.FirstOrDefault(hit => Act(hit.Click) == what)?.Bounds ?? Rectangle.Empty;
+
+                Rectangle row = Where(folded, "mute"), mark = Where(folded, "fold");
+                Check($"the name's place is inside the microphone's row, {at}", !mark.IsEmpty && row.Contains(mark), $"{mark} in {row}");
+                Check($"the row's ends mute, the name unfolds, {at}",
+                    At(folded, row.Right - 2, mark.Y + mark.Height / 2) == "mute" && At(folded, row.Left + 2, mark.Y + mark.Height / 2) == "mute"
+                    && At(folded, mark.X + mark.Width / 2, mark.Y + mark.Height / 2) == "fold");
+                Check($"unfolding moves neither, {at}", Where(open, "mute") == row && Where(open, "fold") == mark);
+
+                Rectangle first = Where(open, "mic 0"), second = Where(open, "mic 1");
+                Check($"each microphone has a row under it, {at}", first.Top == row.Bottom && second.Top == first.Bottom && open.Bitmap.Height - folded.Bitmap.Height == 2 * first.Height);
+                Check($"one microphone has no mark, {at}", Where(single, "fold").IsEmpty && !Where(single, "mute").IsEmpty);
+
+                // The line and the button both open the mixer; only the line goes with the apps that have no row.
+                int Mixers(CardImage image) => image.Hits.Count(hit => Act(hit.Click) == "mixer");
+                Check($"the line for more apps opens the mixer, {at}", Mixers(folded) == 2 && Mixers(single) == 1);
+                var whole = new Rectangle(Point.Empty, open.Bitmap.Size);
+                Check($"every place is on the card, {at}", open.Hits.All(hit => whole.Contains(hit.Bounds)));
+            }
+        }
     }
 
     // ---- The settings window -------------------------------------------------

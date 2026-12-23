@@ -10,7 +10,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
 - **A card under each part of the panel.** Rest the cursor on a part and a card opens under it:
   - **Weather:** the sky as it is now, with the sun or the moon where it really is, a note when rain is about to start or stop, the next 12 hours as a curve, wind, daylight and humidity, and the week ahead.
   - **Clock:** the time with seconds, the date in full, and a month calendar with week numbers that the wheel or the arrows turn.
-  - **Volume:** a slider for the main volume, the outputs to switch between, a slider for each app that has sound, the microphone, and buttons for the mixer and Sound settings.
+  - **Volume:** a slider for the main volume, the outputs to switch between, a slider for each of up to six apps that have sound (a line says how many more there are and opens the mixer), the microphone by name, with a list to choose another as the default, and buttons for the mixer and Sound settings.
   - **What's playing:** the cover, title, artist and album, a progress bar you can click or drag where the app allows it, and previous, play or pause, and next.
   - **Meter:** the processor core by core, memory, network speed, and the apps using the most processor and memory.
   - **Launcher:** the groups, with a mark under each app that is running.

@@ -32,6 +32,8 @@ internal static class Glyphs
 
     public const string ChevronLeft = "";
     public const string ChevronRight = "";
+    public const string ChevronDown = "\uE70D";
+    public const string ChevronUp = "\uE70E";
     public const string Settings = "";
 
     public static readonly string IconFontName = FontExists("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";

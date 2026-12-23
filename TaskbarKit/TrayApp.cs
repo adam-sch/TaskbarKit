@@ -656,7 +656,7 @@ internal sealed class TrayApp : ApplicationContext
         PanelPart.Mic => new MicCard(() => _micHotkeyLabel, UnmuteMic),
         PanelPart.Meters => new SystemCard(() => _status.Meters?.Network),
         PanelPart.Media => new MediaCard(_media),
-        PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, ToggleMicMute, () => _micHotkeyLabel, OpenMixer, () => RefreshStatus())),
+        PanelPart.Volume => new VolumeCard(new VolumeCardHost(_audio, () => _config, SwitchOutput, SwitchMic, ToggleMicMute, () => _micHotkeyLabel, OpenMixer, () => RefreshStatus())),
         PanelPart.Clock => new ClockCard(),
         PanelPart.Weather => new WeatherCard(() => _weather.Current),
         PanelPart.Launcher => new LauncherCard(new LauncherHost
@@ -745,6 +745,15 @@ internal sealed class TrayApp : ApplicationContext
         if (!_audio.SetDefaultOutput(device.Id, _config.SwitchCommunicationsDevice))
             _osd.ShowMessage(Glyphs.Warning, $"Couldn't switch to {Switcher.ShortName(device.Name)}");
         RefreshTray();
+    }
+
+    // The red microphone follows at once rather than at its next reading, and
+    // so does the mute hotkey, which asks for the default when it is pressed.
+    private void SwitchMic(AudioDevice device)
+    {
+        if (!_audio.SetDefaultInput(device.Id))
+            _osd.ShowMessage(Glyphs.Warning, $"Couldn't switch to {device.Name}");
+        RefreshStatus();
     }
 
     // ---- Cheat sheet ------------------------------------------------------
