@@ -34,6 +34,9 @@ internal sealed class SettingsForm : Form
     private CheckedListBox? _deviceList;
     private bool _autostart;
 
+    /// <summary>The least a button that closes a window is, before scaling.</summary>
+    public static readonly Size ButtonSize = new(88, 30);
+
     /// <summary>The pages, for --dump-settings.</summary>
     public TabControl Tabs { get; }
 
@@ -47,14 +50,16 @@ internal sealed class SettingsForm : Form
         Text = "TaskbarKit settings";
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96f, 96f);
-        Font = new Font(Glyphs.TextFontName, 9.5f);
+        Font = CardFonts.ForWindow();
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.Sizable;
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = true;
-        ClientSize = new Size(620, 660);
-        MinimumSize = new Size(560, 480);
+        ClientSize = new Size(640, 660);
+        
+        // Wide enough for the notes, which break at 560, and what stands round them.
+        MinimumSize = new Size(640, 480);
         // A grey that reads on a dark title bar and on a light one.
         using (var icon = Glyphs.RenderIcon(Glyphs.Speakers, 32, Color.FromArgb(0x9c, 0x9c, 0x9c)))
             Icon = (Icon)icon.Clone();
@@ -68,8 +73,8 @@ internal sealed class SettingsForm : Form
         tabs.TabPages.Add(Page("Monitors", MonitorsPage));
         tabs.TabPages.Add(Page("General", GeneralPage));
 
-        var save = new Button { Text = "Save", AutoSize = true, MinimumSize = new Size(88, 30) };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(88, 30) };
+        var save = new Button { Text = "Save", AutoSize = true, MinimumSize = ButtonSize };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = ButtonSize };
         save.Click += (_, _) => SaveAndClose();
 
         // The window is not shown as a dialog, so a button's DialogResult
@@ -360,8 +365,8 @@ internal sealed class SettingsForm : Form
                 ("Clock", entry.ShowClock, on => entry.ShowClock = on),
                 ("Weather", entry.ShowWeather, on => entry.ShowWeather = on),
                 ("Volume", entry.ShowVolume, on => entry.ShowVolume = on),
-                ("Playing", entry.ShowMedia, on => entry.ShowMedia = on),
-                ("Meters", entry.ShowMeters, on => entry.ShowMeters = on),
+                ("What's playing", entry.ShowMedia, on => entry.ShowMedia = on),
+                ("Processor and memory", entry.ShowMeters, on => entry.ShowMeters = on),
                 ("Launcher", entry.ShowLauncher, on => entry.ShowLauncher = on));
             Choice(page, "Where the parts sit", entry.Align,
                 monitor.HasTaskbar
@@ -510,13 +515,13 @@ internal sealed class SettingsForm : Form
                 FillGroups(at);
             }
         }));
-        groupButtons.Controls.Add(Small("Up", () =>
+        groupButtons.Controls.Add(Small("Move up", () =>
         {
             int at = groups.SelectedIndex;
             Shift(launcher.Groups, at, -1);
             FillGroups(at - 1);
         }));
-        groupButtons.Controls.Add(Small("Down", () =>
+        groupButtons.Controls.Add(Small("Move down", () =>
         {
             int at = groups.SelectedIndex;
             Shift(launcher.Groups, at, 1);
@@ -585,7 +590,7 @@ internal sealed class SettingsForm : Form
                 FillItems(at);
             }
         }));
-        itemButtons.Controls.Add(Small("Up", () =>
+        itemButtons.Controls.Add(Small("Move up", () =>
         {
             int at = items.SelectedIndex;
             if (Group() is { } group)
@@ -594,7 +599,7 @@ internal sealed class SettingsForm : Form
                 FillItems(at - 1);
             }
         }));
-        itemButtons.Controls.Add(Small("Down", () =>
+        itemButtons.Controls.Add(Small("Move down", () =>
         {
             int at = items.SelectedIndex;
             if (Group() is { } group)
@@ -680,7 +685,9 @@ internal sealed class SettingsForm : Form
     private static void Heading(TableLayoutPanel page, string text)
     {
         var label = new Label { Text = text, AutoSize = true, Margin = new Padding(3, page.RowCount == 0 ? 4 : 16, 3, 4) };
-        label.Font = new Font(label.Font, FontStyle.Bold);
+        // Named rather than made from the label's own: a label that isn't in a
+        // window yet has the system's font, which is smaller than the text below.
+        label.Font = CardFonts.ForWindowHeading();
         Full(page, label);
     }
 

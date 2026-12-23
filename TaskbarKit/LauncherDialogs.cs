@@ -160,6 +160,7 @@ internal static class LauncherDialogs
         var form = new Form
         {
             Text = title,
+            Font = CardFonts.ForWindow(),
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
@@ -199,8 +200,10 @@ internal static class LauncherDialogs
 
     private static void AddButtons(Form form, TableLayoutPanel layout)
     {
-        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+        // The same size as Save and Cancel in the settings window.
+        var size = form.LogicalToDeviceUnits(SettingsForm.ButtonSize);
+        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, AutoSize = true, MinimumSize = size };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = size };
         var row = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0) };
         row.Controls.Add(cancel);
         row.Controls.Add(ok);
