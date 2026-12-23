@@ -12,11 +12,13 @@ internal static class Program
         // A copy taking over from an older build starts as the normal tray app
         // once that build has exited. Anything else on the command line is a
         // one-shot command.
-        if (!SelfUpdate.IsHandover(args) && args.Length > 0)
+        UseGregorianDates();
+        bool handover = SelfUpdate.IsHandover(args);
+        if (!handover && args.Length > 0)
             return Cli.Run(args);
 
         using var instance = new Mutex(initiallyOwned: true, @"Local\TaskbarKit.Instance", out bool isFirst);
-        if (!isFirst)
+        if (!isFirst && !(handover && TakeOver(instance)))
             return 0;
 
         SelfUpdate.RemoveMovedAsideCopies();
@@ -37,6 +39,43 @@ internal static class Program
         Application.Run(app);
         return 0;
     }
+
+    // The older copy is on its way out but not gone, on a PC that is busy.
+    // Leaving now could leave no copy running at all.
+    private static bool TakeOver(Mutex instance)
+    {
+        try
+        {
+            if (instance.WaitOne(TimeSpan.FromMinutes(1)))
+                return true;
+        }
+        catch (AbandonedMutexException)
+        {
+            // It ended without letting go, which hands it over all the same.
+            return true;
+        }
+
+        Log.Write("The older copy is still running, so this one is leaving");
+        return false;
+    }
+
+    // Some countries' settings count years and months another way. The
+    // calendar on the clock's card and the forecast are Gregorian, so the
+    // dates beside them have to be too.
+    private static void UseGregorianDates()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        if (culture.DateTimeFormat.Calendar is System.Globalization.GregorianCalendar
+            || culture.OptionalCalendars.OfType<System.Globalization.GregorianCalendar>().FirstOrDefault() is not { } gregorian)
+        {
+            return;
+        }
+
+        culture = (System.Globalization.CultureInfo)culture.Clone();
+        culture.DateTimeFormat.Calendar = gregorian;
+        System.Globalization.CultureInfo.CurrentCulture = culture;
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
+    }
 }
 
 /// <summary>One-shot commands, so the swap can also be driven from a script or a macro key.</summary>
@@ -44,6 +83,11 @@ internal static class Cli
 {
     public static int Run(string[] args)
     {
+        // A windowed program has no console. In a terminal, use that one;
+        // where the output goes to a file or another program, it already does.
+        if (Native.GetStdHandle(Native.STD_OUTPUT_HANDLE) == 0)
+            Native.AttachConsole(Native.ATTACH_PARENT_PROCESS);
+
         try
         {
             switch (args[0].ToLowerInvariant())

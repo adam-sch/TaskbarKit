@@ -269,6 +269,17 @@ internal sealed class CardPopup : Form
         try
         {
             image = card.Render(_scale);
+
+            // On a small screen at a high scale the longest cards are taller
+            // than the space beside the taskbar. A smaller one shows all of it.
+            var work = Screen.FromPoint(Centre(_anchor)).WorkingArea;
+            int room = work.Height - (int)MathF.Round(16 * _scale);
+            if (image.Bitmap.Height > room && room > 0)
+            {
+                _scale = MathF.Max(0.75f, _scale * room / image.Bitmap.Height);
+                image.Dispose();
+                image = card.Render(_scale);
+            }
         }
         catch (Exception ex)
         {

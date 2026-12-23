@@ -14,7 +14,7 @@ internal sealed class SelfUpdate : IDisposable
     private const string HandoverArgument = "--after";
     private const string MovedAsidePattern = "TaskbarKit.old-*.exe";
     private const int CheckIntervalMs = 3000;
-    private const int HandoverWaitMs = 15000;
+    private const int HandoverWaitMs = 30000;
 
     private readonly record struct Stamp(DateTime WrittenUtc, long Length);
 
@@ -22,13 +22,16 @@ internal sealed class SelfUpdate : IDisposable
     private readonly string? _path;
     private readonly Stamp? _running;
     private readonly Action _exit;
+    private readonly Func<bool> _busy;
     private Stamp? _candidate;
     private Stamp? _failed;
 
     /// <param name="exit">Closes this copy cleanly. Called on the UI thread.</param>
-    public SelfUpdate(Action exit)
+    /// <param name="busy">True while the user has a window of this copy open that closing would lose.</param>
+    public SelfUpdate(Action exit, Func<bool> busy)
     {
         _exit = exit;
+        _busy = busy;
         _path = Environment.ProcessPath;
         _running = Read(_path);
 
@@ -108,8 +111,9 @@ internal sealed class SelfUpdate : IDisposable
         }
 
         // Restarting takes a moment of processor and disk, which a game would
-        // feel. The new file can wait until the game has left the front.
-        if (MouseHook.IsFullScreenAppInFront())
+        // feel, and would lose what is typed in an open window. The new file
+        // can wait until the game has left the front or the window is closed.
+        if (_busy() || MouseHook.IsFullScreenAppInFront())
             return;
 
         _timer.Stop();

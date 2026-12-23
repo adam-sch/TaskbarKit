@@ -458,7 +458,12 @@ internal sealed class WeatherService : IDisposable
             + (celsius ? "" : "&temperature_unit=fahrenheit&wind_speed_unit=mph");
 
         using var doc = await GetJsonAsync(url, ct).ConfigureAwait(false);
-        var root = doc.RootElement;
+        return Read(doc.RootElement, place, celsius);
+    }
+
+    /// <summary>What a forecast from the service says.</summary>
+    internal static WeatherSnapshot Read(JsonElement root, WeatherPlace place, bool celsius)
+    {
         var current = root.GetProperty("current");
         var daily = root.GetProperty("daily");
 
@@ -467,36 +472,44 @@ internal sealed class WeatherService : IDisposable
         DateTime Local(JsonElement time) =>
             DateTime.SpecifyKind(DateTime.Parse(time.GetString()!, CultureInfo.InvariantCulture) - offset, DateTimeKind.Utc).ToLocalTime();
 
+        // The hours, for what is on its way. One without its numbers is skipped.
         var hours = new List<HourForecast>();
-        if (root.TryGetProperty("hourly", out var hourly))
+        if (root.TryGetProperty("hourly", out var hourly) && hourly.ValueKind == JsonValueKind.Object)
         {
-            var times = hourly.GetProperty("time");
-            for (int i = 0; i < times.GetArrayLength(); i++)
+            for (int i = 0; i < Count(hourly); i++)
             {
-                var time = Local(times[i]);
-                if (time < DateTime.Now.AddMinutes(-30))
+                if (hourly.GetProperty("time")[i].ValueKind != JsonValueKind.String)
                     continue;
+
+                var time = Local(hourly.GetProperty("time")[i]);
+                if (time < DateTime.Now.AddMinutes(-30)
+                    || Number(hourly, "temperature_2m", i) is not double degrees
+                    || Number(hourly, "weather_code", i) is not double code)
+                {
+                    continue;
+                }
 
                 hours.Add(new HourForecast(
                     time,
-                    hourly.GetProperty("temperature_2m")[i].GetDouble(),
-                    hourly.GetProperty("weather_code")[i].GetInt32(),
-                    hourly.GetProperty("is_day")[i].GetInt32() != 0,
-                    hourly.GetProperty("precipitation_probability")[i] is { ValueKind: JsonValueKind.Number } chance ? chance.GetInt32() : 0));
+                    degrees,
+                    (int)code,
+                    (Number(hourly, "is_day", i) ?? 1) != 0,
+                    (int)Math.Round(Number(hourly, "precipitation_probability", i) ?? 0)));
             }
         }
 
         var soon = new List<(DateTime Time, double Amount)>();
-        if (root.TryGetProperty("minutely_15", out var minutely))
+        if (root.TryGetProperty("minutely_15", out var minutely) && minutely.ValueKind == JsonValueKind.Object)
         {
-            var times = minutely.GetProperty("time");
-            var amounts = minutely.GetProperty("precipitation");
-            for (int i = 0; i < times.GetArrayLength(); i++)
+            for (int i = 0; i < Count(minutely); i++)
             {
-                if (amounts[i].ValueKind == JsonValueKind.Number)
-                    soon.Add((Local(times[i]), amounts[i].GetDouble()));
+                if (minutely.GetProperty("time")[i].ValueKind == JsonValueKind.String && Number(minutely, "precipitation", i) is double amount)
+                    soon.Add((Local(minutely.GetProperty("time")[i]), amount));
             }
         }
+
+        static int Count(JsonElement block) =>
+            block.TryGetProperty("time", out var times) && times.ValueKind == JsonValueKind.Array ? times.GetArrayLength() : 0;
 
         bool wetNow = current.TryGetProperty("precipitation", out var now) && now.ValueKind == JsonValueKind.Number && now.GetDouble() > 0;
 

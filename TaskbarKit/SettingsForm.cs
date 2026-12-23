@@ -78,7 +78,18 @@ internal sealed class SettingsForm : Form
         save.Click += (_, _) => SaveAndClose();
 
         // Once it is known which monitor the window opens on.
-        Load += (_, _) => save.MinimumSize = cancel.MinimumSize = LogicalToDeviceUnits(ButtonSize);
+        Load += (_, _) =>
+        {
+            save.MinimumSize = cancel.MinimumSize = LogicalToDeviceUnits(ButtonSize);
+
+            // Whole on the screen, with Save in sight, on a small one too.
+            var work = Screen.FromControl(this).WorkingArea;
+            if (Height > work.Height)
+            {
+                MinimumSize = new Size(Math.Min(MinimumSize.Width, work.Width), Math.Min(MinimumSize.Height, work.Height));
+                Bounds = new Rectangle(Math.Max(work.Left, Left), work.Top, Math.Min(Width, work.Width), work.Height);
+            }
+        };
 
         // The window is not shown as a dialog, so a button's DialogResult
         // would close nothing. Esc presses this button too.

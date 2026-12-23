@@ -237,6 +237,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private AppConfig _config;
     private bool _configUnreadable;
+    private int _configTries;
     private Icon? _icon;
     private (string Glyph, int Size, bool Light) _iconKey;
     private Font? _boldFont;
@@ -253,7 +254,7 @@ internal sealed class TrayApp : ApplicationContext
 
     public TrayApp()
     {
-        var loaded = ConfigStore.TryLoad(out string? configError);
+        var loaded = ConfigStore.TryLoad(out string? configError, out bool configLocked);
         _configUnreadable = loaded == null;
         _config = loaded ?? new AppConfig();
         ApplyKeepAwake();
@@ -273,7 +274,7 @@ internal sealed class TrayApp : ApplicationContext
             RefreshTray();
         };
 
-        _configDebounce = new System.Windows.Forms.Timer { Interval = 300 };
+        _configDebounce = new System.Windows.Forms.Timer { Interval = ConfigDebounceMs };
         _configDebounce.Tick += (_, _) =>
         {
             _configDebounce.Stop();
@@ -313,7 +314,14 @@ internal sealed class TrayApp : ApplicationContext
         _window.TaskCloseRequested += OnTaskCloseRequested;
         _window.HotkeyPressed += OnHotkey;
         _window.AudioChanged += () => Restart(_audioDebounce);
-        _window.ConfigChanged += () => Restart(_configDebounce);
+        _window.ConfigChanged += () =>
+        {
+            _configTries = 0;
+            _configDebounce.Interval = ConfigDebounceMs;
+            Restart(_configDebounce);
+        };
+        if (configLocked)
+            TryConfigAgain();
         _window.QuitRequested += ExitThread;
 
         _audio = new AudioService(listen: true);
@@ -380,7 +388,7 @@ internal sealed class TrayApp : ApplicationContext
         _watcher.Renamed += (_, _) => OnConfigFileEvent();
         _watcher.EnableRaisingEvents = true;
 
-        _selfUpdate = new SelfUpdate(ExitThread);
+        _selfUpdate = new SelfUpdate(ExitThread, () => _settings != null || LauncherDialogs.Open);
         _updater = new Updater();
         _updater.Finished += OnUpdateFinished;
         _updater.Enabled = _config.AutoUpdate;
@@ -388,6 +396,7 @@ internal sealed class TrayApp : ApplicationContext
         SystemEvents.UserPreferenceChanged += OnSystemAppearanceChanged;
         SystemEvents.DisplaySettingsChanged += OnSystemAppearanceChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.TimeChanged += OnTimeChanged;
 
         string? hotkeyProblem = ApplyHotkeys();
         RefreshTray();
@@ -437,8 +446,10 @@ internal sealed class TrayApp : ApplicationContext
                     ConfigStore.SetAside();
 
                 Volatile.Write(ref _ignoreConfigEventsUntil, Environment.TickCount64 + 1500);
-                ConfigStore.Save(config);
+                bool saved = ConfigStore.Save(config);
                 ApplyConfig(config, "Settings saved");
+                if (!saved)
+                    _osd.ShowMessage(Glyphs.Warning, NotSaved);
             },
             GetAutostart = IsAutostartEnabled,
             SetAutostart = SetAutostart,
@@ -1534,6 +1545,8 @@ internal sealed class TrayApp : ApplicationContext
         _weather.Configure(_config.Panel.Enabled || _config.SideBars.Enabled ? _config.Weather : null);
     }
 
+    private const string NotSaved = "Not saved: Windows wouldn't let config.json be written";
+
     private void SaveConfig()
     {
         // Never overwrite a file the user is in the middle of fixing.
@@ -1544,7 +1557,8 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         Volatile.Write(ref _ignoreConfigEventsUntil, Environment.TickCount64 + 1500);
-        ConfigStore.Save(_config);
+        if (!ConfigStore.Save(_config))
+            _osd.ShowMessage(Glyphs.Warning, NotSaved);
     }
 
     private void OnConfigFileEvent()
@@ -1553,9 +1567,28 @@ internal sealed class TrayApp : ApplicationContext
             Native.PostMessageW(_hwnd, MessageWindow.WM_CONFIG_CHANGED, 0, 0);
     }
 
+    private const int ConfigDebounceMs = 300;
+    private const int ConfigRetryMs = 3000;
+    private const int MostConfigTries = 20;
+
+    // Another program has the file for the moment. False once it has had a minute.
+    private bool TryConfigAgain()
+    {
+        if (++_configTries > MostConfigTries)
+            return false;
+        _configDebounce.Interval = ConfigRetryMs;
+        Restart(_configDebounce);
+        return true;
+    }
+
     private void ReloadConfig()
     {
-        var loaded = ConfigStore.TryLoad(out string? error);
+        var loaded = ConfigStore.TryLoad(out string? error, out bool locked);
+        if (loaded == null && locked && TryConfigAgain())
+            return;
+
+        _configTries = 0;
+        _configDebounce.Interval = ConfigDebounceMs;
         if (loaded == null)
         {
             _configUnreadable = true;
@@ -1641,6 +1674,17 @@ internal sealed class TrayApp : ApplicationContext
             _weather.RefreshNow();
     }
 
+    // .NET remembers the time zone it first saw until told to look again. This
+    // also comes each time Windows sets the clock right, so the forecast, whose
+    // hours are in the old zone, is only fetched when the zone did change.
+    private void OnTimeChanged(object? sender, EventArgs e)
+    {
+        string before = TimeZoneInfo.Local.Id;
+        TimeZoneInfo.ClearCachedData();
+        if (TimeZoneInfo.Local.Id != before)
+            _weather.RefreshNow();
+    }
+
     private static void Restart(System.Windows.Forms.Timer timer)
     {
         timer.Stop();
@@ -1654,6 +1698,7 @@ internal sealed class TrayApp : ApplicationContext
             SystemEvents.UserPreferenceChanged -= OnSystemAppearanceChanged;
             SystemEvents.DisplaySettingsChanged -= OnSystemAppearanceChanged;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.TimeChanged -= OnTimeChanged;
 
             _selfUpdate.Dispose();
             _updater.Dispose();

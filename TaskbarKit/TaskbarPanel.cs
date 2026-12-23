@@ -1101,21 +1101,15 @@ internal sealed class TaskbarPanel : IDisposable
             return false;
         }
 
-        // The panel at the left end is whole or not there: parts it had no
-        // room for would have to turn up beside the tray, one by one.
+        // Parts the left end has no room for are left out there, and are not
+        // put beside the tray instead, where they would cover the buttons.
+        // Only when nothing at all fits does the whole panel go there.
         bool fits = true;
-        Bitmap frame;
-        if (slot.Lead)
-        {
-            frame = PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out slot.Spans);
-            fits = frame.Width <= room;
-        }
-        else
-        {
-            frame = anchor.Fit
-                ? PanelFit.Render(content, key.Height, key.Scale, key.Light, room, out slot.Spans, out fits)
-                : PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out slot.Spans);
-        }
+        var frame = anchor.Fit
+            ? PanelFit.Render(content, key.Height, key.Scale, key.Light, room, out slot.Spans, out fits)
+            : PanelRenderer.Render(content, key.Height, key.Scale, key.Light, out slot.Spans);
+        if (slot.Lead && slot.Spans.Length == 0)
+            fits = false;
 
         slot.Frame?.Dispose();
         slot.Frame = frame;

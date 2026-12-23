@@ -249,6 +249,15 @@ internal static unsafe class Native
 
     public const int SW_RESTORE = 9;
 
+    public const int STD_OUTPUT_HANDLE = -11;
+    public const int ATTACH_PARENT_PROCESS = -1;
+
+    [DllImport("kernel32.dll")]
+    public static extern nint GetStdHandle(int nStdHandle);
+
+    [DllImport("kernel32.dll")]
+    public static extern bool AttachConsole(int dwProcessId);
+
     [DllImport("user32.dll")]
     public static extern nint GetDC(nint hWnd);
 

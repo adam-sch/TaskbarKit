@@ -125,14 +125,14 @@ internal static class LauncherDialogs
             DereferenceLinks = false,
             CheckFileExists = true,
         };
-        return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.FileName : null;
+        return While(() => dialog.ShowDialog(owner)) == DialogResult.OK ? dialog.FileName : null;
     }
 
     public static string? PickFolder()
     {
         using var owner = NewOwner();
         using var dialog = new FolderBrowserDialog { Description = "Add a folder", UseDescriptionForTitle = true };
-        return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.SelectedPath : null;
+        return While(() => dialog.ShowDialog(owner)) == DialogResult.OK ? dialog.SelectedPath : null;
     }
 
     // A window for a system dialog to belong to, so that it opens in front
@@ -213,6 +213,23 @@ internal static class LauncherDialogs
         form.CancelButton = cancel;
     }
 
+    /// <summary>True while one of these windows is open. All of them are the UI thread's.</summary>
+    public static bool Open { get; private set; }
+
+    private static DialogResult While(Func<DialogResult> show)
+    {
+        bool before = Open;
+        Open = true;
+        try
+        {
+            return show();
+        }
+        finally
+        {
+            Open = before;
+        }
+    }
+
     // Opens on the monitor the cursor is on, a third of the way down.
     private static bool Show(Form form)
     {
@@ -222,6 +239,6 @@ internal static class LauncherDialogs
             form.Location = new Point(screen.Left + (screen.Width - form.Width) / 2, screen.Top + (screen.Height - form.Height) / 3);
         };
         form.Shown += (_, _) => form.Activate();
-        return form.ShowDialog() == DialogResult.OK;
+        return While(() => form.ShowDialog()) == DialogResult.OK;
     }
 }

@@ -287,53 +287,128 @@ internal static class ConfigStore
     }
 
     /// <summary>Loads the config. On a parse error returns null and sets <paramref name="error"/>.</summary>
-    public static AppConfig? TryLoad(out string? error)
+    public static AppConfig? TryLoad(out string? error) => TryLoad(out error, out _);
+
+    /// <summary>
+    /// The same, telling a file that is wrong from one another program has
+    /// locked for now, such as a backup: that one is worth another try.
+    /// </summary>
+    public static AppConfig? TryLoad(out string? error, out bool locked)
     {
         error = null;
+        locked = false;
         try
         {
+            // An editor, or the other account's copy, may be putting a new
+            // file in the old one's place at this very moment.
+            if (!File.Exists(FilePath))
+                Thread.Sleep(100);
+
             if (!File.Exists(FilePath))
             {
                 var fresh = new AppConfig();
+                fresh.Weather.Units = System.Globalization.RegionInfo.CurrentRegion.IsMetric ? "celsius" : "fahrenheit";
                 Save(fresh);
                 CreatedFresh = true;
                 return fresh;
             }
 
-            var config = JsonSerializer.Deserialize<AppConfig>(ReadAllTextShared(FilePath), Options) ?? new AppConfig();
-            config.SwapDevices ??= new();
-            config.SwapHotkeys ??= new();
-            config.MixerHotkeys ??= new();
-            config.MicMuteHotkeys ??= new();
-            config.Wheel ??= new();
-            config.Panel ??= new();
-            config.Panel.LeftParts ??= new();
-            if (Hotkey.HoldKeysFromName(config.AnywhereKey) is 0xA2 or 0xA3 or 0x11)
-                config.AnywhereKey = "Ctrl+Alt";
-            config.SideBars ??= new();
-            config.SideBars.Monitors ??= new();
-            config.SideBars.Monitors.RemoveAll(m => m == null);
-            config.Weather ??= new();
-            config.Launcher ??= new();
-            config.Launcher.Tidy();
-            return config;
+            return Parse(ReadAllTextShared(FilePath));
         }
         catch (Exception ex)
         {
+            locked = ex is IOException or UnauthorizedAccessException;
             error = ex.Message;
             return null;
         }
     }
 
-    public static void Save(AppConfig config)
+    /// <summary>
+    /// Settings from the file's text. It can be edited by hand, so anything
+    /// in it may be null; what comes out of here never is.
+    /// </summary>
+    internal static AppConfig Parse(string text)
+    {
+        var config = JsonSerializer.Deserialize<AppConfig>(text, Options) ?? new AppConfig();
+        config.SwapDevices ??= new();
+        config.SwapDevices.RemoveAll(d => d == null);
+        foreach (var device in config.SwapDevices)
+        {
+            device.Name ??= "";
+            device.Icon ??= "auto";
+        }
+
+        config.SwapHotkeys = Keys(config.SwapHotkeys);
+        config.MixerHotkeys = Keys(config.MixerHotkeys);
+        config.MicMuteHotkeys = Keys(config.MicMuteHotkeys);
+        config.Wheel ??= new();
+        config.Panel ??= new();
+        config.Panel.LeftParts = Keys(config.Panel.LeftParts);
+        if (Hotkey.HoldKeysFromName(config.AnywhereKey) is 0xA2 or 0xA3 or 0x11)
+            config.AnywhereKey = "Ctrl+Alt";
+        config.SideBars ??= new();
+        config.SideBars.Monitors ??= new();
+        config.SideBars.Monitors.RemoveAll(m => m == null);
+        config.Weather ??= new();
+        config.Launcher ??= new();
+        config.Launcher.Tidy();
+        return config;
+
+        static List<string> Keys(List<string>? list) => (list ?? new()).Where(k => k != null).ToList();
+    }
+
+    /// <summary>Writes the settings file. False when Windows wouldn't have it.</summary>
+    public static bool Save(AppConfig config)
     {
         try
         {
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(config, Options));
+            WriteWhole(FilePath, JsonSerializer.Serialize(config, Options));
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error("Saving config", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Puts a new text in a file's place in one move, so a power cut or a
+    /// crash part-way leaves the old file or the new one and never half of
+    /// one. The text before is kept beside it, as name.previous.json.
+    /// </summary>
+    internal static void WriteWhole(string path, string text)
+    {
+        if (!File.Exists(path))
+        {
+            File.WriteAllText(path, text);
+            return;
+        }
+
+        // Two accounts can be saving at once, so each has a file of its own.
+        string fresh = $"{path}.{Environment.ProcessId}.tmp";
+        try
+        {
+            using (var stream = new FileStream(fresh, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Replace(fresh, path, Path.ChangeExtension(path, ".previous.json"), ignoreMetadataErrors: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Something holds the file in a way that only allows writing in it.
+            File.WriteAllText(path, text);
+            try
+            {
+                File.Delete(fresh);
+            }
+            catch (Exception left) when (left is IOException or UnauthorizedAccessException)
+            {
+                // A small file is left behind; the next save writes over it.
+            }
         }
     }
 
@@ -348,7 +423,7 @@ internal static class ConfigStore
                 using var reader = new StreamReader(stream);
                 return reader.ReadToEnd();
             }
-            catch (IOException) when (attempt < 4)
+            catch (Exception ex) when (attempt < 4 && (ex is IOException || ex is UnauthorizedAccessException))
             {
                 Thread.Sleep(60);
             }

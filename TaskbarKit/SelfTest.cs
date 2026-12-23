@@ -30,6 +30,9 @@ internal static class SelfTest
         Levels();
         Wording();
         Window();
+        SettingsFile();
+        Forecast();
+        SmallScreens();
 
         Console.WriteLine(_failed == 0 ? $"all {_passed} checks passed" : $"{_failed} of {_passed + _failed} checks FAILED");
         return _failed == 0 ? 0 : 1;
@@ -209,6 +212,66 @@ internal static class SelfTest
 
         Look(form);
         Check("the settings window's headings are larger than its text", headings.Count > 5 && headings.All(label => label.Font.SizeInPoints > form.Font.SizeInPoints), $"{headings.Count} headings");
+    }
+
+    // ---- The settings file ------------------------------------------------
+
+    private static void SettingsFile()
+    {
+        var odd = ConfigStore.Parse("""
+            { "swapDevices": [null, { "name": null, "id": "x" }], "swapHotkeys": [null], "mixerHotkeys": null, "micMuteHotkeys": [null, "Pause"],
+              "wheel": null, "panel": { "leftParts": [null] }, "sideBars": { "monitors": [null] }, "weather": null, "launcher": null }
+            """);
+        Check("nulls in the settings do no harm", Switcher.Configured(odd).Count == 1 && odd.SwapHotkeys.Count == 0
+            && odd.MicMuteHotkeys.Count == 1 && CheatSheet.Build(odd) != null);
+
+        string folder = Path.Combine(Path.GetTempPath(), $"TaskbarKit.test.{Environment.ProcessId}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string path = Path.Combine(folder, "config.json");
+            ConfigStore.WriteWhole(path, "one");
+            ConfigStore.WriteWhole(path, "two");
+            Check("saving puts a whole file in place and keeps the one before", File.ReadAllText(path) == "two"
+                && File.ReadAllText(Path.Combine(folder, "config.previous.json")) == "one" && Directory.GetFiles(folder).Length == 2);
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                ConfigStore.WriteWhole(path, "three");
+            Check("a file that can only be written in is still saved", File.ReadAllText(path) == "three" && Directory.GetFiles(folder).Length == 2,
+                string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // ---- The forecast's odd answers -----------------------------------------
+
+    private static void Forecast()
+    {
+        string At(int hours) => DateTime.UtcNow.AddHours(hours).ToString("yyyy-MM-ddTHH:00", System.Globalization.CultureInfo.InvariantCulture);
+        string text = $$"""
+            { "utc_offset_seconds": 0,
+              "current": { "temperature_2m": 50, "weather_code": 3, "is_day": 1 },
+              "daily": { "temperature_2m_min": [40], "temperature_2m_max": [60] },
+              "hourly": { "time": ["{{At(1)}}", "{{At(2)}}", "{{At(3)}}"], "temperature_2m": [51, null, 53], "weather_code": [3, 3, 61], "is_day": [1, 1, null], "precipitation_probability": [0, 0, 70.0] },
+              "minutely_15": { "time": ["{{At(1)}}"] } }
+            """;
+        using var doc = System.Text.Json.JsonDocument.Parse(text);
+        var read = WeatherService.Read(doc.RootElement, new WeatherPlace(0, 0, "Here"), celsius: false);
+        Check("a forecast with holes in it is still read", read.Hours.Count == 2 && read.Hours[1].Temperature == 53 && read.Temperature == 50, $"{read.Hours.Count} hours");
+    }
+
+    // ---- A left end with little room --------------------------------------
+
+    private static void SmallScreens()
+    {
+        var status = PanelStatus.None with { Launcher = true, AudioGlyph = Glyphs.Speakers, Volume = "40%" };
+        var content = PanelContent.Create(new DateTime(2026, 3, 14, 9, 0, 0), null, status);
+        using var whole = PanelRenderer.Render(content, 40, 1.25f, false, out var all);
+        using var less = PanelFit.Render(content, 40, 1.25f, false, whole.Width - 10, out var some, out bool fits);
+        Check("a panel short of room gets smaller", fits && less.Width <= whole.Width - 10 && some.Any(s => s.Part == PanelPart.Clock), $"{whole.Width} to {less.Width}, {all.Length} parts to {some.Length}");
     }
 
     // ---- What things are called ---------------------------------------------

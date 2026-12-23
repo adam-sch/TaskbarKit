@@ -101,7 +101,7 @@ internal sealed record PanelContent(string Time, string Meridiem, string Day, st
             now.ToString(twelveHour ? "h:mm" : "H:mm", culture),
             twelveHour ? now.ToString("tt", culture) : "",
             now.ToString("ddd", culture),
-            now.ToString("MMM d", culture),
+            now.ToString(culture.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM"), culture),
             View(weather, now),
             status ?? PanelStatus.None,
             hover,

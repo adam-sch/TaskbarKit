@@ -47,13 +47,15 @@ if ($Uninstall) {
 }
 
 # The app runs on the shared .NET 10 desktop runtime.
-$runtimes = Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.WindowsDesktop.App'
+# On an ARM PC, Windows runs the x64 app with an x64 runtime in a folder of its own.
+$arm = 'ARM64' -in $env:PROCESSOR_ARCHITECTURE, $env:PROCESSOR_ARCHITEW6432
+$runtimes = Join-Path $env:ProgramFiles $(if ($arm) { 'dotnet\x64\shared\Microsoft.WindowsDesktop.App' } else { 'dotnet\shared\Microsoft.WindowsDesktop.App' })
 if (-not (Test-Path (Join-Path $runtimes '10.*'))) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         throw 'TaskbarKit needs the .NET 10 Desktop Runtime (x64). Install it from https://dotnet.microsoft.com/download/dotnet/10.0 and run this again.'
     }
     Write-Host 'Installing the .NET 10 Desktop Runtime. Windows may ask for permission.'
-    winget install --id Microsoft.DotNet.DesktopRuntime.10 --exact --silent --accept-package-agreements --accept-source-agreements
+    winget install --id Microsoft.DotNet.DesktopRuntime.10 --architecture x64 --exact --silent --accept-package-agreements --accept-source-agreements
     if (-not (Test-Path (Join-Path $runtimes '10.*'))) {
         throw 'The .NET 10 Desktop Runtime did not install. Install it from https://dotnet.microsoft.com/download/dotnet/10.0 and run this again.'
     }
@@ -104,4 +106,4 @@ $link.Save()
 explorer.exe $exe
 
 Write-Host "TaskbarKit $($release.tag_name) is installed in $dir and starts with Windows."
-Write-Host 'Next: right-click its tray icon to pick your two audio devices, and use "Edit settings" to set the weather location.'
+Write-Host 'Next: right-click its tray icon to pick your two audio devices, and use "Settings..." to set the weather location.'

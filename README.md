@@ -32,7 +32,7 @@ Run this in PowerShell:
 irm https://raw.githubusercontent.com/adam-sch/TaskbarKit/main/install.ps1 | iex
 ```
 
-This puts TaskbarKit in `%LOCALAPPDATA%\Programs\TaskbarKit` for your Windows account, starts it, and has it start with Windows. If the .NET 10 Desktop Runtime is missing, it installs it with winget, which may ask for permission.
+This puts TaskbarKit in `%LOCALAPPDATA%\Programs\TaskbarKit` for your Windows account, starts it, and has it start with Windows. If the .NET 10 Desktop Runtime is missing, it installs it with winget, which may ask for permission. The app isn't signed, so a PC with Smart App Control turned on may refuse to run it.
 
 On its first start the settings window opens. Tick the devices to swap between, set your weather location under **Panel and weather**, and save. Everything else can stay as it is. You can drag the tray icon out of the overflow onto the taskbar so it's always in view.
 
@@ -74,7 +74,7 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `panel.showMeters` | `true` | Show processor and memory use on the panel |
 | `panel.showNetwork` | `false` | Show network speed beside them, on every panel that has the meter. The Meter card shows it either way |
 | `panel.showLauncher` | `true` | Show the launcher's button on the panel |
-| `panel.leftParts` | all six | The parts that sit at the left end of the main taskbar while it is empty, as it is with the icons in the middle: any of `"launcher"`, `"meters"`, `"media"`, `"volume"`, `"clock"`, `"weather"`. Where the left end is taken they stay with the rest, beside the tray. `[]` keeps everything beside the tray |
+| `panel.leftParts` | all six | The parts that sit at the left end of the main taskbar while it is empty, as it is with the icons in the middle: any of `"launcher"`, `"meters"`, `"media"`, `"volume"`, `"clock"`, `"weather"`. Where it is short of room, the quieter words go first and then whole parts. Where the left end is taken they stay with the rest, beside the tray. `[]` keeps everything beside the tray |
 | `launcher.enabled` | `true` | The launcher. See below |
 | `launcher.showClaude` | `true` | Add shortcuts into the Claude app to the launcher, where that app is installed |
 | `launcher.groups` | none | The launcher's groups. Easier to edit on the launcher itself or in the settings window |
@@ -84,8 +84,8 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `sideBars.enabled` | `false` | Show a bar on each monitor that has no Windows taskbar. Also in the tray menu |
 | `sideBars.monitors` | none | What each of the other monitors shows, on its taskbar or its bar. See below |
 | `weather.location` | `""` | City, postal code or coordinates. Empty shows no weather |
-| `weather.units` | `"fahrenheit"` | `"fahrenheit"` or `"celsius"` |
-| `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu |
+| `weather.units` | by your region | `"fahrenheit"` or `"celsius"` |
+| `swapDevices` | none | The devices to swap between, in order. Easiest to pick from the tray menu. Each can have an `"icon"` of `"headphones"` or `"speakers"`; without one it is guessed from the name, in English |
 | `switchCommunicationsDevice` | `true` | Also move the communications device (calls) |
 | `swapHotkeys` | `["Ctrl+Alt+F11", "Ctrl+F13", "Shift+F13", "Ctrl+Shift+F13"]` | Hotkeys that swap the output |
 | `mixerHotkeys` | `["Ctrl+Alt+F12"]` | Hotkeys that open the volume mixer |
@@ -97,7 +97,7 @@ These are the defaults, which work on any keyboard: Ctrl+Alt+F10, F11 and F12 fo
 | `appVolume` | `true` | Scrolling over the button of an app that's playing sound changes that app's volume |
 | `middleClickClose` | `true` | Middle-clicking a running app's button closes its windows. On a pinned app that isn't running, middle-click still starts it |
 | `wheel.enabled` | `true` | Scrolling over the taskbar changes the volume |
-| `wheel.stepPercent` | `2` | Volume change per notch |
+| `wheel.stepPercent` | `2` | Volume change per notch. With Windows' own volume popup it goes in steps of 2 |
 | `wheel.mode` | `"native"` | `"native"` shows the Windows volume flyout; `"api"` shows TaskbarKit's own popup |
 | `showSwapPopup` | `true` | Show a popup when the output changes |
 | `cheatSheet` | `true` | Hold Alt over empty taskbar space for the cheat sheet |
@@ -176,6 +176,8 @@ The launcher's button needs the cards turned on (`panel.showCards`). With cards 
 
 - **Start all** knows an app running as administrator only by its program's name, and doesn't see an app that keeps no window and was started through a shortcut it can't read.
 - Scrolling and middle-clicking on the taskbar don't work while an app running as administrator has focus.
+- Middle-click to close needs Windows in English: in other languages the click does what Windows does with it.
+- With the taskbar icons at the left, or with very many of them on a small screen, the panel beside the tray can cover some app buttons. **Settings…** can turn parts of it off.
 - The clock and weather panel only supports a taskbar at the top or bottom of the screen.
 - Windows has one icon alignment for all its taskbars, so the icons can't be in the middle on one monitor and at the left on another.
 - On another monitor's taskbar the panel finds the buttons by reading the taskbar after Windows reports a window opening or closing. For about half a second after that, a new button can sit under the panel.
