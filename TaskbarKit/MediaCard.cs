@@ -91,6 +91,7 @@ internal sealed class MediaCard(MediaService media) : Card
     // The fields below are only touched on the UI thread.
     private double? _seekTo;
     private int _seekOf;
+    private int _seekShown;
     private long _seekMovedAt;
     private long _seekSentAt;
     private DateTime _seekSentUtc;
@@ -132,7 +133,7 @@ internal sealed class MediaCard(MediaService media) : Card
                 {
                     TimeSpan length;
                     lock (_sync)
-                        length = _detailsOf == _seekOf && _details != null ? _details.Duration : TimeSpan.Zero;
+                        length = _detailsOf == _seekOf && _shown == _seekShown && _details != null ? _details.Duration : TimeSpan.Zero;
 
                     if (length > TimeSpan.Zero)
                         media.Seek(length * share, _seekOf);
@@ -169,8 +170,9 @@ internal sealed class MediaCard(MediaService media) : Card
         {
             var details = _details;
 
-            // The player whose bar was dragged has ended and another is shown.
-            if (_seekTo != null && _seekOf != _detailsOf)
+            // The player whose bar was dragged has ended, or another has
+            // become the current one, and that one is shown.
+            if (_seekTo != null && (_seekOf != _detailsOf || _seekShown != _shown))
                 _seekTo = null;
 
             // The app has answered the move, so its own position is right again.
@@ -216,6 +218,8 @@ internal sealed class MediaCard(MediaService media) : Card
     {
         _seekTo = Math.Clamp(share, 0, 1);
         _seekOf = player;
+        lock (_sync)
+            _seekShown = _shown;
         _seekMovedAt = Environment.TickCount64;
         _seekSentAt = 0;
     }

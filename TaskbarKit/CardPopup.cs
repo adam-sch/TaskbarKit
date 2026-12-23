@@ -45,6 +45,9 @@ internal sealed class CardPopup : Form
     // The slider being dragged, as its place on the card, or empty.
     private Rectangle _sliding;
     private volatile bool _dragging;
+
+    // Whether the last press changed the card's size, and so what is under the cursor.
+    private bool _pressMoved;
     private volatile bool _held;
 
     // A boxed Rectangle, swapped whole, so the mouse watcher's thread can read it.
@@ -588,6 +591,12 @@ internal sealed class CardPopup : Form
         if (e.Button != MouseButtons.Left)
             return;
 
+        // The second half of a double-click is meant for what the first half
+        // pressed. Where that folded a list, something else is there now.
+        if (e.Clicks > 1 && _pressMoved)
+            return;
+        _pressMoved = false;
+
         int index = HitAt(e.Location, hit => hit.Click != null || hit.Slide != null);
         if (index < 0)
             return;
@@ -601,7 +610,9 @@ internal sealed class CardPopup : Form
         }
         else
         {
+            var size = _image.Bitmap.Size;
             Run(pressed.Click!);
+            _pressMoved = _image != null && _image.Bitmap.Size != size;
         }
     }
 

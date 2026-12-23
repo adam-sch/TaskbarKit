@@ -94,25 +94,13 @@ internal sealed class MicChoice
             Open = false;
     }
 
-    private long _openedAt;
-
     /// <summary>Unfolds the list, or folds it again.</summary>
-    /// <param name="now">The time in milliseconds, on any clock <see cref="Pick"/> is given too.</param>
-    public void Fold(long now)
-    {
-        Open = !Open && Devices.Count > 1;
-        _openedAt = now;
-    }
+    public void Fold() => Open = !Open && Devices.Count > 1;
 
-    /// <summary>
-    /// The one on a row of the list, which folds: the choice is made. Null for
-    /// no such row, and for the second half of a double-click on the mark:
-    /// over a taskbar at the bottom the card grows upwards, which puts a row
-    /// of the list where the mark was.
-    /// </summary>
-    public AudioDevice? Pick(int index, long now)
+    /// <summary>The one on a row of the list, which folds: the choice is made. Null for no such row.</summary>
+    public AudioDevice? Pick(int index)
     {
-        if (index < 0 || index >= Devices.Count || now - _openedAt < SystemInformation.DoubleClickTime)
+        if (index < 0 || index >= Devices.Count)
             return null;
 
         Open = false;
@@ -236,10 +224,10 @@ internal sealed class VolumeCard(VolumeCardHost host) : Card
                     volume.SetMute(!muted, ref context);
             },
             ToggleMic: host.ToggleMic,
-            FoldMics: () => _mics.Fold(Environment.TickCount64),
+            FoldMics: () => _mics.Fold(),
             SwitchMic: index =>
             {
-                if (_mics.Pick(index, Environment.TickCount64) is { } mic)
+                if (_mics.Pick(index) is { } mic)
                     host.SwitchMic(mic);
             },
             OpenMixer: () =>

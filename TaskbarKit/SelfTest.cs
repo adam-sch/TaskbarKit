@@ -266,28 +266,26 @@ internal static class SelfTest
         Check("no current microphone, no name", VolumeCard.Which([headset]) == null && VolumeCard.Which([]) == null);
 
         AudioDevice a = new("a", "A"), b = new("b", "B");
-        int later = SystemInformation.DoubleClickTime + 1;
         var choice = new MicChoice();
         choice.Read(false, () => [a, b], () => a, held: false);
         Check("the list starts folded", choice is { Open: false, CurrentId: "a", Muted: false });
-        choice.Fold(0);
+        choice.Fold();
         Check("the mark unfolds it", choice.Open);
-        Check("a double-click on the mark picks nothing", choice.Pick(1, 10) == null && choice.Open);
-        Check("nor does a row that isn't there", choice.Pick(2, later) == null && choice.Pick(-1, later) == null && choice.Open);
-        Check("a row picks its microphone and folds", choice.Pick(1, later) == b && !choice.Open);
-        choice.Fold(0);
-        choice.Fold(later);
+        Check("nor does a row that isn't there", choice.Pick(2) == null && choice.Pick(-1) == null && choice.Open);
+        Check("a row picks its microphone and folds", choice.Pick(1) == b && !choice.Open);
+        choice.Fold();
+        choice.Fold();
         Check("the mark folds it again", !choice.Open);
 
         // While a slider is dragged nothing may change the card's height.
-        choice.Fold(0);
+        choice.Fold();
         choice.Read(null, () => throw new InvalidOperationException(), () => null, held: true);
         Check("a drag keeps the list as it was", choice is { Open: true, Devices.Count: 2, Muted: false });
         choice.Read(true, () => [], () => null, held: true);
         Check("but muting still shows", choice is { Open: true, Devices.Count: 2, Muted: true });
         choice.Read(false, () => [a], () => a, held: false);
         Check("with one left there is no list", choice is { Open: false, Devices.Count: 1 });
-        choice.Fold(0);
+        choice.Fold();
         Check("and nothing to unfold", !choice.Open);
         choice.Read(null, () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), held: false);
         Check("no microphone, nothing read", choice is { Muted: null, Devices.Count: 0, CurrentId: null });

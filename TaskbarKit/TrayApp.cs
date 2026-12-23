@@ -756,7 +756,9 @@ internal sealed class TrayApp : ApplicationContext
         bool muted = _audio.GetMicMute() == true;
         if (!_audio.SetDefaultInput(device.Id))
             _osd.ShowMessage(Glyphs.Warning, $"Couldn't switch to {device.Name}");
-        else if (muted && !_audio.SetMicMute(true))
+
+        // Also when Windows took only some of it: the new one may be in use.
+        if (muted && !_audio.SetMicMute(true))
             _osd.ShowMessage(Glyphs.Warning, $"{device.Name} is on: it couldn't be muted");
         RefreshStatus();
     }
