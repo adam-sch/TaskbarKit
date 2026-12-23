@@ -46,8 +46,8 @@ internal static class PanelPartNames
     public static readonly (string Name, string Text, PanelParts Part)[] Movable =
     [
         ("launcher", "Launcher", PanelParts.Launcher),
-        ("meters", "Meters", PanelParts.Meters),
-        ("media", "Playing", PanelParts.Media),
+        ("meters", "Processor and memory", PanelParts.Meters),
+        ("media", "What's playing", PanelParts.Media),
         ("volume", "Volume", PanelParts.Volume),
         ("clock", "Clock", PanelParts.Clock),
         ("weather", "Weather", PanelParts.Weather),

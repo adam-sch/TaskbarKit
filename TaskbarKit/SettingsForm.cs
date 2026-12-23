@@ -77,6 +77,9 @@ internal sealed class SettingsForm : Form
         var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = ButtonSize };
         save.Click += (_, _) => SaveAndClose();
 
+        // Once it is known which monitor the window opens on.
+        Load += (_, _) => save.MinimumSize = cancel.MinimumSize = LogicalToDeviceUnits(ButtonSize);
+
         // The window is not shown as a dialog, so a button's DialogResult
         // would close nothing. Esc presses this button too.
         cancel.Click += (_, _) => Close();

@@ -112,7 +112,7 @@ What another monitor gets depends on whether Windows shows a taskbar there (**Se
 
 **With no Windows taskbar**, TaskbarKit can put a bar of its own there (`sideBars.enabled`). A bar is a strip the height of the taskbar, on the same edge of the screen. Windows keeps other windows clear of it the way it does for the taskbar: maximised and snapped windows stop at it, and a full-screen app or video covers it. Turning bars on or off, or starting and closing TaskbarKit, moves the windows on those monitors by the bar's height. A bar has no app buttons.
 
-The **Monitors** page of the settings window lists the monitors and what each one shows. In `config.json` a monitor is named by where it is from the main one: `"left"`, `"right"`, `"above"` or `"below"`, and `"left 2"` for a second one on the same side. `TaskbarKit.exe --monitors` lists the names on your PC. A monitor with no entry shows the clock, the weather and the volume.
+The **Monitors** page of the settings window lists the monitors and what each one shows. In `config.json` a monitor is named by where it is from the main one: `"left"`, `"right"`, `"above"` or `"below"`, and `"left 2"` for a second one on the same side. `TaskbarKit.exe --monitors` lists the names on your PC. A monitor with no entry shows the clock, the weather, the volume and the launcher's button.
 
 ```json
 "sideBars": {

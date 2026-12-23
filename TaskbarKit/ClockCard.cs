@@ -67,7 +67,10 @@ internal sealed class ClockCard : Card
         int daysInYear = DateTime.IsLeapYear(now.Year) ? 366 : 365;
         string facts = $"Week {WeekOf(now, culture)}  ·  Day {now.DayOfYear} of {daysInYear}";
         string utc = "UTC " + now.ToUniversalTime().ToString(twelveHour ? "h:mm tt" : "H:mm", culture);
-        c.Text(CardFonts.Fit(facts, fonts.Small, width - 2 * pad - CardFonts.Width(utc, fonts.Small) - fonts.Px(8)), fonts.Small, pad, y, Theme.Ink3);
+        int room = width - 2 * pad - CardFonts.Width(utc, fonts.Small) - fonts.Px(8);
+        if (CardFonts.Width(facts, fonts.Small) > room)
+            facts = facts[..facts.LastIndexOf(" of ", StringComparison.Ordinal)];
+        c.Text(CardFonts.Fit(facts, fonts.Small, room), fonts.Small, pad, y, Theme.Ink3);
         c.TextRight(utc, fonts.Small, width - pad, y, Theme.Ink3);
         y = c.EndTile(y + fonts.LineHeight(fonts.Small) + fonts.Px(10));
 

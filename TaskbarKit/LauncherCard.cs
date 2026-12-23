@@ -627,6 +627,10 @@ internal sealed class LauncherCard(LauncherHost host) : Card
             return;
         }
 
+        // A double-click is one press, not an answer.
+        if (Environment.TickCount64 - _closingAt < SystemInformation.DoubleClickTime)
+            return;
+
         _closing = null;
         Launcher.CloseGroup(group);
         Read();
@@ -767,21 +771,13 @@ internal sealed class LauncherCard(LauncherHost host) : Card
         menu.Items.Add(Item("Start all", () => StartAll(group), group.Items.Count > 0));
         menu.Items.Add(Item("Close all", () =>
         {
-            // The same question as the button asks, on that button. Without
-            // one there is nothing known to be running, and nothing to ask.
-            bool running;
-            lock (_gate)
-                running = group.Items.Any(item => _running.Contains(item.Target));
-            if (running)
-            {
-                _closing = null;
-                CloseAll(group);
-                Redraw?.Invoke();
-                return;
-            }
-
-            Launcher.CloseGroup(group);
+            // The same question as the button asks, on that button. With
+            // nothing running there is no button, and nothing to close; an
+            // app that has only just started brings it at the next reading.
+            _closing = null;
+            CloseAll(group);
             Read();
+            Redraw?.Invoke();
         }, group.Items.Count > 0));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Rename…", () =>

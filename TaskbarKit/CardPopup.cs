@@ -276,10 +276,19 @@ internal sealed class CardPopup : Form
             return false;
         }
 
+        // A card of another size has rows that came or went, and the slider
+        // being dragged may now be where another one was.
+        if (_image != null && _image.Bitmap.Size != image.Bitmap.Size)
+        {
+            _sliding = Rectangle.Empty;
+            _dragging = false;
+        }
+
         _image?.Dispose();
         _image = image;
         Place(image.Bitmap.Size);
         _hot = _interactive && Visible ? HitAt(PointToClient(Cursor.Position), IsLive) : -1;
+        Cursor = _hot >= 0 ? Cursors.Hand : Cursors.Default;
         Invalidate();
         return true;
     }
@@ -476,7 +485,7 @@ internal sealed class CardPopup : Form
             return;
 
         _hot = index;
-        Cursor = index >= 0 && _image?.Hits[index] is { } hit && (hit.Click != null || hit.Slide != null) ? Cursors.Hand : Cursors.Default;
+        Cursor = index >= 0 ? Cursors.Hand : Cursors.Default;
         Invalidate();
     }
 

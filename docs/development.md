@@ -55,7 +55,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `MouseHook.cs`, `Keyboard.cs` | Wheel and middle-click handling, the held-Alt watch for the cheat sheet, hotkey parsing, key state |
 | `CheatSheet.cs` | The cheat sheet: its content built from the settings, and its drawing |
 | `Fade.cs` | `WindowFade`, which fades a card, the cheat sheet or the popup in and out |
-| `Theme.cs` | The greys and fonts everything but the panel is drawn in, `Card` (what every card is), and `CardCanvas`, which cards are drawn on |
+| `Theme.cs` | The colours and what each means, the cards' fonts, `Card` (what every card is), and `CardCanvas`, which cards are drawn on |
 | `CardPopup.cs` | The window that shows whichever card is open and passes it clicks, drags and the wheel. A second one shows the cheat sheet |
 | `SkyScene.cs` | The sky along the top of the weather card |
 | `ClockCard.cs`, `WeatherCard.cs`, `VolumeCard.cs`, `MediaCard.cs`, `SystemCard.cs` | The cards. `ClockCard.cs` also holds the muted-microphone card |
@@ -71,7 +71,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `AppMatch.cs` | Finds a taskbar button's windows and audio sessions |
 | `TaskbarPanel.cs` | The panel windows that sit on the Windows taskbars, the main one, the one at the main taskbar's left end and those on other monitors, all on one thread. Also `PanelHotspots` (where a panel's parts are on screen), `PanelSpot` (a part of one particular panel) and `PanelFit` (leaves parts out until a panel fits) |
 | `SideBar.cs` | TaskbarKit's own bars on monitors with no Windows taskbar: `Monitors` names the monitors, `SideBars` decides which get a bar and feeds them, `Bar` is one bar's window |
-| `PanelRenderer.cs` | Draws the panel: a tile for each part. Also `PanelParts` and `PanelContent.Keep`, which pick the parts one panel shows |
+| `PanelRenderer.cs` | Draws the panel: one line of type, with a capsule for a part that has a level. Also `PanelParts` and `PanelContent.Keep`, which pick the parts one panel shows |
 | `SystemMeters.cs` | CPU, memory and network figures for the panel |
 | `Media.cs` | What's playing, and play, pause, skip and seek, through Windows' media session API; the details and cover for the Media card |
 | `Weather.cs`, `WeatherIcons.cs` | Open-Meteo readings, place lookup, weather icons |
@@ -104,7 +104,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--dump-panel <dir>` | Writes sample panels and every weather icon to `panel-preview.png` |
 | `--media` | Prints what's playing |
 | `--dump-media <dir> [pixels] [seconds]` | Prints everything known about what's playing and writes its cover to `media-art.png`. With seconds, then lists each change Windows reports for that long |
-| `--dump-cards <dir> [scale]` | Draws every card from made-up contents to `card-<name>.png`, and all of them to `cards-preview.png`. Nothing personal is in them. The README's picture, `docs/cards.png`, is five of these at scale 1.25 put side by side; make it again when a card's look changes |
+| `--dump-cards <dir> [scale]` | Draws every card from made-up contents to `card-<name>.png`, and all of them to `cards-preview.png`. Nothing personal is in them. The README's picture, `docs/cards.png`, is six of these at scale 1.25 put side by side; make it again when a card's look changes |
 | `--bench-cards [scale]` | Prints how long each card takes to draw |
 | `--top [seconds]` | Prints processor load core by core and the heaviest apps, as the System card reads them |
 | `--memory` | Asks the running copy to write its memory, handle and thread counts to the log, and prints that line |

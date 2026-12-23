@@ -90,7 +90,7 @@ internal static class CheatSheet
                     continue;
 
                 foreach (var combo in Combos([group.Hotkey], ref usesEither))
-                    launcher.Add(new(group.Name.Length > 0 ? $"Start {group.Name}" : "Start a group", combo));
+                    launcher.Add(new(group.Name.Length > 0 ? $"Start {Brief(group.Name)}" : "Start a group", combo));
             }
         }
 
@@ -120,6 +120,9 @@ internal static class CheatSheet
 
         return new SheetContent(sections.ToArray(), notes.ToArray());
     }
+
+    // A long name would make the whole sheet wide.
+    private static string Brief(string name) => name.Length > 24 ? name[..23].TrimEnd() + "…" : name;
 
     private static Token Key(string text) => new(text, TokenKind.Key);
 
