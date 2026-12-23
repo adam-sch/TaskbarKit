@@ -31,6 +31,7 @@ internal static class SelfTest
         Levels();
         Microphones();
         SoundCardPlaces();
+        GraphicsCard();
         Wording();
         Window();
         SettingsFile();
@@ -337,6 +338,56 @@ internal static class SelfTest
                 Check($"every place is on the card, {at}", open.Hits.All(hit => whole.Contains(hit.Bounds)));
             }
         }
+    }
+
+    // ---- The graphics card's figures ----------------------------------------
+
+    private static unsafe void GraphicsCard()
+    {
+        const long card = 0xABCD;
+        Check("a program's part names its adapter", GraphicsSampler.LuidIn("pid_1234_luid_0x00000000_0x0000ABCD_phys_0_eng_0_engtype_3D") == card);
+        Check("so does an adapter's memory", GraphicsSampler.LuidIn("luid_0x00000001_0xFFFFABCD_phys_0") == 0x1_FFFF_ABCD);
+        Check("both halves of the number count", GraphicsSampler.LuidIn("luid_0x00000002_0x0000ABCD_phys_0") != card);
+        Check("a name without one, or cut short, names none", GraphicsSampler.LuidIn("_Total") == null && GraphicsSampler.LuidIn("") == null
+            && GraphicsSampler.LuidIn("luid_0x00000000_0x0000AB") == null && GraphicsSampler.LuidIn("luid_0x00000000-0x0000ABCD") == null && GraphicsSampler.LuidIn("luid_0x0000000G_0x0000ABCD") == null);
+
+        fixed (char* one = "pid_1_luid_0x00000000_0x0000ABCD_phys_0_eng_0_engtype_3D", two = "pid_2_luid_0x00000000_0x0000ABCD_phys_0_eng_0_engtype_3D", other = "pid_1_luid_0x00000000_0x00001111_phys_0_eng_0_engtype_3D")
+        {
+            GraphicsSampler.Part[] loads =
+            [
+                new() { Name = one, Double = 30.5 }, new() { Name = two, Status = 1, Double = 12 }, new() { Name = other, Double = 50 },
+                new() { Name = two, Status = 0xC0000BC6, Double = 99 }, new() { Name = null, Double = 99 },
+            ];
+            Check("a card's load is its programs' together, bad values left out", Math.Abs(GraphicsSampler.SumLoad(loads, card) - 42.5) < 0.001, $"{GraphicsSampler.SumLoad(loads, card)}");
+            Check("a card nothing uses is idle", GraphicsSampler.SumLoad(loads, 0x2222) == 0);
+
+            GraphicsSampler.Part[] memory = [new() { Name = one, Large = 5L << 30 }, new() { Name = other, Large = 1L << 30 }, new() { Name = two, Large = 1L << 30 }];
+            Check("its memory likewise", GraphicsSampler.SumMemory(memory, card) == 6L << 30);
+            Check("memory that isn't listed is not known", GraphicsSampler.SumMemory(memory, 0x2222) == null);
+        }
+
+        // Types: 1 can draw, 2 has a screen, 4 is software, 64 is a USB or remote screen.
+        GraphicsSampler.Adapter builtIn = new(1, 1, 128L << 20, 3), big = new(2, 2, 16L << 30, 1), software = new(3, 3, 32L << 30, 5), usb = new(4, 4, 32L << 30, 65), dumb = new(5, 5, 32L << 30, 2);
+        Check("the card with the most memory is shown", GraphicsSampler.Choose([builtIn, big]) == big && GraphicsSampler.Choose([big, builtIn]) == big);
+        Check("software, pretend and undrawing adapters are not", GraphicsSampler.Choose([software, usb, builtIn, dumb]) == builtIn);
+        Check("a card with no memory of its own will do", GraphicsSampler.Choose([builtIn with { Memory = 0 }]) != null);
+        Check("no adapter, no card", GraphicsSampler.Choose([]) == null && GraphicsSampler.Choose([software]) == null);
+        Check("a temperature nobody reports is left out", GraphicsSampler.Degrees(0) == null && GraphicsSampler.Degrees(uint.MaxValue) == null && GraphicsSampler.Degrees(645) == 64.5);
+
+        // What can't be read makes the card shorter, and nothing else.
+        int Tall(GraphicsSnapshot? graphics)
+        {
+            var snapshot = new SystemSnapshot(5, [0.1, 0.2], [], [], 1L << 30, 8L << 30, 1, 1, 1);
+            using var image = SystemCard.Draw(new SystemModel(snapshot, graphics, null, TimeSpan.Zero), 1f, null);
+            return image.Bitmap.Height;
+        }
+
+        var all = new GraphicsSnapshot(40, 2L << 30, 8L << 30, 60);
+        int row = (int)CardCanvas.RowDips;
+        int without = Tall(null);
+        Check("a graphics card adds two rows", Tall(all) == without + 2 * row);
+        Check("one without memory to speak of adds one", Tall(all with { MemoryTotalBytes = 0 }) == without + row && Tall(all with { MemoryUsedBytes = null }) == without + row);
+        Check("a load or a temperature alone keeps its row", Tall(all with { LoadPercent = null }) == without + 2 * row && Tall(all with { Temperature = null }) == without + 2 * row);
     }
 
     // ---- The settings window -------------------------------------------------

@@ -12,7 +12,7 @@ A small Windows 11 tray app that adds a few things to the taskbar:
   - **Clock:** the time with seconds, the date in full, and a month calendar with week numbers that the wheel or the arrows turn.
   - **Volume:** a slider for the main volume, the outputs to switch between, a slider for each of up to six apps that have sound (a line says how many more there are and opens the mixer), the microphone by name, with a list to choose another as the default, and buttons for the mixer and Sound settings.
   - **What's playing:** the cover, title, artist and album, a progress bar you can click or drag where the app allows it, and previous, play or pause, and next. With more than one player open, a button for each: click one to see and control it until the card closes.
-  - **Meter:** the processor core by core, memory, network speed, and the apps using the most processor and memory.
+  - **Meter:** the processor core by core, memory, the graphics card's load, memory and temperature, network speed, and the apps using the most processor and memory.
   - **Launcher:** the groups, with a mark under each app that is running.
 - **Media controls on the panel.** Scroll over what's playing to skip tracks; middle-click it to play or pause.
 - **On your other monitors too.** Where Windows shows its taskbar on another monitor, the panel goes on that one as well, in the empty space beside its buttons. On a monitor with no Windows taskbar, TaskbarKit can show a slim bar of its own on the same edge instead (off until you turn it on). Each monitor picks its own parts, so a narrow or portrait monitor can show only the clock while a wide one shows everything. Scrolling, middle-click, the cards and the cheat sheet work there as they do on the main taskbar.

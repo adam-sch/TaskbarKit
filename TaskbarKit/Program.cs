@@ -568,7 +568,11 @@ internal static class Cli
         const int rows = 8;
         const int runs = 300;
         var sampler = new ProcessSampler();
+        var graphics = new GraphicsSampler();
         sampler.Sample(rows);
+        long opening = Stopwatch.GetTimestamp();
+        graphics.Sample();
+        Console.WriteLine(FormattableString.Invariant($"opening the graphics card's figures took {Stopwatch.GetElapsedTime(opening).TotalMilliseconds:0.0} ms"));
 
         for (int second = 0; second < seconds; second++)
         {
@@ -587,6 +591,11 @@ internal static class Cli
             Console.WriteLine(FormattableString.Invariant(
                 $"CPU {now.CpuPercent:0.0}%   memory {Size(now.MemoryUsedBytes)} of {Size(now.MemoryTotalBytes)}   {now.ProcessCount} processes, {now.ThreadCount} threads, {now.HandleCount} handles   (sample: {ms:0.000} ms, {bytes} bytes)"));
             Console.WriteLine("cores " + string.Join(" ", now.CoreLoads.Select(load => $"{Math.Round(load * 100),3:0}")));
+            started = Stopwatch.GetTimestamp();
+            var card = graphics.Sample();
+            ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            Console.WriteLine(card == null ? "no graphics card to read" : FormattableString.Invariant(
+                $"graphics {card.LoadPercent:0.0}%   memory {(card.HasMemory ? $"{Size(card.MemoryUsedBytes!.Value)} of {Size(card.MemoryTotalBytes)}" : "none of its own")}   {card.Temperature:0.0} C   (sample: {ms:0.000} ms)"));
             Console.WriteLine($"{"by CPU",-50}by memory");
             for (int i = 0; i < Math.Max(now.TopCpu.Length, now.TopMemory.Length); i++)
                 Console.WriteLine($"{TopRow(now.TopCpu, i),-50}{TopRow(now.TopMemory, i)}");

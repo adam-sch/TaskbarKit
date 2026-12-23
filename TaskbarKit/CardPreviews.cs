@@ -91,7 +91,11 @@ internal static class CardPreviews
     {
         var now = new DateTime(2026, 3, 14, 21, 42, 7);
         yield return ("system", scale => SystemCard.Draw(SampleSystem(), scale, null));
-        yield return ("system-starting", scale => SystemCard.Draw(new SystemModel(null, "↓ 0K  ↑ 0K", TimeSpan.FromMinutes(42)), scale, null));
+        yield return ("system-starting", scale => SystemCard.Draw(new SystemModel(null, SampleGraphics(), "↓ 0K  ↑ 0K", TimeSpan.FromMinutes(42)), scale, null));
+
+        // A graphics card that is hot and full, and a PC without one.
+        yield return ("system-hot", scale => SystemCard.Draw(SampleSystem() with { Graphics = new(100, (long)(15.7 * (1L << 30)), 16L << 30, 91.4) }, scale, null));
+        yield return ("system-no-graphics", scale => SystemCard.Draw(SampleSystem() with { Graphics = null }, scale, null));
         yield return ("clock", scale => ClockCard.Draw(now, 0, scale, null));
         yield return ("clock-turned", scale => ClockCard.Draw(now, 2, scale, _ => { }));
         yield return ("weather", scale => WeatherCard.Draw(SampleWeather(), scale));
@@ -190,10 +194,12 @@ internal static class CardPreviews
             new("svchost", 0.1, 300L << 20, 90),
         ];
         var snapshot = new SystemSnapshot(18.6, cores, byCpu, byMemory, (long)(17.4 * (1L << 30)), (long)(61.7 * (1L << 30)), 314, 6104, 173_873);
-        return new SystemModel(snapshot, "↓ 1.2M  ↑ 64K", new TimeSpan(3, 4, 12, 0));
+        return new SystemModel(snapshot, SampleGraphics(), "↓ 1.2M  ↑ 64K", new TimeSpan(3, 4, 12, 0));
     }
 
     private static readonly MediaActions NoMedia = new(() => { }, () => { }, () => { }, _ => { }, _ => { });
+
+    private static GraphicsSnapshot SampleGraphics() => new(43.4, (long)(9.1 * (1L << 30)), 16L << 30, 64);
 
     private static MediaModel SampleMedia(Bitmap? cover) => new(
         "Night Drive",

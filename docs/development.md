@@ -66,6 +66,7 @@ All source is in `TaskbarKit\`. In the repo root are `publish.ps1`, `release.ps1
 | `LauncherDialogs.cs` | The small windows the launcher asks things in: a name, an item's details, which app |
 | `ShellApps.cs` | What the Windows shell knows of a launcher target: the Start menu's apps, an icon, a name, and the program or app ID a running copy is known by |
 | `ProcessSampler.cs` | Per-core load and the heaviest apps, for the System card |
+| `GraphicsSampler.cs` | The graphics card's load, memory and temperature, for the System card |
 | `CardPreviews.cs` | Draws and times every card from made-up contents |
 | `SelfTest.cs` | Checks of what needs no screen or click: where a panel may go, which apps count as running, the settings, the launcher card's places to click |
 | `SettingsForm.cs` | The settings window and its hotkey recorder; opens by itself on a first run (no config.json yet) |
@@ -108,7 +109,7 @@ Two more files sit next to the exe: `places.json` (weather places already looked
 | `--dump-media <dir> [pixels] [seconds]` | Prints everything known about what's playing and writes its cover to `media-art.png`. With seconds, then lists each change Windows reports for that long |
 | `--dump-cards <dir> [scale]` | Draws every card from made-up contents to `card-<name>.png`, and all of them to `cards-preview.png`. Nothing personal is in them. The README's picture, `docs/cards.png`, is six of these at scale 1.25 put side by side; make it again when a card's look changes |
 | `--bench-cards [scale]` | Prints how long each card takes to draw |
-| `--top [seconds]` | Prints processor load core by core and the heaviest apps, as the System card reads them |
+| `--top [seconds]` | Prints processor load core by core, the graphics card's figures and the heaviest apps, as the System card reads them, and how long each reading took |
 | `--memory` | Asks the running copy to write its memory, handle and thread counts to the log, and prints that line |
 | `--dump-settings <dir>` | Draws every page of the settings window, off screen and without focus, to `settings-preview.png` |
 | `--dump-forecast <dir> [place]` | Fetches a live forecast and writes the Weather card to `forecast-preview.png` |

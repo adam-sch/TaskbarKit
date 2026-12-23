@@ -3,16 +3,22 @@ using System.Globalization;
 
 namespace TaskbarKit;
 
-/// <summary>What the system card shows. <paramref name="Snapshot"/> is null until the first reading is in.</summary>
-internal sealed record SystemModel(SystemSnapshot? Snapshot, string? Network, TimeSpan Uptime);
+/// <summary>What the system card shows.</summary>
+/// <param name="Snapshot">Null until the first reading is in.</param>
+/// <param name="Graphics">
+/// Null leaves the graphics card out. Until the first reading is in it only
+/// says which figures to leave room for.
+/// </param>
+internal sealed record SystemModel(SystemSnapshot? Snapshot, GraphicsSnapshot? Graphics, string? Network, TimeSpan Uptime);
 
 /// <summary>
 /// The card under the panel's meter: the processor as a whole and core by
-/// core, memory, network speed, and the apps using the most processor and the
-/// most memory.
+/// core, memory, the graphics card, network speed, and the apps using the most
+/// processor and the most memory.
 ///
-/// Reading every process takes Windows one to three milliseconds, so it is
-/// done on a worker thread, once a second, and only while the card is open.
+/// Reading every process takes Windows one to three milliseconds and the
+/// graphics card about one, so it is done on a worker thread, once a second,
+/// and only while the card is open.
 /// The first reading only sets a starting point, so a second follows a third
 /// of a second later to give the card something to show.
 /// </summary>
@@ -21,6 +27,13 @@ internal sealed class SystemCard(Func<string?> network) : Card
     private const int Rows = 5;
 
     private readonly ProcessSampler _sampler = new();
+    private readonly GraphicsSampler _graphics = new();
+
+    // The last reading of the graphics card, kept from one opening to the
+    // next: until the new one is in, it says which rows there will be, so the
+    // card opens at the size it stays. Before the first ever, most PCs have one.
+    private static volatile GraphicsSnapshot? _lastGraphics = new(0, 0, 1, 0);
+
     private volatile SystemSnapshot? _latest;
     private volatile bool _open;
     private int _sampling;
@@ -37,12 +50,21 @@ internal sealed class SystemCard(Func<string?> network) : Card
     {
         _open = false;
 
-        // A reading still under way gives the buffer back when it finishes.
-        if (Interlocked.Exchange(ref _sampling, 1) == 0)
-        {
-            _sampler.Reset();
-            Volatile.Write(ref _sampling, 0);
-        }
+        // On a worker thread too: closing the graphics card's counters takes
+        // long enough to hold up the card that opens next.
+        ThreadPool.UnsafeQueueUserWorkItem(static card => card.LetGo(), this, preferLocal: false);
+    }
+
+    // Gives everything back once the card is closed. A reading still under way
+    // does it when it finishes.
+    private void LetGo()
+    {
+        if (_open || Interlocked.Exchange(ref _sampling, 1) != 0)
+            return;
+
+        _sampler.Reset();
+        _graphics.Reset();
+        Interlocked.Exchange(ref _sampling, 0);
     }
 
     // The card is drawn again when the reading arrives, not on the tick itself.
@@ -53,7 +75,7 @@ internal sealed class SystemCard(Func<string?> network) : Card
     }
 
     public override CardImage Render(float scale) =>
-        Draw(new SystemModel(_latest, network(), TimeSpan.FromMilliseconds(Environment.TickCount64)), scale, OpenTaskManager);
+        Draw(new SystemModel(_latest, _lastGraphics, network(), TimeSpan.FromMilliseconds(Environment.TickCount64)), scale, OpenTaskManager);
 
     private void Sample()
     {
@@ -64,9 +86,15 @@ internal sealed class SystemCard(Func<string?> network) : Card
         {
             try
             {
+                if (!card._open)
+                    return;
+
                 // A few rows over, to make up for the ones the card leaves out.
-                if (card._open && card._sampler.Sample(Rows + 3) is { } snapshot)
+                var snapshot = card._sampler.Sample(Rows + 3);
+                var graphics = card._graphics.Sample();
+                if (snapshot != null)
                 {
+                    _lastGraphics = graphics;
                     card._latest = snapshot;
                     card.Redraw?.Invoke();
                 }
@@ -77,9 +105,8 @@ internal sealed class SystemCard(Func<string?> network) : Card
             }
             finally
             {
-                if (!card._open)
-                    card._sampler.Reset();
-                Volatile.Write(ref card._sampling, 0);
+                Interlocked.Exchange(ref card._sampling, 0);
+                card.LetGo();
             }
         }, this, preferLocal: false);
     }
@@ -108,10 +135,13 @@ internal sealed class SystemCard(Func<string?> network) : Card
         int width = fonts.Px(362);
         int right = width - pad;
         int row = fonts.Px(CardCanvas.RowDips);
-        int labelWidth = fonts.Px(78);
+
+        // The bars start clear of the longest label there is.
+        const string videoMemory = "Video memory";
+        int labelWidth = Math.Max(fonts.Px(78), model.Graphics is { HasMemory: true } ? CardFonts.Width(videoMemory, fonts.Body) + fonts.Px(12) : 0);
         int thick = fonts.Px(6);
 
-        using var c = new CardCanvas(width, fonts.Px(560), fonts);
+        using var c = new CardCanvas(width, fonts.Px(620), fonts);
         int y = c.Heading("System", "Up " + Span(model.Uptime));
         var now = model.Snapshot;
         c.BeginTile(y);
@@ -170,22 +200,61 @@ internal sealed class SystemCard(Func<string?> network) : Card
             y += fonts.Px(2);
         }
 
-        // ---- Memory and network -------------------------------------------
+        // ---- Memory, the graphics card and network ------------------------
 
-        double memory = now is { MemoryTotalBytes: > 0 } ? (double)now.MemoryUsedBytes / now.MemoryTotalBytes : 0;
-        c.TextRow("Memory", fonts.Body, pad, y, row, Theme.Ink2);
-        c.Bar(barLeft, y + (row - thick) / 2, barRight - barLeft, thick, memory, Theme.Load(memory * 100));
-        if (now != null)
+        void MemoryRow(string label, long usedBytes, long totalBytes)
         {
-            c.TextBeside(of, fonts.Small, fonts.Strong, right - ofWidth, y, row, Theme.Ink3);
-            c.TextRowRight(used, fonts.Strong, right - ofWidth, y, row, FigureInk(memory));
-        }
-        else
-        {
-            c.TextRowRight("…", fonts.Strong, right, y, row, Theme.Ink);
+            double share = totalBytes > 0 ? (double)usedBytes / totalBytes : 0;
+            c.TextRow(label, fonts.Body, pad, y, row, Theme.Ink2);
+            c.Bar(barLeft, y + (row - thick) / 2, barRight - barLeft, thick, share, Theme.Load(share * 100));
+            if (now != null)
+            {
+                string total = $" of {Gigabytes(totalBytes)} GB";
+                int totalLeft = right - CardFonts.Width(total, fonts.Small);
+                c.TextBeside(total, fonts.Small, fonts.Strong, totalLeft, y, row, Theme.Ink3);
+                c.TextRowRight(Gigabytes(usedBytes), fonts.Strong, totalLeft, y, row, FigureInk(share));
+            }
+            else
+            {
+                c.TextRowRight("…", fonts.Strong, right, y, row, Theme.Ink);
+            }
+
+            y += row;
         }
 
-        y += row;
+        MemoryRow("Memory", now?.MemoryUsedBytes ?? 0, now?.MemoryTotalBytes ?? 0);
+
+        if (model.Graphics is { } graphics)
+        {
+            if (graphics.LoadPercent != null || graphics.Temperature != null)
+            {
+                c.TextRow("Graphics", fonts.Body, pad, y, row, Theme.Ink2);
+                int beside = right;
+                if (graphics.LoadPercent is { } percent)
+                {
+                    double load = now != null ? percent / 100.0 : 0;
+                    c.Bar(barLeft, y + (row - thick) / 2, barRight - barLeft, thick, load, Theme.Load(load * 100));
+                    c.TextRowRight(now != null ? $"{Math.Round(percent):0}%" : "…", fonts.Strong, right, y, row, FigureInk(load));
+
+                    // Clear of the widest load there is, so it holds still as the load changes.
+                    beside -= CardFonts.Width("100%", fonts.Strong) + fonts.Px(10);
+                }
+
+                // Quiet like the other small print, and red from 90, where a
+                // graphics card starts to slow itself down. In Celsius
+                // everywhere, as Task Manager has it, so it says so.
+                if (now != null && graphics.Temperature is { } degrees)
+                {
+                    string heat = $"{Math.Round(degrees):0} °C";
+                    c.TextBeside(heat, fonts.Small, fonts.Strong, beside - CardFonts.Width(heat, fonts.Small), y, row, Theme.Load(degrees) == Theme.Alert ? Theme.Alert : Theme.Ink3);
+                }
+
+                y += row;
+            }
+
+            if (graphics.HasMemory)
+                MemoryRow(videoMemory, now != null ? graphics.MemoryUsedBytes!.Value : 0, graphics.MemoryTotalBytes);
+        }
 
         if (!string.IsNullOrEmpty(model.Network))
         {
